@@ -1652,7 +1652,7 @@ const libs: Lib[] = [
     name: "freetype",
     homepage: "https://www.freetype.org/",
     repo: "https://github.com/ArtifexSoftware/thirdparty-freetype2",
-    rev: "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+    rev: "ed2df48600006302d3a46d3bd6f34ae836e1294e",
     writes: "include/**, freetype.c, LICENSE.TXT, FTL.TXT, GPLv2.TXT",
     generate: genFreetype,
     // FreeType is dual-licensed (FTL / GPLv2) and both notices must ship.

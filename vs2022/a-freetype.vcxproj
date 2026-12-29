@@ -1212,6 +1212,7 @@
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svttcmap.h" />
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svtteng.h" />
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svttglyf.h" />
+    <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svvarc.h" />
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svwinfnt.h" />
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\sfnt.h" />
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\svginterface.h" />

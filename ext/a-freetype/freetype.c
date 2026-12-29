@@ -2877,6 +2877,10 @@ FT_END_HEADER
 #include <freetype/internal/services/svkern.h>
 #include <freetype/internal/services/svtteng.h>
 
+#ifdef TT_CONFIG_OPTION_VARC
+#include <freetype/internal/services/svvarc.h>
+#endif
+
 #include <freetype/ftdriver.h>
 
 #ifdef FT_CONFIG_OPTION_MAC_FONTS
@@ -3526,8 +3530,8 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
                    pbox.xMin < -0x1000000 || pbox.xMax >= 0x1000000 ||
                    pbox.yMin < -0x1000000 || pbox.yMax >= 0x1000000 ||
              ( slot->face                                         &&
-               ( width  > 10 * slot->face->size->metrics.x_ppem ||
-                 height > 10 * slot->face->size->metrics.y_ppem ) ) );
+               ( width  > 16 * slot->face->size->metrics.x_ppem ||
+                 height > 16 * slot->face->size->metrics.y_ppem ) ) );
 
     if ( ret )
       FT_TRACE3(( "ft_glyphslot_preset_bitmap: [%ld %ld %ld %ld]\n",
@@ -3792,6 +3796,15 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
 
       matrix = &internal->transform_matrix;
     }
+    else if ( !FT_Matrix_Check( matrix ) )
+    {
+      internal->transform_matrix.xx = 0;
+      internal->transform_matrix.xy = 0;
+      internal->transform_matrix.yx = 0;
+      internal->transform_matrix.yy = 0;
+
+      matrix = &internal->transform_matrix;
+    }
     else
       internal->transform_matrix = *matrix;
 
@@ -3961,6 +3974,18 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
           autohint = TRUE;
       }
     }
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+    if ( autohint && FT_IS_SFNT( face ) )
+    {
+      FT_Service_VARC  varc;
+
+      FT_FACE_FIND_SERVICE( face, varc, VARC );
+      if ( varc && varc->has_glyph( face, glyph_index ) )
+        autohint = FALSE;
+    }
+#endif
 
     if ( autohint )
     {
@@ -4304,8 +4329,13 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
     {
       if ( cur[0]->encoding == FT_ENCODING_UNICODE )
       {
-        face->charmap = cur[0];
-        return FT_Err_Ok;
+        FT_Long  format = FT_Get_CMap_Format( cur[0] );
+
+        if ( format != 14 && format != 15 )
+        {
+          face->charmap = cur[0];
+          return FT_Err_Ok;
+        }
       }
     }
 
@@ -4331,9 +4361,13 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
     for ( cur = first; cur < end; cur++ )
     {
       if ( cur[0]->platform_id == TT_PLATFORM_APPLE_UNICODE    &&
-           cur[0]->encoding_id == TT_APPLE_ID_VARIANT_SELECTOR &&
-           FT_Get_CMap_Format( cur[0] ) == 14                  )
-        return cur[0];
+           cur[0]->encoding_id == TT_APPLE_ID_VARIANT_SELECTOR )
+      {
+        FT_Long  format = FT_Get_CMap_Format( cur[0] );
+
+        if ( format == 14 || format == 15 )
+          return cur[0];
+      }
     }
 
     return NULL;
@@ -6321,11 +6355,15 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
 
     for ( ; cur < limit; cur++ )
     {
-      if ( cur[0] == charmap                    &&
-           FT_Get_CMap_Format ( charmap ) != 14 )
+      if ( cur[0] == charmap )
       {
-        face->charmap = cur[0];
-        return FT_Err_Ok;
+        FT_Long  format = FT_Get_CMap_Format( charmap );
+
+        if ( format != 14 && format != 15 )
+        {
+          face->charmap = cur[0];
+          return FT_Err_Ok;
+        }
       }
     }
 
@@ -7143,99 +7181,93 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
     FT_Error     error = FT_Err_Ok;
     FT_Face      face  = slot->face;
     FT_Renderer  renderer;
+    FT_ListNode  node  = NULL;
 
-    switch ( slot->format )
+    if ( slot->internal->load_flags & FT_LOAD_COLOR &&
+         slot->format == FT_GLYPH_FORMAT_OUTLINE    )
     {
-    default:
-      if ( slot->internal->load_flags & FT_LOAD_COLOR )
+      FT_LayerIterator  iterator;
+
+      FT_UInt  base_glyph = slot->glyph_index;
+
+      FT_Bool  have_layers;
+      FT_UInt  glyph_index;
+      FT_UInt  color_index;
+
+      iterator.p  = NULL;
+      have_layers = FT_Get_Color_Glyph_Layer( face,
+                                              base_glyph,
+                                              &glyph_index,
+                                              &color_index,
+                                              &iterator );
+      if ( have_layers )
       {
-        FT_LayerIterator  iterator;
-
-        FT_UInt  base_glyph = slot->glyph_index;
-
-        FT_Bool  have_layers;
-        FT_UInt  glyph_index;
-        FT_UInt  color_index;
-
-        iterator.p  = NULL;
-        have_layers = FT_Get_Color_Glyph_Layer( face,
-                                                base_glyph,
-                                                &glyph_index,
-                                                &color_index,
-                                                &iterator );
-        if ( have_layers )
+        error = FT_New_GlyphSlot( face, NULL );
+        if ( !error )
         {
-          error = FT_New_GlyphSlot( face, NULL );
-          if ( !error )
+          TT_Face       ttface = (TT_Face)face;
+          SFNT_Service  sfnt   = (SFNT_Service)ttface->sfnt;
+
+          do
           {
-            TT_Face       ttface = (TT_Face)face;
-            SFNT_Service  sfnt   = (SFNT_Service)ttface->sfnt;
+            FT_Int32  load_flags = slot->internal->load_flags;
 
-            do
-            {
-              FT_Int32  load_flags = slot->internal->load_flags;
+            load_flags &= ~FT_LOAD_COLOR;
 
-              load_flags &= ~FT_LOAD_COLOR;
+            load_flags |= FT_LOAD_RENDER | FT_LOAD_NO_BITMAP;
 
-              load_flags |= FT_LOAD_RENDER;
+            error = FT_Load_Glyph( face, glyph_index, load_flags );
+            if ( error )
+              break;
 
-              error = FT_Load_Glyph( face, glyph_index, load_flags );
-              if ( error )
-                break;
+            error = sfnt->colr_blend( ttface,
+                                      color_index,
+                                      slot,
+                                      face->glyph );
+            if ( error )
+              break;
 
-              error = sfnt->colr_blend( ttface,
-                                        color_index,
-                                        slot,
-                                        face->glyph );
-              if ( error )
-                break;
-
-            } while ( FT_Get_Color_Glyph_Layer( face,
-                                                base_glyph,
-                                                &glyph_index,
-                                                &color_index,
-                                                &iterator ) );
-
-            if ( !error )
-              slot->format = FT_GLYPH_FORMAT_BITMAP;
-
-            FT_Done_GlyphSlot( face->glyph );
-          }
+          } while ( FT_Get_Color_Glyph_Layer( face,
+                                              base_glyph,
+                                              &glyph_index,
+                                              &color_index,
+                                              &iterator ) );
 
           if ( !error )
-            return error;
+            slot->format = FT_GLYPH_FORMAT_BITMAP;
 
-          slot->format = FT_GLYPH_FORMAT_OUTLINE;
-        }
-      }
-
-      {
-        FT_ListNode  node = NULL;
-
-        if ( slot->format == FT_GLYPH_FORMAT_OUTLINE )
-        {
-          renderer = library->cur_renderer;
-          node     = library->renderers.head;
-        }
-        else
-          renderer = FT_Lookup_Renderer( library, slot->format, &node );
-
-        error = FT_ERR( Cannot_Render_Glyph );
-        while ( renderer )
-        {
-          error = renderer->render( renderer, slot, render_mode, NULL );
-          if ( !error                                   ||
-               FT_ERR_NEQ( error, Cannot_Render_Glyph ) )
-            break;
-
-          renderer = FT_Lookup_Renderer( library, slot->format, &node );
+          FT_Done_GlyphSlot( face->glyph );
         }
 
-        if ( FT_ERR_EQ( error, Cannot_Render_Glyph ) &&
-             slot->format == FT_GLYPH_FORMAT_BITMAP  )
-          error = FT_Err_Ok;
+        if ( !error )
+          return error;
+
+        slot->format = FT_GLYPH_FORMAT_OUTLINE;
       }
     }
+
+    if ( slot->format == FT_GLYPH_FORMAT_OUTLINE )
+    {
+      renderer = library->cur_renderer;
+      node     = library->renderers.head;
+    }
+    else
+      renderer = FT_Lookup_Renderer( library, slot->format, &node );
+
+    error = FT_ERR( Cannot_Render_Glyph );
+    while ( renderer )
+    {
+      error = renderer->render( renderer, slot, render_mode, NULL );
+      if ( !error                                   ||
+           FT_ERR_NEQ( error, Cannot_Render_Glyph ) )
+        break;
+
+      renderer = FT_Lookup_Renderer( library, slot->format, &node );
+    }
+
+    if ( FT_ERR_EQ( error, Cannot_Render_Glyph ) &&
+         slot->format == FT_GLYPH_FORMAT_BITMAP  )
+      error = FT_Err_Ok;
 
 #ifdef FT_DEBUG_LEVEL_TRACE
 
@@ -8155,13 +8187,11 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
       tags  = outline->tags   + first;
       tag   = FT_CURVE_TAG( tags[0] );
 
-      if ( tag == FT_CURVE_TAG_CUBIC )
-        goto Invalid_Outline;
-
-      if ( tag == FT_CURVE_TAG_CONIC )
+      if ( tag != FT_CURVE_TAG_ON )
       {
+        FT_Int  last_tag = FT_CURVE_TAG( outline->tags[last] );
 
-        if ( FT_CURVE_TAG( outline->tags[last] ) == FT_CURVE_TAG_ON )
+        if ( last_tag == FT_CURVE_TAG_ON )
         {
 
           v_start = v_last;
@@ -8169,6 +8199,8 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
         }
         else
         {
+          if ( last_tag != tag )
+            goto Invalid_Outline;
 
           v_start.x = ( v_start.x + v_last.x ) / 2;
           v_start.y = ( v_start.y + v_last.y ) / 2;
@@ -8287,9 +8319,22 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
             if ( point <= limit )
             {
               FT_Vector  vec;
+              FT_Vector  v_middle;
+
+              tag = FT_CURVE_TAG( tags[0] );
 
               vec.x = SCALED( point->x );
               vec.y = SCALED( point->y );
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                v_middle.x = ( vec2.x + vec.x ) / 2;
+                v_middle.y = ( vec2.y + vec.y ) / 2;
+
+                vec = v_middle;
+              }
+              else if ( tag != FT_CURVE_TAG_ON )
+                goto Invalid_Outline;
 
               FT_TRACE5(( "  cubic to (%.2f, %.2f)"
                           " with controls (%.2f, %.2f) and (%.2f, %.2f)\n",
@@ -8302,6 +8347,12 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
               error = func_interface->cubic_to( &vec1, &vec2, &vec, user );
               if ( error )
                 goto Exit;
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                point--;
+                tags--;
+              }
               continue;
             }
 
@@ -8562,9 +8613,11 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
     last = -1;
     for ( n = 0; n < outline->n_contours; n++ )
     {
-
-      first = last + 2;
+      first = last + 1;
       last  = outline->contours[n];
+
+      if ( FT_CURVE_TAG( outline->tags[first] ) != FT_CURVE_TAG_CUBIC )
+        first++;
 
       {
         FT_Vector*  p = outline->points + first;
@@ -8985,15 +9038,51 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
   FT_EXPORT_DEF( FT_Orientation )
   FT_Outline_Get_Orientation( FT_Outline*  outline )
   {
+    FT_Vector*  points;
+    FT_Int      c, n, first, last;
+
+#ifdef FT_INT64
+    FT_Int64    area = 0;
+#else
     FT_BBox     cbox = { 0, 0, 0, 0 };
     FT_Int      xshift, yshift;
-    FT_Vector*  points;
     FT_Vector   v_prev, v_cur;
-    FT_Int      c, n, first, last;
     FT_Pos      area = 0;
+#endif
 
     if ( !outline || outline->n_points <= 0 )
       return FT_ORIENTATION_TRUETYPE;
+
+    points = outline->points;
+
+#ifdef FT_INT64
+
+    last = -1;
+    for ( c = 0; c < outline->n_contours; c++ )
+    {
+      FT_Pos  prev_x, prev_y;
+
+      first = last + 1;
+      last  = outline->contours[c];
+
+      prev_x = points[last].x;
+      prev_y = points[last].y;
+
+      for ( n = first; n <= last; n++ )
+      {
+        FT_Pos  cur_x = points[n].x;
+        FT_Pos  cur_y = points[n].y;
+
+        area = ADD_INT64( area,
+                          MUL_INT64( SUB_INT64( cur_y, prev_y ),
+                                     ADD_INT64( cur_x, prev_x ) ) );
+
+        prev_x = cur_x;
+        prev_y = cur_y;
+      }
+    }
+
+#else
 
     FT_Outline_Get_CBox( outline, &cbox );
 
@@ -9010,8 +9099,6 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
 
     yshift = FT_MSB( (FT_UInt32)( cbox.yMax - cbox.yMin ) ) - 14;
     yshift = FT_MAX( yshift, 0 );
-
-    points = outline->points;
 
     last = -1;
     for ( c = 0; c < outline->n_contours; c++ )
@@ -9034,6 +9121,8 @@ void MD5_Final(unsigned char *result, MD5_CTX *ctx)
         v_prev = v_cur;
       }
     }
+
+#endif
 
     if ( area > 0 )
       return FT_ORIENTATION_POSTSCRIPT;
@@ -11107,11 +11196,17 @@ FT_END_HEADER
   {
     FT_Pos  x, y;
     FT_Int  shift;
+    FT_UInt32 rawshift;
 
     x = vec->x;
     y = vec->y;
 
-    shift = FT_MSB( (FT_UInt32)( FT_ABS( x ) | FT_ABS( y ) ) );
+    rawshift = (FT_UInt32)( FT_ABS( x ) | FT_ABS( y ) );
+
+    if (rawshift == 0)
+      return 0;
+
+    shift = FT_MSB( rawshift );
 
     if ( shift <= FT_TRIG_SAFE_MSB )
     {
@@ -11938,9 +12033,8 @@ FT_END_HEADER
   FT_Matrix_Check( const FT_Matrix*  matrix )
   {
     FT_Fixed  xx, xy, yx, yy;
-    FT_Fixed  val;
+    FT_ULong  val, abs_det, frob_sq;
     FT_Int    shift;
-    FT_ULong  temp1, temp2;
 
     if ( !matrix )
       return 0;
@@ -11949,12 +12043,12 @@ FT_END_HEADER
     xy  = matrix->xy;
     yx  = matrix->yx;
     yy  = matrix->yy;
-    val = FT_ABS( xx ) | FT_ABS( xy ) | FT_ABS( yx ) | FT_ABS( yy );
+    val = ULABS( xx ) | ULABS( xy ) | ULABS( yx ) | ULABS( yy );
 
-    if ( !val || val > 0x7FFFFFFFL )
+    if ( !val || val > 0x7FFFFFFFUL )
       return 0;
 
-    shift = FT_MSB( val ) - 12;
+    shift = FT_MSB( val ) - 4 * sizeof ( FT_ULong ) + 2;
 
     if ( shift > 0 )
     {
@@ -11964,11 +12058,11 @@ FT_END_HEADER
       yy >>= shift;
     }
 
-    temp1 = 32U * (FT_ULong)FT_ABS( xx * yy - xy * yx );
-    temp2 = (FT_ULong)( xx * xx ) + (FT_ULong)( xy * xy ) +
-            (FT_ULong)( yx * yx ) + (FT_ULong)( yy * yy );
+    abs_det = ULABS( xx * yy - xy * yx );
+    frob_sq = (FT_ULong)( xx * xx ) + (FT_ULong)( xy * xy ) +
+              (FT_ULong)( yx * yx ) + (FT_ULong)( yy * yy );
 
-    if ( temp1 <= temp2 )
+    if ( abs_det <= frob_sq / 32 )
       return 0;
 
     return 1;
@@ -12145,7 +12239,7 @@ FT_END_HEADER
     FT_Int64  z1, z2;
     FT_Int    result;
 
-    if ( (FT_ULong)FT_ABS( in_x ) + (FT_ULong)FT_ABS( out_y ) <= 92681UL )
+    if ( ULABS( in_x ) + ULABS( out_y ) <= 92681UL )
     {
       z1.lo = (FT_UInt32)in_x * (FT_UInt32)out_y;
       z1.hi = (FT_UInt32)( (FT_Int32)z1.lo >> 31 );
@@ -12153,7 +12247,7 @@ FT_END_HEADER
     else
       ft_multo64( (FT_UInt32)in_x, (FT_UInt32)out_y, &z1 );
 
-    if ( (FT_ULong)FT_ABS( in_y ) + (FT_ULong)FT_ABS( out_x ) <= 92681UL )
+    if ( ULABS( in_y ) + ULABS( out_x ) <= 92681UL )
     {
       z2.lo = (FT_UInt32)in_y * (FT_UInt32)out_x;
       z2.hi = (FT_UInt32)( (FT_Int32)z2.lo >> 31 );
@@ -12647,11 +12741,10 @@ FT_END_HEADER
     FT_Pos  peak = 0;
     FT_Int  shift;
 
-    shift = 27 - FT_MSB( (FT_UInt32)( FT_ABS( q1 ) |
-                                      FT_ABS( q2 ) |
-                                      FT_ABS( q3 ) |
-                                      FT_ABS( q4 ) ) );
-
+    shift = 8 * sizeof ( FT_Pos ) - 5 - FT_MSB( ULABS( q1 ) |
+                                                ULABS( q2 ) |
+                                                ULABS( q3 ) |
+                                                ULABS( q4 ) );
     if ( shift > 0 )
     {
 
@@ -13474,18 +13567,12 @@ FT_END_HEADER
     FT_Bitmap         source_bitmap;
     const FT_Bitmap*  source;
 
-    FT_Vector  source_offset;
-    FT_Vector  target_offset;
-
     FT_Bool  free_source_bitmap          = 0;
     FT_Bool  free_target_bitmap_on_error = 0;
 
-    FT_Pos  source_llx, source_lly, source_urx, source_ury;
-    FT_Pos  target_llx, target_lly, target_urx, target_ury;
-    FT_Pos  final_llx, final_lly, final_urx, final_ury;
+    FT_BBox  sbx, tbx, fbx;
 
     unsigned int  final_rows, final_width;
-    long          x, y;
 
     if ( !library || !target || !source_ || !atarget_offset )
       return FT_THROW( Invalid_Argument );
@@ -13507,103 +13594,29 @@ FT_END_HEADER
     if ( !( source_->width && source_->rows ) )
       return FT_Err_Ok;
 
-    source_offset.x = FT_PIX_FLOOR( source_offset_.x );
-    source_offset.y = FT_PIX_FLOOR( source_offset_.y );
-    target_offset.x = FT_PIX_FLOOR( atarget_offset->x );
-    target_offset.y = FT_PIX_FLOOR( atarget_offset->y );
+    sbx.xMin = ( source_offset_.x >> 6 );
+    sbx.yMin = ( source_offset_.y >> 6 ) - source_->rows;
+    sbx.xMax = ( source_offset_.x >> 6 ) + source_->width;
+    sbx.yMax = ( source_offset_.y >> 6 );
 
-    source_llx = source_offset.x;
-    if ( FT_LONG_MIN + (FT_Pos)( source_->rows << 6 ) + 64 > source_offset.y )
-    {
-      FT_TRACE5((
-        "FT_Bitmap_Blend: y coordinate overflow in source bitmap\n" ));
-      return FT_THROW( Invalid_Argument );
-    }
-    source_lly = source_offset.y - ( source_->rows << 6 );
-
-    if ( FT_LONG_MAX - (FT_Pos)( source_->width << 6 ) - 64 < source_llx )
-    {
-      FT_TRACE5((
-        "FT_Bitmap_Blend: x coordinate overflow in source bitmap\n" ));
-      return FT_THROW( Invalid_Argument );
-    }
-    source_urx = source_llx + ( source_->width << 6 );
-    source_ury = source_offset.y;
-
-    if ( target->width && target->rows )
-    {
-      target_llx = target_offset.x;
-      if ( FT_LONG_MIN + (FT_Pos)( target->rows << 6 ) > target_offset.y )
-      {
-        FT_TRACE5((
-          "FT_Bitmap_Blend: y coordinate overflow in target bitmap\n" ));
-        return FT_THROW( Invalid_Argument );
-      }
-      target_lly = target_offset.y - ( target->rows << 6 );
-
-      if ( FT_LONG_MAX - (FT_Pos)( target->width << 6 ) < target_llx )
-      {
-        FT_TRACE5((
-          "FT_Bitmap_Blend: x coordinate overflow in target bitmap\n" ));
-        return FT_THROW( Invalid_Argument );
-      }
-      target_urx = target_llx + ( target->width << 6 );
-      target_ury = target_offset.y;
-    }
-    else
-    {
-      target_llx = FT_LONG_MAX;
-      target_lly = FT_LONG_MAX;
-      target_urx = FT_LONG_MIN;
-      target_ury = FT_LONG_MIN;
-    }
-
-    final_llx = FT_MIN( source_llx, target_llx );
-    final_lly = FT_MIN( source_lly, target_lly );
-    final_urx = FT_MAX( source_urx, target_urx );
-    final_ury = FT_MAX( source_ury, target_ury );
-
-    final_width = ( final_urx - final_llx ) >> 6;
-    final_rows  = ( final_ury - final_lly ) >> 6;
-
-#ifdef FT_DEBUG_LEVEL_TRACE
     FT_TRACE5(( "FT_Bitmap_Blend:\n" ));
     FT_TRACE5(( "  source bitmap: (%ld, %ld) -- (%ld, %ld); %u x %u\n",
-      source_llx / 64, source_lly / 64,
-      source_urx / 64, source_ury / 64,
+      sbx.xMin, sbx.yMin, sbx.xMax, sbx.yMax,
       source_->width, source_->rows ));
 
-    if ( target->width && target->rows )
-      FT_TRACE5(( "  target bitmap: (%ld, %ld) -- (%ld, %ld); %u x %u\n",
-        target_llx / 64, target_lly / 64,
-        target_urx / 64, target_ury / 64,
-        target->width, target->rows ));
-    else
-      FT_TRACE5(( "  target bitmap: empty\n" ));
-
-    if ( final_width && final_rows )
-      FT_TRACE5(( "  final bitmap: (%ld, %ld) -- (%ld, %ld); %u x %u\n",
-        final_llx / 64, final_lly / 64,
-        final_urx / 64, final_ury / 64,
-        final_width, final_rows ));
-    else
-      FT_TRACE5(( "  final bitmap: empty\n" ));
-#endif
-
-    if ( !( final_width && final_rows ) )
-      return FT_Err_Ok;
-
-    source_llx -= final_llx;
-    source_lly -= final_lly;
-
-    if ( target->width && target->rows )
+    if ( sbx.xMin > sbx.xMax      || sbx.yMin > sbx.yMax     ||
+         source_->width > 0x7FFFU || source_->rows > 0x7FFFU )
     {
-      target_llx -= final_llx;
-      target_lly -= final_lly;
+      FT_TRACE5(( "FT_Bitmap_Blend: source dimension overflow\n" ));
+      return FT_THROW( Invalid_Argument );
     }
 
-    if ( target->pixel_mode == FT_PIXEL_MODE_NONE )
+    if ( !target->width || !target->rows )
     {
+      FT_TRACE5(( "  target bitmap: empty\n" ));
+
+      final_width = source_->width;
+      final_rows  = source_->rows;
 
       target->width      = final_width;
       target->rows       = final_rows;
@@ -13615,64 +13628,103 @@ FT_END_HEADER
         return error;
 
       free_target_bitmap_on_error = 1;
+
+      fbx = sbx;
     }
-    else if ( target->width != final_width ||
-              target->rows  != final_rows  )
+    else
     {
 
-      int  pitch, new_pitch;
+      tbx.xMin = ( atarget_offset->x >> 6 );
+      tbx.yMin = ( atarget_offset->y >> 6 ) - target->rows;
+      tbx.xMax = ( atarget_offset->x >> 6 ) + target->width;
+      tbx.yMax = ( atarget_offset->y >> 6 );
 
-      unsigned char*  buffer = NULL;
+      FT_TRACE5(( "  target bitmap: (%ld, %ld) -- (%ld, %ld); %u x %u\n",
+        tbx.xMin, tbx.yMin, tbx.xMax, tbx.yMax,
+        target->width, target->rows ));
 
-      pitch = target->pitch;
-
-      if ( pitch < 0 )
-        pitch = -pitch;
-
-      new_pitch = (int)final_width * 4;
-
-      if ( FT_ALLOC_MULT( buffer, final_rows, new_pitch ) )
-        goto Error;
-
-      x = target_llx >> 6;
-      y = target_lly >> 6;
-
-      if ( target->pitch < 0 )
+      if ( tbx.xMin > tbx.xMax || tbx.yMin > tbx.yMax )
       {
-
+        FT_TRACE5(( "FT_Bitmap_Blend: targget dimension overflow\n" ));
+        return FT_THROW( Invalid_Argument );
       }
-      else
-      {
-        unsigned char*  p =
-          target->buffer;
-        unsigned char*  q =
-          buffer +
-          ( final_rows - y - target->rows ) * new_pitch +
-          x * 4;
-        unsigned char*  limit_p =
-          p + pitch * (int)target->rows;
 
-        while ( p < limit_p )
+      fbx.xMin = FT_MIN( sbx.xMin, tbx.xMin );
+      fbx.yMin = FT_MIN( sbx.yMin, tbx.yMin );
+      fbx.xMax = FT_MAX( sbx.xMax, tbx.xMax );
+      fbx.yMax = FT_MAX( sbx.yMax, tbx.yMax );
+
+      if ( fbx.xMin < -0x10000 || fbx.xMax >= 0x10000 ||
+           fbx.yMin < -0x10000 || fbx.yMax >= 0x10000 )
+      {
+        FT_TRACE5(( "FT_Bitmap_Blend: final dimension overflow\n" ));
+        return FT_THROW( Invalid_Argument );
+      }
+
+      final_width = fbx.xMax - fbx.xMin;
+      final_rows  = fbx.yMax - fbx.yMin;
+
+      if ( target->width < final_width ||
+           target->rows  < final_rows  )
+      {
+        int  pitch, new_pitch;
+
+        unsigned char*  buffer = NULL;
+
+        pitch = target->pitch;
+
+        if ( pitch < 0 )
+          pitch = -pitch;
+
+        new_pitch = (int)final_width * 4;
+
+        if ( FT_ALLOC_MULT( buffer, final_rows, new_pitch ) )
+          goto Error;
+
+        if ( target->pitch < 0 )
         {
-          FT_MEM_COPY( q, p, pitch );
 
-          p += pitch;
-          q += new_pitch;
         }
+        else
+        {
+          FT_Pos  x = tbx.xMin - fbx.xMin;
+          FT_Pos  y = tbx.yMin - fbx.yMin;
+
+          unsigned char*  p =
+            target->buffer;
+          unsigned char*  q =
+            buffer +
+            ( final_rows - y - target->rows ) * new_pitch +
+            x * 4;
+          unsigned char*  limit_p =
+            p + pitch * (int)target->rows;
+
+          while ( p < limit_p )
+          {
+            FT_MEM_COPY( q, p, pitch );
+
+            p += pitch;
+            q += new_pitch;
+          }
+        }
+
+        FT_FREE( target->buffer );
+
+        target->width = final_width;
+        target->rows  = final_rows;
+
+        if ( target->pitch < 0 )
+          target->pitch = -new_pitch;
+        else
+          target->pitch = new_pitch;
+
+        target->buffer = buffer;
       }
-
-      FT_FREE( target->buffer );
-
-      target->width = final_width;
-      target->rows  = final_rows;
-
-      if ( target->pitch < 0 )
-        target->pitch = -new_pitch;
-      else
-        target->pitch = new_pitch;
-
-      target->buffer = buffer;
     }
+
+    FT_TRACE5(( "  final bitmap: (%ld, %ld) -- (%ld, %ld); %u x %u\n",
+      fbx.xMin, fbx.yMin, fbx.xMax, fbx.yMax,
+      final_width, final_rows ));
 
     if ( source_->pixel_mode != FT_PIXEL_MODE_GRAY )
     {
@@ -13687,15 +13739,15 @@ FT_END_HEADER
     else
       source = source_;
 
-    x = source_llx >> 6;
-    y = source_lly >> 6;
-
     if ( target->pitch < 0 )
     {
 
     }
     else
     {
+      FT_Pos  x = sbx.xMin - fbx.xMin;
+      FT_Pos  y = sbx.yMin - fbx.yMin;
+
       unsigned char*  p =
         source->buffer;
       unsigned char*  q =
@@ -13738,8 +13790,8 @@ FT_END_HEADER
       }
     }
 
-    atarget_offset->x = final_llx;
-    atarget_offset->y = final_lly + ( final_rows << 6 );
+    atarget_offset->x = fbx.xMin * 64;
+    atarget_offset->y = fbx.yMax * 64;
 
   Error:
     if ( error && free_target_bitmap_on_error )
@@ -15895,11 +15947,10 @@ FT_END_HEADER
     FT_UInt   num_contours = 0;
 
     FT_UInt     count      = border->num_points;
-    FT_Vector*  point      = border->points;
     FT_Byte*    tags       = border->tags;
     FT_Int      in_contour = 0;
 
-    for ( ; count > 0; count--, num_points++, point++, tags++ )
+    for ( ; count > 0; count--, num_points++, tags++ )
     {
       if ( tags[0] & FT_STROKE_TAG_BEGIN )
       {
@@ -16947,6 +16998,9 @@ FT_END_HEADER
       goto Exit;
     }
 
+    if ( stroker->first_point )
+      goto Exit;
+
     if ( stroker->subpath_open )
     {
       FT_StrokeBorder  right = stroker->borders;
@@ -17133,13 +17187,11 @@ FT_END_HEADER
       tags  = outline->tags   + first;
       tag   = FT_CURVE_TAG( tags[0] );
 
-      if ( tag == FT_CURVE_TAG_CUBIC )
-        goto Invalid_Outline;
-
-      if ( tag == FT_CURVE_TAG_CONIC )
+      if ( tag != FT_CURVE_TAG_ON )
       {
+        FT_Int  last_tag = FT_CURVE_TAG( outline->tags[last] );
 
-        if ( FT_CURVE_TAG( outline->tags[last] ) == FT_CURVE_TAG_ON )
+        if ( last_tag == FT_CURVE_TAG_ON )
         {
 
           v_start = v_last;
@@ -17147,6 +17199,8 @@ FT_END_HEADER
         }
         else
         {
+          if ( last_tag != tag )
+            goto Invalid_Outline;
 
           v_start.x = ( v_start.x + v_last.x ) / 2;
           v_start.y = ( v_start.y + v_last.y ) / 2;
@@ -17238,12 +17292,30 @@ FT_END_HEADER
             if ( point <= limit )
             {
               FT_Vector  vec;
+              FT_Vector  v_middle;
 
+              tag = FT_CURVE_TAG( tags[0] );
               vec = point[0];
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                v_middle.x = ( vec2.x + vec.x ) / 2;
+                v_middle.y = ( vec2.y + vec.y ) / 2;
+
+                vec = v_middle;
+              }
+              else if ( tag != FT_CURVE_TAG_ON )
+                goto Invalid_Outline;
 
               error = FT_Stroker_CubicTo( stroker, &vec1, &vec2, &vec );
               if ( error )
                 goto Exit;
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                point--;
+                tags--;
+              }
               continue;
             }
 
@@ -17257,12 +17329,9 @@ FT_END_HEADER
       if ( error )
         goto Exit;
 
-      if ( !stroker->first_point )
-      {
-        error = FT_Stroker_EndSubPath( stroker );
-        if ( error )
-          goto Exit;
-      }
+      error = FT_Stroker_EndSubPath( stroker );
+      if ( error )
+        goto Exit;
     }
 
     return FT_Err_Ok;
@@ -38561,6 +38630,8 @@ unsigned long ZEXPORT crc32(unsigned long crc, const unsigned char FAR *buf,
 #ifndef Z_FREETYPE
 
 uLong ZEXPORT crc32_combine64(uLong crc1, uLong crc2, z_off64_t len2) {
+    if (len2 < 0)
+        return 0;
 #ifdef DYNAMIC_CRC_TABLE
     once(&made, make_crc_table);
 #endif
@@ -38572,6 +38643,8 @@ uLong ZEXPORT crc32_combine(uLong crc1, uLong crc2, z_off_t len2) {
 }
 
 uLong ZEXPORT crc32_combine_gen64(z_off64_t len2) {
+    if (len2 < 0)
+        return 0;
 #ifdef DYNAMIC_CRC_TABLE
     once(&made, make_crc_table);
 #endif
@@ -40033,6 +40106,10 @@ FT_END_HEADER
 #include <freetype/internal/services/svmetric.h>
 #endif
 
+#ifdef TT_CONFIG_OPTION_VARC
+#include <freetype/internal/services/svvarc.h>
+#endif
+
 #ifndef CFFERRS_H_
 #define CFFERRS_H_
 
@@ -40854,6 +40931,92 @@ FT_END_HEADER
   )
 #endif
 
+#ifdef TT_CONFIG_OPTION_VARC
+
+  FT_CALLBACK_DEF( FT_Error )
+  cff_varc_init_axes( FT_Face  face,
+                      FT_UInt  axis_count )
+  {
+    CFF_Face         cffface = (CFF_Face)face;
+    FT_Service_VARC  varc    = (FT_Service_VARC)cffface->tt_varc;
+
+    return varc && varc->init_axes
+             ? varc->init_axes( face, axis_count )
+             : FT_THROW( Missing_Module );
+  }
+
+  FT_CALLBACK_DEF( FT_Error )
+  cff_varc_load( FT_Face    face,
+                 FT_Stream  stream )
+  {
+    CFF_Face         cffface = (CFF_Face)face;
+    FT_Service_VARC  varc    = (FT_Service_VARC)cffface->tt_varc;
+
+    return varc ? varc->load( face, stream )
+                : FT_THROW( Missing_Module );
+  }
+
+  FT_CALLBACK_DEF( void )
+  cff_varc_done( FT_Face  face )
+  {
+    CFF_Face         cffface = (CFF_Face)face;
+    FT_Service_VARC  varc    = (FT_Service_VARC)cffface->tt_varc;
+
+    if ( varc )
+      varc->done( face );
+  }
+
+  FT_CALLBACK_DEF( FT_Bool )
+  cff_varc_has_glyph( FT_Face  face,
+                      FT_UInt  glyph_index )
+  {
+    CFF_Face         cffface = (CFF_Face)face;
+    FT_Service_VARC  varc    = (FT_Service_VARC)cffface->tt_varc;
+
+    return FT_BOOL( varc && varc->has_glyph( face, glyph_index ) );
+  }
+
+  FT_CALLBACK_DEF( FT_Error )
+  cff_varc_load_glyph( FT_Face       face,
+                       FT_GlyphSlot  glyph_slot,
+                       FT_UInt       glyph_index,
+                       FT_Int32      load_flags )
+  {
+    CFF_Face         cffface = (CFF_Face)face;
+    FT_Service_VARC  varc    = (FT_Service_VARC)cffface->tt_varc;
+    CFF_Font         cff     = (CFF_Font)cffface->extra.data;
+
+    FT_Error  error;
+
+    if ( !varc )
+      return FT_THROW( Missing_Module );
+
+    if ( !FT_HAS_MULTIPLE_MASTERS( face ) &&
+         cff                              &&
+         cff->cff2                        &&
+         cff->vstore.axisCount            )
+    {
+      error = varc->init_axes( face, cff->vstore.axisCount );
+      if ( error )
+        return error;
+    }
+
+    return varc->load_glyph( face, glyph_slot,
+                             glyph_index, load_flags );
+  }
+
+  FT_DEFINE_SERVICE_VARCREC(
+    cff_service_varc,
+
+    cff_varc_init_axes,
+    cff_varc_load,
+    cff_varc_done,
+    cff_varc_has_glyph,
+    cff_varc_load_glyph
+  )
+
+#endif
+
   FT_DEFINE_SERVICE_CFFLOADREC(
     cff_service_cff_load,
 
@@ -40864,13 +41027,44 @@ FT_END_HEADER
     cff_blend_build_vector
   )
 
-#if defined TT_CONFIG_OPTION_GX_VAR_SUPPORT
+#if defined( TT_CONFIG_OPTION_GX_VAR_SUPPORT ) && \
+    defined( TT_CONFIG_OPTION_VARC )
+  FT_DEFINE_SERVICEDESCREC11(
+    cff_services,
+
+    FT_SERVICE_ID_FONT_FORMAT,          FT_FONT_FORMAT_CFF,
+    FT_SERVICE_ID_MULTI_MASTERS,        &cff_service_multi_masters,
+    FT_SERVICE_ID_METRICS_VARIATIONS,   &cff_service_metrics_variations,
+    FT_SERVICE_ID_VARC,                 &cff_service_varc,
+    FT_SERVICE_ID_POSTSCRIPT_INFO,      &cff_service_ps_info,
+    FT_SERVICE_ID_POSTSCRIPT_FONT_NAME, &cff_service_ps_name,
+    FT_SERVICE_ID_GLYPH_DICT,           &cff_service_glyph_dict,
+    FT_SERVICE_ID_TT_CMAP,              &cff_service_get_cmap_info,
+    FT_SERVICE_ID_CID,                  &cff_service_cid_info,
+    FT_SERVICE_ID_PROPERTIES,           &cff_service_properties,
+    FT_SERVICE_ID_CFF_LOAD,             &cff_service_cff_load
+  )
+#elif defined( TT_CONFIG_OPTION_GX_VAR_SUPPORT )
   FT_DEFINE_SERVICEDESCREC10(
     cff_services,
 
     FT_SERVICE_ID_FONT_FORMAT,          FT_FONT_FORMAT_CFF,
     FT_SERVICE_ID_MULTI_MASTERS,        &cff_service_multi_masters,
     FT_SERVICE_ID_METRICS_VARIATIONS,   &cff_service_metrics_variations,
+    FT_SERVICE_ID_POSTSCRIPT_INFO,      &cff_service_ps_info,
+    FT_SERVICE_ID_POSTSCRIPT_FONT_NAME, &cff_service_ps_name,
+    FT_SERVICE_ID_GLYPH_DICT,           &cff_service_glyph_dict,
+    FT_SERVICE_ID_TT_CMAP,              &cff_service_get_cmap_info,
+    FT_SERVICE_ID_CID,                  &cff_service_cid_info,
+    FT_SERVICE_ID_PROPERTIES,           &cff_service_properties,
+    FT_SERVICE_ID_CFF_LOAD,             &cff_service_cff_load
+  )
+#elif defined( TT_CONFIG_OPTION_VARC )
+  FT_DEFINE_SERVICEDESCREC9(
+    cff_services,
+
+    FT_SERVICE_ID_FONT_FORMAT,          FT_FONT_FORMAT_CFF,
+    FT_SERVICE_ID_VARC,                 &cff_service_varc,
     FT_SERVICE_ID_POSTSCRIPT_INFO,      &cff_service_ps_info,
     FT_SERVICE_ID_POSTSCRIPT_FONT_NAME, &cff_service_ps_name,
     FT_SERVICE_ID_GLYPH_DICT,           &cff_service_glyph_dict,
@@ -40970,6 +41164,10 @@ FT_END_HEADER
 #include <freetype/internal/psaux.h>
 #include <freetype/ftoutln.h>
 #include <freetype/ftdriver.h>
+
+#ifdef TT_CONFIG_OPTION_VARC
+#include <freetype/internal/services/svvarc.h>
+#endif
 
 #ifndef CFFLOAD_H_
 #define CFFLOAD_H_
@@ -41381,7 +41579,7 @@ FT_END_HEADER
           return FT_THROW( Invalid_Argument );
       }
     }
-    else if ( glyph_index >= cff->num_glyphs )
+    else if ( glyph_index >= (FT_ULong)face->root.num_glyphs )
       return FT_THROW( Invalid_Argument );
 
 #ifdef TT_CONFIG_OPTION_EMBEDDED_BITMAPS
@@ -41530,6 +41728,69 @@ FT_END_HEADER
     }
 
 #endif
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+    {
+      FT_Service_VARC  varc = (FT_Service_VARC)face->face_varc;
+
+      if ( face->varc                                    &&
+           varc                                          &&
+           varc->has_glyph( (FT_Face)face, glyph_index ) )
+      {
+        FT_TRACE3(( "Loading VARC glyph\n" ));
+
+        error = varc->load_glyph( (FT_Face)face,
+                                  (FT_GlyphSlot)glyph,
+                                  glyph_index,
+                                  load_flags );
+        if ( !error )
+        {
+          SFNT_Service  sfnt = (SFNT_Service)face->sfnt;
+
+          FT_Short   sb;
+          FT_UShort  advanceX = 0;
+          FT_UShort  advanceY = 0;
+          FT_BBox    bbox;
+
+          FT_TRACE3(( "Successfully loaded VARC glyph\n" ));
+
+          sfnt->get_metrics( face, FALSE, glyph_index, &sb, &advanceX );
+          sfnt->get_metrics( face, TRUE,  glyph_index, &sb, &advanceY );
+
+          glyph->root.linearHoriAdvance = advanceX;
+          glyph->root.linearVertAdvance = advanceY;
+
+          FT_Outline_Get_CBox( &glyph->root.outline, &bbox );
+          glyph->root.metrics.horiBearingX = bbox.xMin;
+          glyph->root.metrics.horiBearingY = bbox.yMax;
+          glyph->root.metrics.width        = SUB_LONG( bbox.xMax, bbox.xMin );
+          glyph->root.metrics.height       = SUB_LONG( bbox.yMax, bbox.yMin );
+
+          if ( ( load_flags & FT_LOAD_NO_SCALE ) || !size )
+          {
+            glyph->root.metrics.horiAdvance = advanceX;
+            glyph->root.metrics.vertAdvance = advanceY;
+          }
+          else
+          {
+            glyph->root.metrics.horiAdvance =
+              FT_MulFix( advanceX, size->root.metrics.x_scale );
+            glyph->root.metrics.vertAdvance =
+              FT_MulFix( advanceY, size->root.metrics.y_scale );
+          }
+
+          return FT_Err_Ok;
+        }
+
+        FT_TRACE3(( "Failed to load VARC glyph, falling back to CFF\n" ));
+      }
+    }
+
+#endif
+
+    if ( glyph_index >= cff->num_glyphs )
+      return FT_THROW( Invalid_Argument );
 
     hinting = FT_BOOL( ( load_flags & FT_LOAD_NO_HINTING ) == 0 );
     scaled  = FT_BOOL( ( load_flags & FT_LOAD_NO_SCALE   ) == 0 );
@@ -44676,6 +44937,12 @@ FT_END_HEADER
     if ( error )
       goto Exit;
 
+    if ( !bytes )
+    {
+      error = FT_THROW( Invalid_Table );
+      goto Exit;
+    }
+
     if ( !FT_QALLOC( name, byte_len + 1 ) )
     {
       FT_MEM_COPY( name, bytes, byte_len );
@@ -47099,7 +47366,12 @@ FT_END_HEADER
 
       cffface->face_index = face_index & 0xFFFF;
 
-      cffface->num_glyphs = (FT_Long)cff->num_glyphs;
+#ifdef TT_CONFIG_OPTION_VARC
+      if ( !cff2                                         ||
+           !face->varc                                   ||
+           cff->num_glyphs > face->max_profile.numGlyphs )
+#endif
+        cffface->num_glyphs = (FT_Long)cff->num_glyphs;
 
       dict = &cff->top_font.font_dict;
 
@@ -48895,12 +49167,14 @@ FT_END_HEADER
     CID_FaceInfo   cid    = &face->cid;
     FT_Memory      memory = face->root.memory;
     FT_Stream      stream = face->cid_stream;
+    PSAux_Service  psaux  = (PSAux_Service)face->psaux;
     FT_Error       error;
+
     FT_UInt        n;
     CID_Subrs      subr;
     FT_UInt        max_offsets = 0;
-    FT_ULong*      offsets = NULL;
-    PSAux_Service  psaux = (PSAux_Service)face->psaux;
+    FT_ULong*      offsets     = NULL;
+    FT_ULong       cum_len     = 0;
 
     if ( FT_NEW_ARRAY( face->subrs, cid->num_dicts ) )
       goto Exit;
@@ -48959,6 +49233,14 @@ FT_END_HEADER
       }
 
       data_len = offsets[num_subrs] - offsets[0];
+      cum_len += data_len;
+
+      if ( cum_len / 4 > stream->size )
+      {
+        FT_ERROR(( "cid_read_subrs: excessive overlaps\n" ));
+        error = FT_THROW( Invalid_File_Format );
+        goto Fail;
+      }
 
       if ( FT_QNEW_ARRAY( subr->code, num_subrs + 1 ) ||
            FT_QALLOC( subr->code[0], data_len )       )
@@ -79096,7 +79378,7 @@ FT_END_HEADER
     *curY = vals[13];
   }
 
-  static void
+  static FT_Error
   cf2_doBlend( const CFF_Blend  blend,
                CF2_Stack        opStack,
                CF2_UInt         numBlends )
@@ -79104,9 +79386,18 @@ FT_END_HEADER
     CF2_UInt  delta;
     CF2_UInt  base;
     CF2_UInt  i, j;
-    CF2_UInt  numOperands = (CF2_UInt)( numBlends * blend->lenBV );
+    CF2_UInt  numOperands;
+    CF2_UInt  count = cf2_stack_count( opStack );
 
-    base  = cf2_stack_count( opStack ) - numOperands;
+    if ( blend->lenBV == 0                ||
+         numBlends > count / blend->lenBV )
+      return FT_THROW( Stack_Underflow );
+
+    numOperands = numBlends * blend->lenBV;
+    if ( numOperands > count )
+      return FT_THROW( Stack_Underflow );
+
+    base  = count - numOperands;
     delta = base + numBlends;
 
     FT_TRACE6(( " (" ));
@@ -79131,6 +79422,8 @@ FT_END_HEADER
     FT_TRACE6(( "blended)\n" ));
 
     cf2_stack_pop( opStack, numOperands - numBlends );
+
+    return FT_Err_Ok;
   }
 
   FT_LOCAL_DEF( void )
@@ -79369,13 +79662,10 @@ FT_END_HEADER
           }
 
           numBlends = (FT_UInt)cf2_stack_popInt( opStack );
-          if ( numBlends > stackSize )
-          {
-            lastError = FT_THROW( Invalid_Glyph_Format );
-            goto exit;
-          }
 
-          cf2_doBlend( &font->blend, opStack, numBlends );
+          lastError = cf2_doBlend( &font->blend, opStack, numBlends );
+          if ( lastError )
+            goto exit;
 
           font->blend.usedBV = TRUE;
         }
@@ -79573,8 +79863,8 @@ FT_END_HEADER
           FT_TRACE4(( "%s", op1 == cf2_cmdCALLGSUBR ? " callgsubr"
                                                     : " callsubr" ));
 
-          if ( ( !font->isT1 && charstringIndex > CF2_MAX_SUBR )       ||
-               (  font->isT1 && charstringIndex > T1_MAX_SUBRS_CALLS ) )
+          if ( ( !font->isT1 && charstringIndex >= CF2_MAX_SUBR )       ||
+               (  font->isT1 && charstringIndex >= T1_MAX_SUBRS_CALLS ) )
           {
 
             lastError = FT_THROW( Invalid_Glyph_Format );
@@ -85031,7 +85321,7 @@ FT_END_HEADER
                      CF2_UInt   idx,
                      CF2_Fixed  val )
   {
-    if ( idx > cf2_stack_count( stack ) )
+    if ( idx >= cf2_stack_count( stack ) )
     {
       CF2_SET_ERROR( stack->error, Stack_Overflow );
       return;
@@ -85062,6 +85352,7 @@ FT_END_HEADER
     CF2_StackNumber  last = { { 0 }, CF2_NumberInt };
 
     CF2_Int  start_idx, idx, i;
+    CF2_Int  offset;
 
     if ( count < 2 )
       return;
@@ -85071,6 +85362,8 @@ FT_END_HEADER
       CF2_SET_ERROR( stack->error, Stack_Overflow );
       return;
     }
+
+    offset = (CF2_Int)cf2_stack_count( stack ) - count;
 
     if ( shift < 0 )
       shift = -( ( -shift ) % count );
@@ -85090,7 +85383,7 @@ FT_END_HEADER
       {
         start_idx++;
         idx  = start_idx;
-        last = stack->buffer[idx];
+        last = stack->buffer[idx + offset];
       }
 
       idx += shift;
@@ -85099,9 +85392,9 @@ FT_END_HEADER
       else if ( idx < 0 )
         idx += count;
 
-      tmp                = stack->buffer[idx];
-      stack->buffer[idx] = last;
-      last               = tmp;
+      tmp                         = stack->buffer[idx + offset];
+      stack->buffer[idx + offset] = last;
+      last                        = tmp;
     }
   }
 
@@ -100724,13 +101017,11 @@ FT_END_HEADER
 
     tag = FT_CURVE_TAG( tags[0] );
 
-    if ( tag == FT_CURVE_TAG_CUBIC )
-      goto Invalid_Outline;
-
-    if ( tag == FT_CURVE_TAG_CONIC )
+    if ( tag != FT_CURVE_TAG_ON )
     {
+      UInt  last_tag = FT_CURVE_TAG( ras.outline.tags[last] );
 
-      if ( FT_CURVE_TAG( ras.outline.tags[last] ) == FT_CURVE_TAG_ON )
+      if ( last_tag == FT_CURVE_TAG_ON )
       {
 
         v_start = v_last;
@@ -100738,6 +101029,8 @@ FT_END_HEADER
       }
       else
       {
+        if ( last_tag != tag )
+          goto Invalid_Outline;
 
         v_start.x = ( v_start.x + v_last.x ) / 2;
         v_start.y = ( v_start.y + v_last.y ) / 2;
@@ -100849,14 +101142,30 @@ FT_END_HEADER
 
           if ( point <= limit )
           {
+            tag = FT_CURVE_TAG( tags[0] );
+
             x3 = SCALED( point[0].x );
             y3 = SCALED( point[0].y );
 
             if ( flipped )
               SWAP_( x3, y3 );
 
+            if ( tag == FT_CURVE_TAG_CUBIC )
+            {
+              x3 = ( x2 + x3 ) / 2;
+              y3 = ( y2 + y3 ) / 2;
+            }
+            else if ( tag != FT_CURVE_TAG_ON )
+              goto Invalid_Outline;
+
             if ( Cubic_To( RAS_VARS x1, y1, x2, y2, x3, y3 ) )
               goto Fail;
+
+            if ( tag == FT_CURVE_TAG_CUBIC )
+            {
+              point--;
+              tags--;
+            }
             continue;
           }
 
@@ -101346,9 +101655,8 @@ FT_END_HEADER
                                Int   y_min,
                                Int   y_max )
   {
-    Int  y_mid;
-    Int  band_top = 0;
-    Int  band_stack[32];
+    Int   band_stack[32];
+    Int*  band = band_stack;
 
     FT_TRACE6(( "%s pass [%d..%d]\n",
                 flipped ? "Horizontal" : "Vertical",
@@ -101372,10 +101680,8 @@ FT_END_HEADER
         FT_TRACE6(( "band [%d..%d]: to be bisected\n",
                     y_min, y_max ));
 
-        y_mid = ( y_min + y_max ) >> 1;
-
-        band_stack[band_top++] = y_min;
-        y_min                  = y_mid + 1;
+        *band++ = y_min;
+        y_min   = ( y_min + y_max + 1 ) >> 1;
       }
       else
       {
@@ -101386,11 +101692,11 @@ FT_END_HEADER
         if ( ras.fProfile )
           Draw_Sweep( RAS_VAR );
 
-        if ( --band_top < 0 )
+        if ( band == band_stack )
           break;
 
         y_max = y_min - 1;
-        y_min = band_stack[band_top];
+        y_min = *--band;
       }
     }
 
@@ -101401,10 +101707,6 @@ FT_END_HEADER
   Render_Glyph( RAS_ARG )
   {
     FT_Error  error;
-    Long      buffer[FT_MAX_BLACK_POOL];
-
-    ras.buff     = buffer;
-    ras.sizeBuff = (&buffer)[1];
 
     Set_High_Precision( RAS_VARS ras.outline.flags &
                                  FT_OUTLINE_HIGH_PRECISION );
@@ -101529,6 +101831,9 @@ FT_END_HEADER
     const FT_Outline*  outline    = (const FT_Outline*)params->source;
     const FT_Bitmap*   target_map = params->target;
 
+    FT_ULong  estimate;
+    int       ret;
+
 #ifndef FT_STATIC_RASTER
     black_TWorker  worker[1];
 #endif
@@ -101572,7 +101877,33 @@ FT_END_HEADER
     if ( ras.bPitch > 0 )
       ras.bOrigin += ras.bTop * ras.bPitch;
 
-    return Render_Glyph( RAS_VAR );
+    estimate = ( ras.bTop + ras.bRight ) * 8UL +
+               80UL * sizeof ( TProfile ) / sizeof ( Long );
+    if ( estimate > FT_MAX_BLACK_POOL )
+    {
+      FT_Error   error;
+      FT_Memory  memory = (FT_Memory)((black_PRaster)raster)->memory;
+
+      if ( FT_QNEW_ARRAY( ras.buff, estimate ) )
+        ret = error;
+      else
+      {
+        ras.sizeBuff = ras.buff + estimate;
+        ret = Render_Glyph( RAS_VAR );
+        FT_FREE( ras.buff );
+      }
+    }
+    else
+    {
+      Long  buffer[FT_MAX_BLACK_POOL];
+
+      ras.buff     = buffer;
+      ras.sizeBuff = (&buffer)[1];
+
+      ret = Render_Glyph( RAS_VAR );
+    }
+
+    return ret;
   }
 
   FT_DEFINE_RASTER_FUNCS(
@@ -102991,9 +103322,11 @@ FT_BEGIN_HEADER
 
   typedef struct  TT_CMapRec_
   {
-    FT_CMapRec  cmap;
-    FT_Byte*    data;
-    FT_Int      flags;
+    FT_CMapRec     cmap;
+    FT_Byte*       data;
+    FT_Int         flags;
+    FT_CMap_Class  cmap_class;
+    FT_CMap        dmap;
 
   } TT_CMapRec, *TT_CMap;
 
@@ -103085,6 +103418,10 @@ FT_BEGIN_HEADER
   TTCMAPCITEM( tt_cmap14_class_rec )
 #endif
 
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+  TTCMAPCITEM( tt_cmap15_class_rec )
+#endif
+
   typedef struct  TT_ValidatorRec_
   {
     FT_ValidatorRec  validator;
@@ -103099,6 +103436,12 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_face_build_cmaps( TT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_face_build_dmaps( TT_Face  face );
+
+  FT_LOCAL( void )
+  tt_face_done_dmaps( TT_Face  face );
 
   FT_LOCAL( FT_Error )
   tt_get_cmap_info( FT_CharMap    charmap,
@@ -104423,9 +104766,11 @@ FT_BEGIN_HEADER
 
   typedef struct  TT_CMapRec_
   {
-    FT_CMapRec  cmap;
-    FT_Byte*    data;
-    FT_Int      flags;
+    FT_CMapRec     cmap;
+    FT_Byte*       data;
+    FT_Int         flags;
+    FT_CMap_Class  cmap_class;
+    FT_CMap        dmap;
 
   } TT_CMapRec, *TT_CMap;
 
@@ -104517,6 +104862,10 @@ FT_BEGIN_HEADER
   TTCMAPCITEM( tt_cmap14_class_rec )
 #endif
 
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+  TTCMAPCITEM( tt_cmap15_class_rec )
+#endif
+
   typedef struct  TT_ValidatorRec_
   {
     FT_ValidatorRec  validator;
@@ -104531,6 +104880,12 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_face_build_cmaps( TT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_face_build_dmaps( TT_Face  face );
+
+  FT_LOCAL( void )
+  tt_face_done_dmaps( TT_Face  face );
 
   FT_LOCAL( FT_Error )
   tt_get_cmap_info( FT_CharMap    charmap,
@@ -104642,6 +104997,10 @@ FT_END_HEADER
 #ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
 #include <freetype/internal/services/svmm.h>
 #include <freetype/internal/services/svmetric.h>
+#endif
+
+#ifdef TT_CONFIG_OPTION_VARC
+#include <freetype/internal/services/svvarc.h>
 #endif
 
 #ifndef SFERRORS_H_
@@ -105138,12 +105497,47 @@ FT_END_HEADER
 
     if ( tag == TTAG_ttcf )
     {
-      FT_Int  n;
+      FT_ULong  version;
+      FT_ULong  count;
+      FT_Bool   has_extended_offsets;
+      FT_Int    n;
 
       FT_TRACE3(( "sfnt_open_font: file is a collection\n" ));
 
       if ( FT_STREAM_READ_FIELDS( ttc_header_fields, &face->ttc_header ) )
         return error;
+
+      version = (FT_ULong)face->ttc_header.version;
+      count   = (FT_ULong)face->ttc_header.count;
+
+      has_extended_offsets = ( version >> 16 == 1 || version >> 16 == 2 ) &&
+                             ( version & 0xFFFF ) >= 1;
+
+      if ( !has_extended_offsets && face->ttc_header.count == 0 )
+        return FT_THROW( Invalid_Table );
+
+      if ( count > stream->size / ( 28 + 4 ) )
+        return FT_THROW( Array_Too_Large );
+
+      if ( has_extended_offsets )
+      {
+        FT_TRACE3(( "                with %lu compatibility subfonts\n",
+                    count ));
+
+        if ( FT_STREAM_SKIP( count * 4L ) )
+          return error;
+
+        if ( version >> 16 == 2 && FT_STREAM_SKIP( 12 ) )
+          return error;
+
+        if ( FT_READ_ULONG( count ) )
+          return error;
+
+        if ( count > FT_LONG_MAX )
+          return FT_THROW( Array_Too_Large );
+
+        face->ttc_header.count = (FT_Long)count;
+      }
 
       FT_TRACE3(( "                with %ld subfonts\n",
                   face->ttc_header.count ));
@@ -105151,7 +105545,7 @@ FT_END_HEADER
       if ( face->ttc_header.count == 0 )
         return FT_THROW( Invalid_Table );
 
-      if ( (FT_ULong)face->ttc_header.count > stream->size / ( 28 + 4 ) )
+      if ( count > stream->size / ( 28 + 4 ) )
         return FT_THROW( Array_Too_Large );
 
       if ( FT_QNEW_ARRAY( face->ttc_header.offsets, face->ttc_header.count ) )
@@ -105239,6 +105633,23 @@ FT_END_HEADER
                          &face->root.driver->root,
                          FT_SERVICE_ID_METRICS_VARIATIONS,
                          0 );
+#endif
+
+#ifdef TT_CONFIG_OPTION_VARC
+    if ( !face->tt_varc )
+    {
+
+      FT_Module  tt_module = FT_Get_Module( library, "truetype" );
+
+      face->tt_varc = ft_module_get_service( tt_module,
+                                             FT_SERVICE_ID_VARC,
+                                             0 );
+    }
+
+    if ( !face->face_varc )
+      face->face_varc = ft_module_get_service( &face->root.driver->root,
+                                               FT_SERVICE_ID_VARC,
+                                               0 );
 #endif
 
     FT_TRACE2(( "SFNT driver\n" ));
@@ -105379,8 +105790,10 @@ FT_END_HEADER
       FT_FREE( default_values );
       FT_FREE( instance_values );
 
-      if ( face->goto_table( face, TTAG_glyf, stream, 0 ) &&
+      if ( face->goto_table( face, TTAG_GLYF, stream, 0 ) &&
+           face->goto_table( face, TTAG_glyf, stream, 0 ) &&
            face->goto_table( face, TTAG_CFF2, stream, 0 ) &&
+           face->goto_table( face, TTAG_hvgl, stream, 0 ) &&
            !face->goto_table( face, TTAG_CFF, stream, 0 ) )
         num_instances = 0;
 
@@ -105493,12 +105906,20 @@ FT_END_HEADER
     FT_TRACE2(( "\n" ));
 
 #ifdef FT_CONFIG_OPTION_INCREMENTAL
+    face->is_extended_glyf =
+      FT_BOOL( tt_face_lookup_table( face, TTAG_GLYF ) );
+
     has_outline = FT_BOOL( face->root.internal->incremental_interface ||
+                           face->is_extended_glyf                     ||
                            tt_face_lookup_table( face, TTAG_glyf )    ||
                            tt_face_lookup_table( face, TTAG_CFF )     ||
                            tt_face_lookup_table( face, TTAG_CFF2 )    );
 #else
-    has_outline = FT_BOOL( tt_face_lookup_table( face, TTAG_glyf ) ||
+    face->is_extended_glyf =
+      FT_BOOL( tt_face_lookup_table( face, TTAG_GLYF ) );
+
+    has_outline = FT_BOOL( face->is_extended_glyf                  ||
+                           tt_face_lookup_table( face, TTAG_glyf ) ||
                            tt_face_lookup_table( face, TTAG_CFF )  ||
                            tt_face_lookup_table( face, TTAG_CFF2 ) );
 #endif
@@ -105566,6 +105987,7 @@ FT_END_HEADER
                  get_glyph_metrics                                 )
           {
             face->horizontal.number_Of_HMetrics = 0;
+            face->horz_metrics_count            = 0;
             error                               = FT_Err_Ok;
           }
 #endif
@@ -105592,6 +106014,7 @@ FT_END_HEADER
                  get_glyph_metrics                                 )
           {
             face->horizontal.number_Of_HMetrics = 0;
+            face->horz_metrics_count            = 0;
             error                               = FT_Err_Ok;
           }
 #endif
@@ -105631,6 +106054,26 @@ FT_END_HEADER
       LOAD_( colr );
     }
 
+#ifdef TT_CONFIG_OPTION_VARC
+
+    if ( face->face_varc )
+    {
+      FT_Service_VARC  varc = (FT_Service_VARC)face->face_varc;
+
+      FT_TRACE2(( "'VARC' " ));
+      FT_TRACE3(( "-->\n" ));
+
+      error = varc->load( (FT_Face)face, stream );
+
+      FT_TRACE2(( "%s\n", ( !error )
+                            ? "loaded"
+                            : FT_ERR_EQ( error, Table_Missing )
+                              ? "missing"
+                              : "failed to load" ));
+      FT_TRACE3(( "\n" ));
+    }
+#endif
+
     if ( sfnt->load_svg )
       LOAD_( svg );
 
@@ -105642,7 +106085,7 @@ FT_END_HEADER
     LOAD_( gpos );
 #endif
 
-    face->root.num_glyphs = face->max_profile.numGlyphs;
+    face->root.num_glyphs = face->maxp_num_glyphs;
 
     face->root.family_name = NULL;
     face->root.style_name  = NULL;
@@ -105759,9 +106202,7 @@ FT_END_HEADER
 
       {
         FT_Int   m;
-#ifdef FT_CONFIG_OPTION_POSTSCRIPT_NAMES
-        FT_Bool  has_unicode = FALSE;
-#endif
+        FT_UInt  n;
 
         for ( m = 0; m < root->num_charmaps; m++ )
         {
@@ -105769,35 +106210,52 @@ FT_END_HEADER
 
           charmap->encoding = sfnt_find_encoding( charmap->platform_id,
                                                   charmap->encoding_id );
+        }
+
+        for ( n = 0; n < face->num_dmap_charmaps; n++ )
+        {
+          FT_CharMap  charmap = &face->dmap_charmaps[n]->charmap;
+
+          charmap->encoding = sfnt_find_encoding( charmap->platform_id,
+                                                  charmap->encoding_id );
+        }
+
+        tt_face_build_dmaps( face );
 
 #ifdef FT_CONFIG_OPTION_POSTSCRIPT_NAMES
-
-          if ( charmap->encoding == FT_ENCODING_UNICODE   ||
-               charmap->encoding == FT_ENCODING_MS_SYMBOL )
-            has_unicode = TRUE;
-        }
-
-        if ( !has_unicode                                &&
-             root->face_flags & FT_FACE_FLAG_GLYPH_NAMES )
         {
-          FT_CharMapRec  cmaprec;
+          FT_Bool  has_unicode = FALSE;
 
-          cmaprec.face        = root;
-          cmaprec.platform_id = TT_PLATFORM_MICROSOFT;
-          cmaprec.encoding_id = TT_MS_ID_UNICODE_CS;
-          cmaprec.encoding    = FT_ENCODING_UNICODE;
+          for ( m = 0; m < root->num_charmaps; m++ )
+          {
+            FT_CharMap  charmap = root->charmaps[m];
 
-          error = FT_CMap_New( (FT_CMap_Class)&tt_cmap_unicode_class_rec,
-                               NULL, &cmaprec, NULL );
-          if ( error                                      &&
-               FT_ERR_NEQ( error, No_Unicode_Glyph_Name ) &&
-               FT_ERR_NEQ( error, Unimplemented_Feature ) )
-            goto Exit;
-          error = FT_Err_Ok;
+            if ( charmap->encoding == FT_ENCODING_UNICODE   ||
+                 charmap->encoding == FT_ENCODING_MS_SYMBOL )
+              has_unicode = TRUE;
+          }
+
+          if ( !has_unicode                                &&
+               root->face_flags & FT_FACE_FLAG_GLYPH_NAMES )
+          {
+            FT_CharMapRec  cmaprec;
+
+            cmaprec.face        = root;
+            cmaprec.platform_id = TT_PLATFORM_MICROSOFT;
+            cmaprec.encoding_id = TT_MS_ID_UNICODE_CS;
+            cmaprec.encoding    = FT_ENCODING_UNICODE;
+
+            error = FT_CMap_New( (FT_CMap_Class)&tt_cmap_unicode_class_rec,
+                                 NULL, &cmaprec, NULL );
+            if ( error                                      &&
+                 FT_ERR_NEQ( error, No_Unicode_Glyph_Name ) &&
+                 FT_ERR_NEQ( error, Unimplemented_Feature ) )
+              goto Exit;
+            error = FT_Err_Ok;
+          }
+        }
 
 #endif
-
-        }
       }
 
 #ifdef TT_CONFIG_OPTION_EMBEDDED_BITMAPS
@@ -105961,6 +106419,16 @@ FT_END_HEADER
         sfnt->free_colr( face );
       }
 
+#ifdef TT_CONFIG_OPTION_VARC
+
+      if ( face->face_varc )
+      {
+        FT_Service_VARC  varc = (FT_Service_VARC)face->face_varc;
+
+        varc->done( (FT_Face)face );
+      }
+#endif
+
 #ifdef FT_CONFIG_OPTION_SVG
 
       if ( sfnt->free_svg )
@@ -105989,8 +106457,13 @@ FT_END_HEADER
     {
       FT_Stream  stream = FT_FACE_STREAM( face );
 
+      tt_face_done_dmaps( face );
+
       FT_FRAME_RELEASE( face->cmap_table );
       face->cmap_size = 0;
+
+      FT_FRAME_RELEASE( face->dmap_table );
+      face->dmap_size = 0;
     }
 
     face->horz_metrics_size = 0;
@@ -106029,6 +106502,11 @@ FT_END_HEADER
     FT_FREE( face->palette );
 
     face->sfnt = NULL;
+
+#ifdef TT_CONFIG_OPTION_VARC
+    face->tt_varc   = NULL;
+    face->face_varc = NULL;
+#endif
   }
 
 #ifndef SFWOFF_H_
@@ -106300,8 +106778,11 @@ FT_END_HEADER
       woff_offset += woff.privLength;
     }
 
-    if ( sfnt_offset != woff.totalSfntSize ||
-         woff_offset != woff.length        )
+    if ( sfnt_offset > 0x4000000UL          ||
+         ( sfnt_offset >> 6 ) > woff_offset ||
+         sfnt_offset != woff.totalSfntSize  ||
+         woff_offset != woff.length         )
+
     {
       FT_ERROR(( "woff_font_open: invalid `sfnt' table structure\n" ));
       error = FT_THROW( Invalid_Table );
@@ -108921,8 +109402,9 @@ FT_END_HEADER
           case 0x00:
           case 0x01:
 
-            if ( value < bdf->strings_size                               &&
-                 ft_memchr( bdf->strings + value, 0, bdf->strings_size ) )
+            if ( value < bdf->strings_size              &&
+                 ft_memchr( bdf->strings + value, 0,
+                            bdf->strings_size - value ) )
             {
               aprop->type   = BDF_PROPERTY_TYPE_ATOM;
               aprop->u.atom = (const char*)bdf->strings + value;
@@ -108962,6 +109444,7 @@ FT_END_HEADER
 #endif
 
 #include <freetype/internal/ftdebug.h>
+#include <freetype/ttnameid.h>
 
 #ifndef SFERRORS_H_
 #define SFERRORS_H_
@@ -109072,9 +109555,11 @@ FT_BEGIN_HEADER
 
   typedef struct  TT_CMapRec_
   {
-    FT_CMapRec  cmap;
-    FT_Byte*    data;
-    FT_Int      flags;
+    FT_CMapRec     cmap;
+    FT_Byte*       data;
+    FT_Int         flags;
+    FT_CMap_Class  cmap_class;
+    FT_CMap        dmap;
 
   } TT_CMapRec, *TT_CMap;
 
@@ -109166,6 +109651,10 @@ FT_BEGIN_HEADER
   TTCMAPCITEM( tt_cmap14_class_rec )
 #endif
 
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+  TTCMAPCITEM( tt_cmap15_class_rec )
+#endif
+
   typedef struct  TT_ValidatorRec_
   {
     FT_ValidatorRec  validator;
@@ -109180,6 +109669,12 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_face_build_cmaps( TT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_face_build_dmaps( TT_Face  face );
+
+  FT_LOCAL( void )
+  tt_face_done_dmaps( TT_Face  face );
 
   FT_LOCAL( FT_Error )
   tt_get_cmap_info( FT_CharMap    charmap,
@@ -111447,7 +111942,8 @@ FT_END_HEADER
 
 #endif
 
-#ifdef TT_CONFIG_CMAP_FORMAT_14
+#if defined( TT_CONFIG_CMAP_FORMAT_14 ) || \
+    defined( TT_CONFIG_CMAP_FORMAT_15 )
 
   typedef struct  TT_CMap14Rec_
   {
@@ -111509,9 +112005,21 @@ FT_END_HEADER
     return FT_Err_Ok;
   }
 
-  FT_CALLBACK_DEF( FT_Error )
-  tt_cmap14_validate( FT_Byte*      table,
-                      FT_Validator  valid )
+  static FT_Bool
+  tt_cmap14_is_extended( FT_CMap  cmap )
+  {
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    TT_CMap_Class  clazz  = (TT_CMap_Class)( ttcmap->cmap_class
+                                               ? ttcmap->cmap_class
+                                               : cmap->clazz );
+
+    return FT_BOOL( clazz->format == 15 );
+  }
+
+  static FT_Error
+  tt_cmap14_validate_internal( FT_Byte*      table,
+                               FT_Validator  valid,
+                               FT_Bool       is_extended )
   {
     FT_Byte*  p;
     FT_ULong  length;
@@ -111580,22 +112088,25 @@ FT_END_HEADER
 
         if ( nondefOff != 0 )
         {
-          FT_Byte*  ndp        = table + nondefOff;
+          FT_Byte*  ndp         = table + nondefOff;
           FT_ULong  numMappings;
-          FT_ULong  i, lastUni = 0;
+          FT_UInt   record_size = is_extended ? 6 : 5;
+          FT_ULong  i, lastUni  = 0;
 
           if ( ndp + 4 > valid->limit )
             FT_INVALID_TOO_SHORT;
 
           numMappings = TT_NEXT_ULONG( ndp );
 
-          if ( numMappings > ( (FT_ULong)( valid->limit - ndp ) ) / 5 )
+          if ( numMappings >
+                 ( (FT_ULong)( valid->limit - ndp ) ) / record_size )
             FT_INVALID_TOO_SHORT;
 
           for ( i = 0; i < numMappings; i++ )
           {
             FT_ULong  uni = TT_NEXT_UINT24( ndp );
-            FT_ULong  gid = TT_NEXT_USHORT( ndp );
+            FT_ULong  gid = is_extended ? TT_NEXT_UINT24( ndp )
+                                        : TT_NEXT_USHORT( ndp );
 
             if ( uni >= 0x110000UL )
               FT_INVALID_DATA;
@@ -111615,6 +112126,28 @@ FT_END_HEADER
 
     return FT_Err_Ok;
   }
+
+#ifdef TT_CONFIG_CMAP_FORMAT_14
+
+  FT_CALLBACK_DEF( FT_Error )
+  tt_cmap14_validate( FT_Byte*      table,
+                      FT_Validator  valid )
+  {
+    return tt_cmap14_validate_internal( table, valid, FALSE );
+  }
+
+#endif
+
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+
+  FT_CALLBACK_DEF( FT_Error )
+  tt_cmap15_validate( FT_Byte*      table,
+                      FT_Validator  valid )
+  {
+    return tt_cmap14_validate_internal( table, valid, TRUE );
+  }
+
+#endif
 
   FT_CALLBACK_DEF( FT_UInt )
   tt_cmap14_char_index( FT_CMap    cmap,
@@ -111640,9 +112173,12 @@ FT_END_HEADER
   tt_cmap14_get_info( FT_CharMap    cmap,
                       TT_CMapInfo  *cmap_info )
   {
-    FT_UNUSED( cmap );
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    TT_CMap_Class  clazz  = (TT_CMap_Class)( ttcmap->cmap_class
+                                               ? ttcmap->cmap_class
+                                               : FT_CMAP( cmap )->clazz );
 
-    cmap_info->format   = 14;
+    cmap_info->format   = clazz->format;
 
     cmap_info->language = 0xFFFFFFFFUL;
 
@@ -111681,10 +112217,12 @@ FT_END_HEADER
 
   static FT_UInt
   tt_cmap14_char_map_nondef_binary( FT_Byte    *base,
-                                    FT_UInt32   char_code )
+                                    FT_UInt32   char_code,
+                                    FT_Bool     is_extended )
   {
     FT_UInt32  numMappings = TT_PEEK_ULONG( base );
     FT_UInt32  max, min;
+    FT_UInt    record_size = is_extended ? 6 : 5;
 
     min = 0;
     max = numMappings;
@@ -111694,7 +112232,7 @@ FT_END_HEADER
     while ( min < max )
     {
       FT_UInt32  mid = ( min + max ) >> 1;
-      FT_Byte*   p   = base + 5 * mid;
+      FT_Byte*   p   = base + record_size * mid;
       FT_UInt32  uni = (FT_UInt32)TT_NEXT_UINT24( p );
 
       if ( char_code < uni )
@@ -111702,7 +112240,7 @@ FT_END_HEADER
       else if ( char_code > uni )
         min = mid + 1;
       else
-        return TT_PEEK_USHORT( p );
+        return is_extended ? TT_PEEK_UINT24( p ) : TT_PEEK_USHORT( p );
     }
 
     return 0;
@@ -111745,6 +112283,7 @@ FT_END_HEADER
   {
     TT_CMap  ttcmap  = (TT_CMap)cmap;
     TT_CMap  ttucmap = (TT_CMap)ucmap;
+    FT_Bool  is_extended = tt_cmap14_is_extended( cmap );
 
     FT_Byte*  p = tt_cmap14_find_variant( ttcmap->data + 6,
                                           variantSelector );
@@ -111766,7 +112305,8 @@ FT_END_HEADER
 
     if ( nondefOff != 0 )
       return tt_cmap14_char_map_nondef_binary( ttcmap->data + nondefOff,
-                                               charcode );
+                                               charcode,
+                                               is_extended );
 
     return 0;
   }
@@ -111777,6 +112317,7 @@ FT_END_HEADER
                                 FT_UInt32  variantSelector )
   {
     TT_CMap   ttcmap = (TT_CMap)cmap;
+    FT_Bool   is_extended = tt_cmap14_is_extended( cmap );
     FT_Byte*  p      = tt_cmap14_find_variant( ttcmap->data + 6,
                                                variantSelector );
     FT_ULong  defOff;
@@ -111794,7 +112335,8 @@ FT_END_HEADER
 
     if ( nondefOff != 0                                              &&
          tt_cmap14_char_map_nondef_binary( ttcmap->data + nondefOff,
-                                           charcode ) != 0           )
+                                           charcode,
+                                           is_extended ) != 0        )
       return 0;
 
     return -1;
@@ -111835,6 +112377,7 @@ FT_END_HEADER
     FT_UInt32   count  = cmap14->num_selectors;
     FT_Byte*    p      = ttcmap->data + 10;
     FT_UInt32*  q;
+    FT_Bool     is_extended = tt_cmap14_is_extended( cmap );
 
     if ( tt_cmap14_ensure( cmap14, ( count + 1 ), memory ) )
       return NULL;
@@ -111850,7 +112393,8 @@ FT_END_HEADER
                                             charCode )                   ) ||
            ( nondefOff != 0                                              &&
              tt_cmap14_char_map_nondef_binary( ttcmap->data + nondefOff,
-                                               charCode ) != 0           ) )
+                                               charCode,
+                                               is_extended ) != 0        ) )
       {
         q[0] = varSel;
         q++;
@@ -111914,7 +112458,8 @@ FT_END_HEADER
   static FT_UInt32*
   tt_cmap14_get_nondef_chars( TT_CMap     cmap,
                               FT_Byte    *p,
-                              FT_Memory   memory )
+                              FT_Memory   memory,
+                              FT_Bool     is_extended )
   {
     TT_CMap14   cmap14 = (TT_CMap14) cmap;
     FT_UInt32   numMappings;
@@ -111930,7 +112475,7 @@ FT_END_HEADER
     for ( i = 0; i < numMappings; i++ )
     {
       ret[i] = (FT_UInt32)TT_NEXT_UINT24( p );
-      p += 2;
+      p += is_extended ? 3 : 2;
     }
     ret[i] = 0;
 
@@ -111945,6 +112490,7 @@ FT_END_HEADER
     TT_CMap   ttcmap = (TT_CMap)cmap;
     FT_Byte  *p      = tt_cmap14_find_variant( ttcmap->data + 6,
                                                variantSelector );
+    FT_Bool   is_extended = tt_cmap14_is_extended( cmap );
     FT_Int    i;
     FT_ULong  defOff;
     FT_ULong  nondefOff;
@@ -111960,7 +112506,7 @@ FT_END_HEADER
 
     if ( defOff == 0 )
       return tt_cmap14_get_nondef_chars( ttcmap, ttcmap->data + nondefOff,
-                                         memory );
+                                         memory, is_extended );
     else if ( nondefOff == 0 )
       return tt_cmap14_get_def_chars( ttcmap, ttcmap->data + defOff,
                                       memory );
@@ -111990,7 +112536,7 @@ FT_END_HEADER
                                         memory );
       if ( dcnt == 0 )
         return tt_cmap14_get_nondef_chars( ttcmap, ttcmap->data + nondefOff,
-                                           memory );
+                                           memory, is_extended );
 
       if ( tt_cmap14_ensure( cmap14, ( dcnt + numMappings + 1 ), memory ) )
         return NULL;
@@ -112000,7 +112546,7 @@ FT_END_HEADER
       dcnt = FT_NEXT_BYTE( dp );
       di   = 1;
       nuni = (FT_UInt32)TT_NEXT_UINT24( p );
-      p   += 2;
+      p   += is_extended ? 3 : 2;
       ni   = 1;
       i    = 0;
 
@@ -112029,7 +112575,7 @@ FT_END_HEADER
             break;
 
           nuni = (FT_UInt32)TT_NEXT_UINT24( p );
-          p += 2;
+          p += is_extended ? 3 : 2;
         }
       }
 
@@ -112040,7 +112586,7 @@ FT_END_HEADER
         while ( ni < numMappings )
         {
           ret[i++] = (FT_UInt32)TT_NEXT_UINT24( p );
-          p += 2;
+          p += is_extended ? 3 : 2;
           ni++;
         }
       }
@@ -112067,6 +112613,8 @@ FT_END_HEADER
     }
   }
 
+#ifdef TT_CONFIG_CMAP_FORMAT_14
+
   FT_DEFINE_TT_CMAP(
     tt_cmap14_class_rec,
 
@@ -112087,6 +112635,33 @@ FT_END_HEADER
     (TT_CMap_ValidateFunc)tt_cmap14_validate,
     (TT_CMap_Info_GetFunc)tt_cmap14_get_info
   )
+
+#endif
+
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+
+  FT_DEFINE_TT_CMAP(
+    tt_cmap15_class_rec,
+
+      sizeof ( TT_CMap14Rec ),
+
+      (FT_CMap_InitFunc)     tt_cmap14_init,
+      (FT_CMap_DoneFunc)     tt_cmap14_done,
+      (FT_CMap_CharIndexFunc)tt_cmap14_char_index,
+      (FT_CMap_CharNextFunc) tt_cmap14_char_next,
+
+      (FT_CMap_CharVarIndexFunc)    tt_cmap14_char_var_index,
+      (FT_CMap_CharVarIsDefaultFunc)tt_cmap14_char_var_isdefault,
+      (FT_CMap_VariantListFunc)     tt_cmap14_variants,
+      (FT_CMap_CharVariantListFunc) tt_cmap14_char_variants,
+      (FT_CMap_VariantCharListFunc) tt_cmap14_variant_chars,
+
+    15,
+    (TT_CMap_ValidateFunc)tt_cmap15_validate,
+    (TT_CMap_Info_GetFunc)tt_cmap14_get_info
+  )
+
+#endif
 
 #endif
 
@@ -112223,21 +112798,471 @@ FT_END_HEADER
   TTCMAPCITEM( tt_cmap14_class_rec )
 #endif
 
+#ifdef TT_CONFIG_CMAP_FORMAT_15
+  TTCMAPCITEM( tt_cmap15_class_rec )
+#endif
+
     NULL,
   };
 
-  FT_LOCAL_DEF( FT_Error )
-  tt_face_build_cmaps( TT_Face  face )
+  static void
+  tt_cmap_free( FT_CMap  cmap )
   {
-    FT_Byte* const     table   = face->cmap_table;
+    FT_Memory  memory = FT_FACE_MEMORY( cmap->charmap.face );
+
+    if ( cmap->clazz->done )
+      cmap->clazz->done( cmap );
+
+    FT_FREE( cmap );
+  }
+
+  static FT_Error
+  tt_cmap_new( FT_CMap_Class  clazz,
+               FT_Pointer     init_data,
+               FT_CharMap     charmap,
+               FT_CMap       *acmap )
+  {
+    FT_Error   error  = FT_Err_Ok;
+    FT_Memory  memory = FT_FACE_MEMORY( charmap->face );
+    FT_CMap    cmap   = NULL;
+
+    if ( !FT_ALLOC( cmap, clazz->size ) )
+    {
+      cmap->charmap = *charmap;
+      cmap->clazz   = clazz;
+
+      if ( clazz->init )
+      {
+        error = clazz->init( cmap, init_data );
+        if ( error )
+          goto Fail;
+      }
+    }
+
+    *acmap = cmap;
+    return error;
+
+  Fail:
+    tt_cmap_free( cmap );
+    *acmap = NULL;
+    return error;
+  }
+
+  static FT_Error
+  tt_face_add_dmap( TT_Face        face,
+                    FT_CMap_Class  clazz,
+                    FT_Pointer     init_data,
+                    FT_CharMap     charmap,
+                    FT_Int         flags )
+  {
+    FT_Error   error;
+    FT_Memory  memory = FT_FACE_MEMORY( face );
+    FT_CMap    cmap;
+    FT_UInt    count  = face->num_dmap_charmaps;
+
+    error = tt_cmap_new( clazz, init_data, charmap, &cmap );
+    if ( error )
+      return error;
+
+    ((TT_CMap)cmap)->flags = flags;
+
+    if ( FT_QRENEW_ARRAY( face->dmap_charmaps, count, count + 1 ) )
+    {
+      tt_cmap_free( cmap );
+      return error;
+    }
+
+    face->dmap_charmaps[count] = cmap;
+    face->num_dmap_charmaps    = count + 1;
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Bool
+  tt_cmap_is_variation( FT_CMap  cmap )
+  {
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    TT_CMap_Class  clazz  = (TT_CMap_Class)( ttcmap->cmap_class
+                                               ? ttcmap->cmap_class
+                                               : cmap->clazz );
+
+    return FT_BOOL( clazz->format == 14 || clazz->format == 15 );
+  }
+
+  static FT_CMap
+  tt_face_find_unicode_dmap( TT_Face  face )
+  {
+    FT_CMap*  first = face->dmap_charmaps;
+    FT_CMap*  cur;
+
+    if ( !first )
+      return NULL;
+
+    cur = first + face->num_dmap_charmaps;
+    for ( ; --cur >= first; )
+    {
+      FT_CMap  cmap = cur[0];
+
+      if ( !cmap                                         ||
+           tt_cmap_is_variation( cmap )                  ||
+           cmap->charmap.encoding != FT_ENCODING_UNICODE )
+        continue;
+
+      if ( ( cmap->charmap.platform_id == TT_PLATFORM_MICROSOFT &&
+             cmap->charmap.encoding_id == TT_MS_ID_UCS_4        )      ||
+           ( cmap->charmap.platform_id == TT_PLATFORM_APPLE_UNICODE &&
+             cmap->charmap.encoding_id == TT_APPLE_ID_UNICODE_32    )  ||
+           ( cmap->charmap.platform_id == TT_PLATFORM_APPLE_UNICODE  &&
+             cmap->charmap.encoding_id == TT_APPLE_ID_FULL_UNICODE   &&
+             ( (TT_CMap_Class)cmap->clazz )->format == 13            ) )
+        return cmap;
+    }
+
+    cur = first + face->num_dmap_charmaps;
+    for ( ; --cur >= first; )
+    {
+      FT_CMap  cmap = cur[0];
+
+      if ( cmap                                          &&
+           !tt_cmap_is_variation( cmap )                 &&
+           cmap->charmap.encoding == FT_ENCODING_UNICODE )
+        return cmap;
+    }
+
+    return NULL;
+  }
+
+  static FT_CMap
+  tt_face_find_dmap( TT_Face     face,
+                     FT_CharMap  charmap )
+  {
+    FT_CMap*  first = face->dmap_charmaps;
+    FT_CMap*  cur;
+
+    if ( !first )
+      return NULL;
+
+    if ( tt_cmap_is_variation( FT_CMAP( charmap ) ) )
+    {
+      cur = first + face->num_dmap_charmaps;
+      for ( ; --cur >= first; )
+        if ( cur[0] && tt_cmap_is_variation( cur[0] ) )
+          return cur[0];
+
+      return NULL;
+    }
+
+    if ( charmap->encoding == FT_ENCODING_UNICODE )
+      return tt_face_find_unicode_dmap( face );
+
+    cur = first + face->num_dmap_charmaps;
+    for ( ; --cur >= first; )
+    {
+      FT_CMap  cmap = cur[0];
+
+      if ( cmap                                              &&
+           !tt_cmap_is_variation( cmap )                     &&
+           cmap->charmap.platform_id == charmap->platform_id &&
+           cmap->charmap.encoding_id == charmap->encoding_id )
+        return cmap;
+    }
+
+    cur = first + face->num_dmap_charmaps;
+    for ( ; --cur >= first; )
+    {
+      FT_CMap  cmap = cur[0];
+
+      if ( cmap                                        &&
+           !tt_cmap_is_variation( cmap )               &&
+           cmap->charmap.encoding == charmap->encoding )
+        return cmap;
+    }
+
+    return NULL;
+  }
+
+  FT_CALLBACK_DEF( void )
+  tt_cmap_dmap_done( FT_CMap  cmap )
+  {
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    FT_CMap_Class  clazz  = ttcmap->cmap_class;
+
+    cmap->clazz = clazz;
+    if ( clazz->done )
+      clazz->done( cmap );
+  }
+
+  FT_CALLBACK_DEF( FT_UInt )
+  tt_cmap_dmap_char_index( FT_CMap    cmap,
+                           FT_UInt32  char_code )
+  {
+    TT_CMap  ttcmap = (TT_CMap)cmap;
+    FT_UInt  result;
+
+    result = ttcmap->dmap->clazz->char_index( ttcmap->dmap, char_code );
+    if ( !result )
+      result = ttcmap->cmap_class->char_index( cmap, char_code );
+
+    return result;
+  }
+
+  FT_CALLBACK_DEF( FT_UInt )
+  tt_cmap_dmap_char_next( FT_CMap     cmap,
+                          FT_UInt32  *achar_code )
+  {
+    TT_CMap  ttcmap = (TT_CMap)cmap;
+
+    FT_UInt32  dmap_char = *achar_code;
+    FT_UInt32  cmap_char = *achar_code;
+
+    FT_UInt  dmap_glyph;
+    FT_UInt  cmap_glyph;
+
+    dmap_glyph = ttcmap->dmap->clazz->char_next( ttcmap->dmap, &dmap_char );
+    cmap_glyph = ttcmap->cmap_class->char_next( cmap, &cmap_char );
+
+    if ( dmap_glyph && ( !cmap_glyph || dmap_char <= cmap_char ) )
+    {
+      *achar_code = dmap_char;
+      return dmap_glyph;
+    }
+
+    *achar_code = cmap_char;
+    return cmap_glyph;
+  }
+
+  FT_CALLBACK_DEF( FT_UInt )
+  tt_cmap_dmap_char_var_index( FT_CMap    cmap,
+                               FT_CMap    unicode_cmap,
+                               FT_UInt32  char_code,
+                               FT_UInt32  variant_selector )
+  {
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    FT_CMap_Class  clazz  = ttcmap->dmap->clazz;
+    FT_Int         is_default;
+
+    if ( clazz->char_var_default )
+    {
+      is_default = clazz->char_var_default( ttcmap->dmap,
+                                            char_code,
+                                            variant_selector );
+      if ( is_default == 1 )
+        return unicode_cmap->clazz->char_index( unicode_cmap, char_code );
+      if ( is_default == 0 )
+        return clazz->char_var_index( ttcmap->dmap, unicode_cmap,
+                                      char_code, variant_selector );
+    }
+    else if ( clazz->char_var_index )
+    {
+      FT_UInt  result = clazz->char_var_index( ttcmap->dmap,
+                                               unicode_cmap,
+                                               char_code,
+                                               variant_selector );
+
+      if ( result )
+        return result;
+    }
+
+    clazz = ttcmap->cmap_class;
+    if ( clazz->char_var_index )
+      return clazz->char_var_index( cmap, unicode_cmap,
+                                    char_code, variant_selector );
+
+    return 0;
+  }
+
+  FT_CALLBACK_DEF( FT_Int )
+  tt_cmap_dmap_char_var_isdefault( FT_CMap    cmap,
+                                   FT_UInt32  char_code,
+                                   FT_UInt32  variant_selector )
+  {
+    TT_CMap        ttcmap = (TT_CMap)cmap;
+    FT_CMap_Class  clazz  = ttcmap->dmap->clazz;
+    FT_Int         result = -1;
+
+    if ( clazz->char_var_default )
+      result = clazz->char_var_default( ttcmap->dmap,
+                                        char_code, variant_selector );
+
+    clazz = ttcmap->cmap_class;
+    if ( result == -1 && clazz->char_var_default )
+      result = clazz->char_var_default( cmap, char_code,
+                                        variant_selector );
+
+    return result;
+  }
+
+  static FT_UInt32*
+  tt_cmap_dmap_merge( TT_CMap     cmap,
+                      FT_UInt32  *dmap_list,
+                      FT_UInt32  *cmap_list )
+  {
+    TT_Face    face   = (TT_Face)cmap->cmap.charmap.face;
+    FT_Memory  memory = FT_FACE_MEMORY( face );
+    FT_Error   error  = FT_Err_Ok;
+
+    FT_UInt32  dmap_count = 0;
+    FT_UInt32  cmap_count = 0;
+    FT_UInt32  old_max    = face->dmap_max_results;
+
+    FT_UInt32  i = 0;
+    FT_UInt32  j = 0;
+    FT_UInt32  k = 0;
+
+    if ( dmap_list )
+      while ( dmap_list[dmap_count] )
+        dmap_count++;
+    if ( cmap_list )
+      while ( cmap_list[cmap_count] )
+        cmap_count++;
+
+    if ( !dmap_count && !cmap_count )
+      return NULL;
+
+    if ( dmap_count >= 0xFFFFFFFFUL - cmap_count )
+      return NULL;
+
+    if ( dmap_count + cmap_count + 1 > face->dmap_max_results )
+    {
+      if ( FT_QRENEW_ARRAY( face->dmap_results, old_max,
+                            dmap_count + cmap_count + 1 ) )
+        return NULL;
+
+      face->dmap_max_results = dmap_count + cmap_count + 1;
+    }
+
+    while ( i < dmap_count && j < cmap_count )
+    {
+      if ( dmap_list[i] < cmap_list[j] )
+        face->dmap_results[k++] = dmap_list[i++];
+      else if ( cmap_list[j] < dmap_list[i] )
+        face->dmap_results[k++] = cmap_list[j++];
+      else
+      {
+        face->dmap_results[k++] = dmap_list[i++];
+        j++;
+      }
+    }
+
+    while ( i < dmap_count )
+      face->dmap_results[k++] = dmap_list[i++];
+    while ( j < cmap_count )
+      face->dmap_results[k++] = cmap_list[j++];
+
+    face->dmap_results[k] = 0;
+    return face->dmap_results;
+  }
+
+  FT_CALLBACK_DEF( FT_UInt32* )
+  tt_cmap_dmap_variants( FT_CMap    cmap,
+                         FT_Memory  memory )
+  {
+    TT_CMap  ttcmap = (TT_CMap)cmap;
+
+    FT_CMap_Class  dclazz = ttcmap->dmap->clazz;
+    FT_CMap_Class  cclazz = ttcmap->cmap_class;
+
+    FT_UInt32*  dmap_list = NULL;
+    FT_UInt32*  cmap_list = NULL;
+
+    if ( dclazz->variant_list )
+      dmap_list = dclazz->variant_list( ttcmap->dmap, memory );
+    if ( cclazz->variant_list )
+      cmap_list = cclazz->variant_list( cmap, memory );
+
+    return tt_cmap_dmap_merge( ttcmap, dmap_list, cmap_list );
+  }
+
+  FT_CALLBACK_DEF( FT_UInt32* )
+  tt_cmap_dmap_char_variants( FT_CMap    cmap,
+                              FT_Memory  memory,
+                              FT_UInt32  char_code )
+  {
+    TT_CMap  ttcmap = (TT_CMap)cmap;
+
+    FT_CMap_Class  dclazz = ttcmap->dmap->clazz;
+    FT_CMap_Class  cclazz = ttcmap->cmap_class;
+
+    FT_UInt32*  dmap_list = NULL;
+    FT_UInt32*  cmap_list = NULL;
+
+    if ( dclazz->charvariant_list )
+      dmap_list = dclazz->charvariant_list( ttcmap->dmap, memory,
+                                            char_code );
+    if ( cclazz->charvariant_list )
+      cmap_list = cclazz->charvariant_list( cmap, memory, char_code );
+
+    return tt_cmap_dmap_merge( ttcmap, dmap_list, cmap_list );
+  }
+
+  FT_CALLBACK_DEF( FT_UInt32* )
+  tt_cmap_dmap_variant_chars( FT_CMap    cmap,
+                              FT_Memory  memory,
+                              FT_UInt32  variant_selector )
+  {
+    TT_CMap  ttcmap = (TT_CMap)cmap;
+
+    FT_CMap_Class  dclazz = ttcmap->dmap->clazz;
+    FT_CMap_Class  cclazz = ttcmap->cmap_class;
+
+    FT_UInt32*  dmap_list = NULL;
+    FT_UInt32*  cmap_list = NULL;
+
+    if ( dclazz->variantchar_list )
+      dmap_list = dclazz->variantchar_list( ttcmap->dmap, memory,
+                                            variant_selector );
+    if ( cclazz->variantchar_list )
+      cmap_list = cclazz->variantchar_list( cmap, memory,
+                                            variant_selector );
+
+    return tt_cmap_dmap_merge( ttcmap, dmap_list, cmap_list );
+  }
+
+  FT_CALLBACK_DEF( FT_Error )
+  tt_cmap_dmap_get_info( FT_CharMap    charmap,
+                         TT_CMapInfo  *cmap_info )
+  {
+    TT_CMap        cmap  = (TT_CMap)charmap;
+    TT_CMap_Class  clazz = (TT_CMap_Class)cmap->cmap_class;
+
+    if ( clazz->get_cmap_info )
+      return clazz->get_cmap_info( charmap, cmap_info );
+
+    return FT_THROW( Invalid_CharMap_Format );
+  }
+
+  FT_DEFINE_TT_CMAP(
+    tt_cmap_dmap_class_rec,
+
+      sizeof ( TT_CMapRec ),
+
+      (FT_CMap_InitFunc)     NULL,
+      (FT_CMap_DoneFunc)     tt_cmap_dmap_done,
+      (FT_CMap_CharIndexFunc)tt_cmap_dmap_char_index,
+      (FT_CMap_CharNextFunc) tt_cmap_dmap_char_next,
+
+      (FT_CMap_CharVarIndexFunc)    tt_cmap_dmap_char_var_index,
+      (FT_CMap_CharVarIsDefaultFunc)tt_cmap_dmap_char_var_isdefault,
+      (FT_CMap_VariantListFunc)     tt_cmap_dmap_variants,
+      (FT_CMap_CharVariantListFunc) tt_cmap_dmap_char_variants,
+      (FT_CMap_VariantCharListFunc) tt_cmap_dmap_variant_chars,
+
+    0,
+    (TT_CMap_ValidateFunc)NULL,
+    (TT_CMap_Info_GetFunc)tt_cmap_dmap_get_info
+  )
+
+  static FT_Error
+  tt_face_build_cmaps_from_table( TT_Face   face,
+                                  FT_Byte*  table,
+                                  FT_ULong  table_size,
+                                  FT_Bool   is_dmap )
+  {
     FT_Byte*           limit;
     FT_UInt volatile   num_cmaps;
-    FT_Byte* volatile  p       = table;
-    FT_Library         library = FT_FACE_LIBRARY( face );
+    FT_Byte* volatile  p = table;
 
-    FT_UNUSED( library );
-
-    if ( !p || face->cmap_size < 4 )
+    if ( !p || table_size < 4 )
       return FT_THROW( Invalid_Table );
 
     p += 2;
@@ -112245,7 +113270,7 @@ FT_END_HEADER
     num_cmaps = TT_NEXT_USHORT( p );
     FT_TRACE4(( "tt_face_build_cmaps: %u cmaps\n", num_cmaps ));
 
-    limit = table + face->cmap_size;
+    limit = table + table_size;
     for ( ; num_cmaps > 0 && p + 8 <= limit; num_cmaps-- )
     {
       FT_CharMapRec  charmap;
@@ -112257,7 +113282,7 @@ FT_END_HEADER
       charmap.encoding    = FT_ENCODING_NONE;
       offset              = TT_NEXT_ULONG( p );
 
-      if ( offset && offset <= face->cmap_size - 2 )
+      if ( offset && offset <= table_size - 2 )
       {
         FT_Byte* volatile              cmap   = table + offset;
         volatile FT_UInt               format = TT_PEEK_USHORT( cmap );
@@ -112275,7 +113300,7 @@ FT_END_HEADER
             ft_validator_init( FT_VALIDATOR( &valid ), cmap, limit,
                                FT_VALIDATE_DEFAULT );
 
-            valid.num_glyphs = (FT_UInt)face->max_profile.numGlyphs;
+            valid.num_glyphs = face->maxp_num_glyphs;
 
             if ( ft_setjmp( FT_VALIDATOR( &valid )->jump_buffer) == 0 )
             {
@@ -112285,14 +113310,25 @@ FT_END_HEADER
 
             if ( !valid.validator.error )
             {
-              FT_CMap  ttcmap;
+              FT_CMap   ttcmap;
+              FT_Error  new_error;
 
-              if ( !FT_CMap_New( (FT_CMap_Class)clazz,
-                                 cmap, &charmap, &ttcmap ) )
+              if ( is_dmap )
+                new_error = tt_face_add_dmap( face, (FT_CMap_Class)clazz,
+                                              cmap, &charmap,
+                                              (FT_Int)error );
+              else
+                new_error = FT_CMap_New( (FT_CMap_Class)clazz,
+                                         cmap, &charmap, &ttcmap );
+
+              if ( !new_error && !is_dmap )
               {
 
                 ((TT_CMap)ttcmap)->flags = (FT_Int)error;
               }
+
+              if ( new_error && FT_ERR_EQ( new_error, Out_Of_Memory ) )
+                return new_error;
             }
             else
             {
@@ -112312,6 +113348,144 @@ FT_END_HEADER
     }
 
     return FT_Err_Ok;
+  }
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_face_build_cmaps( TT_Face  face )
+  {
+    FT_Error  error;
+
+    error = tt_face_build_cmaps_from_table( face,
+                                            face->cmap_table,
+                                            face->cmap_size,
+                                            FALSE );
+    if ( error || !face->dmap_table )
+      return error;
+
+    return tt_face_build_cmaps_from_table( face,
+                                           face->dmap_table,
+                                           face->dmap_size,
+                                           TRUE );
+  }
+
+  static FT_Error
+  tt_face_expose_dmap( TT_Face  face,
+                       FT_CMap  dmap )
+  {
+    FT_Face    root   = FT_FACE( face );
+    FT_Memory  memory = FT_FACE_MEMORY( face );
+    FT_Error   error  = FT_Err_Ok;
+
+    FT_Int   count = root->num_charmaps;
+    FT_UInt  i;
+
+    if ( FT_QRENEW_ARRAY( root->charmaps, count, count + 1 ) )
+      return error;
+
+    root->charmaps[count] = &dmap->charmap;
+    root->num_charmaps    = count + 1;
+
+    for ( i = 0; i < face->num_dmap_charmaps; i++ )
+      if ( face->dmap_charmaps[i] == dmap )
+      {
+        face->dmap_charmaps[i] = NULL;
+        break;
+      }
+
+    return FT_Err_Ok;
+  }
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_face_build_dmaps( TT_Face  face )
+  {
+    FT_Face   root = FT_FACE( face );
+    FT_Error  error;
+
+    FT_Int   num_cmaps = root->num_charmaps;
+    FT_Int   i;
+    FT_UInt  j;
+
+    if ( !face->num_dmap_charmaps )
+      return FT_Err_Ok;
+
+    for ( i = 0; i < num_cmaps; i++ )
+    {
+      FT_CMap  cmap = FT_CMAP( root->charmaps[i] );
+      FT_CMap  dmap = tt_face_find_dmap( face, &cmap->charmap );
+
+      if ( dmap )
+      {
+        TT_CMap  ttcmap = (TT_CMap)cmap;
+
+        ttcmap->cmap_class = cmap->clazz;
+        ttcmap->dmap       = dmap;
+        cmap->clazz        = (FT_CMap_Class)&tt_cmap_dmap_class_rec;
+      }
+    }
+
+    for ( j = 0; j < face->num_dmap_charmaps; j++ )
+    {
+      FT_CMap  dmap  = face->dmap_charmaps[j];
+      FT_Bool  found = FALSE;
+
+      if ( !dmap || tt_cmap_is_variation( dmap ) )
+        continue;
+
+      for ( i = 0; i < root->num_charmaps; i++ )
+      {
+        FT_CMap  cmap = FT_CMAP( root->charmaps[i] );
+
+        if ( !tt_cmap_is_variation( cmap ) &&
+             cmap->charmap.encoding == dmap->charmap.encoding )
+        {
+          found = TRUE;
+          break;
+        }
+      }
+
+      if ( !found )
+      {
+        FT_CMap  best = dmap;
+
+        if ( dmap->charmap.encoding == FT_ENCODING_UNICODE )
+          best = tt_face_find_unicode_dmap( face );
+
+        error = tt_face_expose_dmap( face, best );
+        if ( error )
+          return error;
+      }
+    }
+
+    for ( i = 0; i < root->num_charmaps; i++ )
+      if ( tt_cmap_is_variation( FT_CMAP( root->charmaps[i] ) ) )
+        return FT_Err_Ok;
+
+    for ( j = 0; j < face->num_dmap_charmaps; j++ )
+    {
+      FT_CMap  dmap = face->dmap_charmaps[j];
+
+      if ( dmap && tt_cmap_is_variation( dmap ) )
+        return tt_face_expose_dmap( face, dmap );
+    }
+
+    return FT_Err_Ok;
+  }
+
+  FT_LOCAL_DEF( void )
+  tt_face_done_dmaps( TT_Face  face )
+  {
+    FT_Memory  memory = FT_FACE_MEMORY( face );
+    FT_UInt    i;
+
+    for ( i = 0; i < face->num_dmap_charmaps; i++ )
+      if ( face->dmap_charmaps[i] )
+        tt_cmap_free( face->dmap_charmaps[i] );
+
+    FT_FREE( face->dmap_charmaps );
+    face->num_dmap_charmaps = 0;
+
+    FT_FREE( face->dmap_results );
+    face->dmap_max_results = 0;
   }
 
   FT_LOCAL_DEF( FT_Error )
@@ -112509,6 +113683,7 @@ FT_END_HEADER
     FT_COLR_PAINTFORMAT_INTERNAL_VAR_SKEW                 = 29,
     FT_COLR_PAINTFORMAT_INTERNAL_SKEW_CENTER              = 30,
     FT_COLR_PAINTFORMAT_INTERNAL_VAR_SKEW_CENTER          = 31,
+    FT_COLR_PAINTFORMAT_INTERNAL_GLYPH2                   = 33,
 
   } FT_PaintFormat_Internal;
 
@@ -113018,7 +114193,9 @@ FT_END_HEADER
 
     apaint->format = (FT_PaintFormat)FT_NEXT_BYTE( p );
 
-    if ( apaint->format >= FT_COLR_PAINT_FORMAT_MAX )
+    if ( apaint->format >= FT_COLR_PAINT_FORMAT_MAX &&
+         (FT_PaintFormat_Internal)apaint->format !=
+           FT_COLR_PAINTFORMAT_INTERNAL_GLYPH2      )
       return 0;
 
     if ( apaint->format == FT_COLR_PAINTFORMAT_COLR_LAYERS )
@@ -113230,12 +114407,20 @@ FT_END_HEADER
       return 1;
     }
 
-    if ( apaint->format == FT_COLR_PAINTFORMAT_GLYPH )
+    if ( apaint->format == FT_COLR_PAINTFORMAT_GLYPH ||
+         (FT_PaintFormat_Internal)apaint->format ==
+           FT_COLR_PAINTFORMAT_INTERNAL_GLYPH2       )
     {
-      ENSURE_READ_BYTES( 2 );
+      FT_Bool  is_glyph2 = (FT_PaintFormat_Internal)apaint->format ==
+                             FT_COLR_PAINTFORMAT_INTERNAL_GLYPH2;
+
+      ENSURE_READ_BYTES( ( is_glyph2 ? 3 : 2 ) );
       apaint->u.glyph.paint.p                     = child_table_p;
       apaint->u.glyph.paint.insert_root_transform = 0;
-      apaint->u.glyph.glyphID                     = FT_NEXT_USHORT( p );
+      apaint->u.glyph.glyphID = is_glyph2 ? FT_NEXT_UOFF3( p )
+                                          : FT_NEXT_USHORT( p );
+
+      apaint->format = FT_COLR_PAINTFORMAT_GLYPH;
 
       return 1;
     }
@@ -114118,32 +115303,73 @@ FT_END_HEADER
           dstSlot->bitmap.pitch * ( dstSlot->bitmap_top - srcSlot->bitmap_top ) +
           4 * ( srcSlot->bitmap_left - dstSlot->bitmap_left );
 
-    for ( y = 0; y < srcSlot->bitmap.rows; y++ )
+    switch ( srcSlot->bitmap.pixel_mode )
     {
-      for ( x = 0; x < srcSlot->bitmap.width; x++ )
-      {
-        int  aa = src[x];
-        int  fa = alpha * aa / 255;
+      case FT_PIXEL_MODE_GRAY:
+        for ( y = 0; y < srcSlot->bitmap.rows; y++ )
+        {
+          for ( x = 0; x < srcSlot->bitmap.width; x++ )
+          {
+            int  aa = src[x];
+            int  fa = alpha * aa / 255;
 
-        int  fb = b * fa / 255;
-        int  fg = g * fa / 255;
-        int  fr = r * fa / 255;
+            int  fb = b * fa / 255;
+            int  fg = g * fa / 255;
+            int  fr = r * fa / 255;
 
-        int  ba2 = 255 - fa;
+            int  ba2 = 255 - fa;
 
-        int  bb = dst[4 * x + 0];
-        int  bg = dst[4 * x + 1];
-        int  br = dst[4 * x + 2];
-        int  ba = dst[4 * x + 3];
+            int  bb = dst[4 * x + 0];
+            int  bg = dst[4 * x + 1];
+            int  br = dst[4 * x + 2];
+            int  ba = dst[4 * x + 3];
 
-        dst[4 * x + 0] = (FT_Byte)( bb * ba2 / 255 + fb );
-        dst[4 * x + 1] = (FT_Byte)( bg * ba2 / 255 + fg );
-        dst[4 * x + 2] = (FT_Byte)( br * ba2 / 255 + fr );
-        dst[4 * x + 3] = (FT_Byte)( ba * ba2 / 255 + fa );
-      }
+            dst[4 * x + 0] = (FT_Byte)( bb * ba2 / 255 + fb );
+            dst[4 * x + 1] = (FT_Byte)( bg * ba2 / 255 + fg );
+            dst[4 * x + 2] = (FT_Byte)( br * ba2 / 255 + fr );
+            dst[4 * x + 3] = (FT_Byte)( ba * ba2 / 255 + fa );
+          }
 
-      src += srcSlot->bitmap.pitch;
-      dst += dstSlot->bitmap.pitch;
+          src += srcSlot->bitmap.pitch;
+          dst += dstSlot->bitmap.pitch;
+        }
+        break;
+
+      case FT_PIXEL_MODE_MONO:
+        {
+          int  fb = b * alpha / 255;
+          int  fg = g * alpha / 255;
+          int  fr = r * alpha / 255;
+
+          int  ba2 = 255 - alpha;
+
+          for ( y = 0; y < srcSlot->bitmap.rows; y++ )
+          {
+            for ( x = 0; x < srcSlot->bitmap.width; x++ )
+            {
+              if ( src[x >> 3] & ( 0x80 >> ( x & 7 ) ) )
+              {
+                int  bb = dst[4 * x + 0];
+                int  bg = dst[4 * x + 1];
+                int  br = dst[4 * x + 2];
+                int  ba = dst[4 * x + 3];
+
+                dst[4 * x + 0] = (FT_Byte)( bb * ba2 / 255 + fb );
+                dst[4 * x + 1] = (FT_Byte)( bg * ba2 / 255 + fg );
+                dst[4 * x + 2] = (FT_Byte)( br * ba2 / 255 + fr );
+                dst[4 * x + 3] = (FT_Byte)( ba * ba2 / 255 + alpha );
+              }
+            }
+
+            src += srcSlot->bitmap.pitch;
+            dst += dstSlot->bitmap.pitch;
+          }
+        }
+        break;
+
+      default:
+
+        return FT_Err_Invalid_Glyph_Format;
     }
 
     return FT_Err_Ok;
@@ -116277,7 +117503,9 @@ FT_END_HEADER
       {
 
         if ( table.Tag == TTAG_hmtx ||
-             table.Tag == TTAG_vmtx )
+             table.Tag == TTAG_HMTX ||
+             table.Tag == TTAG_vmtx ||
+             table.Tag == TTAG_VMTX )
           valid_entries++;
         else
         {
@@ -116443,7 +117671,9 @@ FT_END_HEADER
       else if ( entry.Length > stream->size - entry.Offset )
       {
         if ( entry.Tag == TTAG_hmtx ||
-             entry.Tag == TTAG_vmtx )
+             entry.Tag == TTAG_HMTX ||
+             entry.Tag == TTAG_vmtx ||
+             entry.Tag == TTAG_VMTX )
         {
 #ifdef FT_DEBUG_LEVEL_TRACE
           FT_ULong  old_length = entry.Length;
@@ -116653,7 +117883,8 @@ FT_END_HEADER
                      FT_Stream  stream )
   {
     FT_Error        error;
-    TT_MaxProfile*  maxProfile = &face->max_profile;
+    TT_MaxProfile*  maxProfile  = &face->max_profile;
+    FT_Bool         is_extended = FALSE;
 
     static const FT_Frame_Field  maxp_fields[] =
     {
@@ -116685,12 +117916,36 @@ FT_END_HEADER
       FT_FRAME_END
     };
 
-    error = face->goto_table( face, TTAG_maxp, stream, 0 );
+    face->maxp_num_glyphs = 0;
+
+    error = face->goto_table( face, TTAG_MAXP, stream, 0 );
+    if ( !error )
+      is_extended = TRUE;
+    else if ( FT_ERR_EQ( error, Table_Missing ) )
+      error = face->goto_table( face, TTAG_maxp, stream, 0 );
+
     if ( error )
       goto Exit;
 
-    if ( FT_STREAM_READ_FIELDS( maxp_fields, maxProfile ) )
-      goto Exit;
+    if ( is_extended )
+    {
+      FT_UInt32  num_glyphs;
+
+      if ( FT_READ_LONG( maxProfile->version ) ||
+           FT_READ_UOFF3( num_glyphs )         )
+        goto Exit;
+
+      face->maxp_num_glyphs = num_glyphs;
+      maxProfile->numGlyphs = num_glyphs > 0xFFFFU ? 0xFFFFU
+                                                   : (FT_UShort)num_glyphs;
+    }
+    else
+    {
+      if ( FT_STREAM_READ_FIELDS( maxp_fields, maxProfile ) )
+        goto Exit;
+
+      face->maxp_num_glyphs = maxProfile->numGlyphs;
+    }
 
     maxProfile->maxPoints             = 0;
     maxProfile->maxContours           = 0;
@@ -116725,7 +117980,7 @@ FT_END_HEADER
       }
     }
 
-    FT_TRACE3(( "numGlyphs: %hu\n", maxProfile->numGlyphs ));
+    FT_TRACE3(( "numGlyphs: %u\n", face->maxp_num_glyphs ));
 
   Exit:
     return error;
@@ -116946,6 +118201,21 @@ FT_END_HEADER
 
     if ( FT_FRAME_EXTRACT( face->cmap_size, face->cmap_table ) )
       face->cmap_size = 0;
+
+    if ( error )
+      goto Exit;
+
+    error = face->goto_table( face, TTAG_DMAP, stream, &face->dmap_size );
+    if ( error )
+    {
+      face->dmap_size = 0;
+      if ( FT_ERR_EQ( error, Table_Missing ) )
+        error = FT_Err_Ok;
+      goto Exit;
+    }
+
+    if ( FT_FRAME_EXTRACT( face->dmap_size, face->dmap_table ) )
+      face->dmap_size = 0;
 
   Exit:
     return error;
@@ -117298,13 +118568,15 @@ FT_END_HEADER
 
     if ( vertical )
     {
-      tag           = TTAG_vmtx;
+      tag           = face->vert_metrics_is_extended ? TTAG_VMTX
+                                                     : TTAG_vmtx;
       ptable_offset = &face->vert_metrics_offset;
       ptable_size   = &face->vert_metrics_size;
     }
     else
     {
-      tag           = TTAG_hmtx;
+      tag           = face->horz_metrics_is_extended ? TTAG_HMTX
+                                                     : TTAG_hmtx;
       ptable_offset = &face->horz_metrics_offset;
       ptable_size   = &face->horz_metrics_size;
     }
@@ -117327,13 +118599,17 @@ FT_END_HEADER
   {
     FT_Error        error;
     TT_HoriHeader*  header;
+    FT_UInt32*      metrics_count;
+    FT_Bool*        is_extended;
+    FT_ULong        lower_tag;
+    FT_ULong        upper_tag;
 
     static const FT_Frame_Field  metrics_header_fields[] =
     {
 #undef  FT_STRUCTURE
 #define FT_STRUCTURE  TT_HoriHeader
 
-      FT_FRAME_START( 36 ),
+      FT_FRAME_START( 34 ),
         FT_FRAME_ULONG ( Version ),
         FT_FRAME_SHORT ( Ascender ),
         FT_FRAME_SHORT ( Descender ),
@@ -117350,7 +118626,6 @@ FT_END_HEADER
         FT_FRAME_SHORT ( Reserved[2] ),
         FT_FRAME_SHORT ( Reserved[3] ),
         FT_FRAME_SHORT ( metric_Data_Format ),
-        FT_FRAME_USHORT( number_Of_HMetrics ),
       FT_FRAME_END
     };
 
@@ -117358,27 +118633,70 @@ FT_END_HEADER
     {
       void  *v = &face->vertical;
 
-      error = face->goto_table( face, TTAG_vhea, stream, 0 );
-      if ( error )
-        goto Fail;
-
-      header = (TT_HoriHeader*)v;
+      header        = (TT_HoriHeader*)v;
+      metrics_count = &face->vert_metrics_count;
+      is_extended   = &face->vert_metrics_is_extended;
+      lower_tag     = TTAG_vhea;
+      upper_tag     = TTAG_VHEA;
     }
     else
     {
-      error = face->goto_table( face, TTAG_hhea, stream, 0 );
+      header        = &face->horizontal;
+      metrics_count = &face->horz_metrics_count;
+      is_extended   = &face->horz_metrics_is_extended;
+      lower_tag     = TTAG_hhea;
+      upper_tag     = TTAG_HHEA;
+    }
+
+    *metrics_count = 0;
+    *is_extended   = FALSE;
+
+    if ( face->is_extended_glyf )
+    {
+      error = face->goto_table( face, upper_tag, stream, 0 );
       if ( error )
         goto Fail;
 
-      header = &face->horizontal;
+      *is_extended = TRUE;
+    }
+    else
+    {
+      error = face->goto_table( face, lower_tag, stream, 0 );
+      if ( FT_ERR_EQ( error, Table_Missing ) )
+      {
+        error = face->goto_table( face, upper_tag, stream, 0 );
+        if ( !error )
+          *is_extended = TRUE;
+      }
+      if ( error )
+        goto Fail;
     }
 
     if ( FT_STREAM_READ_FIELDS( metrics_header_fields, header ) )
       goto Fail;
 
+    if ( *is_extended )
+    {
+      if ( FT_READ_ULONG( *metrics_count ) )
+        goto Fail;
+    }
+    else
+    {
+      FT_UShort  count;
+
+      if ( FT_READ_USHORT( count ) )
+        goto Fail;
+
+      *metrics_count = count;
+    }
+
+    header->number_Of_HMetrics = *metrics_count > 0xFFFFU
+                                   ? 0xFFFFU
+                                   : (FT_UShort)*metrics_count;
+
     FT_TRACE3(( "Ascender:          %5d\n", header->Ascender ));
     FT_TRACE3(( "Descender:         %5d\n", header->Descender ));
-    FT_TRACE3(( "number_Of_Metrics: %5u\n", header->number_Of_HMetrics ));
+    FT_TRACE3(( "number_Of_Metrics: %5lu\n", (FT_ULong)*metrics_count ));
 
     header->long_metrics  = NULL;
     header->short_metrics = NULL;
@@ -117394,11 +118712,10 @@ FT_END_HEADER
                        FT_Short   *abearing,
                        FT_UShort  *aadvance )
   {
-    FT_Error        error;
-    FT_Stream       stream = face->root.stream;
-    TT_HoriHeader*  header;
-    FT_ULong        table_pos, table_size, table_end;
-    FT_UShort       k;
+    FT_Error   error;
+    FT_Stream  stream = face->root.stream;
+    FT_ULong   table_pos, table_size, table_end;
+    FT_UInt32  k;
 
 #ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
     FT_Service_MetricsVariations  var =
@@ -117407,22 +118724,18 @@ FT_END_HEADER
 
     if ( vertical )
     {
-      void*  v = &face->vertical;
-
-      header     = (TT_HoriHeader*)v;
       table_pos  = face->vert_metrics_offset;
       table_size = face->vert_metrics_size;
+      k          = face->vert_metrics_count;
     }
     else
     {
-      header     = &face->horizontal;
       table_pos  = face->horz_metrics_offset;
       table_size = face->horz_metrics_size;
+      k          = face->horz_metrics_count;
     }
 
     table_end = table_pos + table_size;
-
-    k = header->number_Of_HMetrics;
 
     if ( k > 0 )
     {
@@ -117467,7 +118780,9 @@ FT_END_HEADER
     }
 
 #ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
-    if ( var && FT_IS_VARIATION( &face->root ) )
+    if ( var                                     &&
+         ( FT_IS_VARIATION( &face->root )      ||
+           FT_IS_NAMED_INSTANCE( &face->root ) ) )
     {
       FT_Face  f = FT_FACE( face );
       FT_Int   a = (FT_Int)*aadvance;
@@ -117793,10 +119108,10 @@ FT_END_HEADER
     if ( error )
       goto Exit;
 
-    if ( post_len < 34                            ||
-         FT_STREAM_SKIP( 32 )                     ||
-         FT_READ_USHORT( num_glyphs )             ||
-         num_glyphs > face->max_profile.numGlyphs ||
+    if ( post_len < 34                      ||
+         FT_STREAM_SKIP( 32 )               ||
+         FT_READ_USHORT( num_glyphs )       ||
+         num_glyphs > face->maxp_num_glyphs ||
          num_glyphs == 0 )
       goto Exit;
 
@@ -117848,7 +119163,7 @@ FT_END_HEADER
     if ( !face )
       return FT_THROW( Invalid_Face_Handle );
 
-    if ( idx >= (FT_UInt)face->max_profile.numGlyphs )
+    if ( idx >= face->maxp_num_glyphs )
       return FT_THROW( Invalid_Glyph_Index );
 
 #ifdef FT_CONFIG_OPTION_POSTSCRIPT_NAMES
@@ -117885,7 +119200,7 @@ FT_END_HEADER
     }
 
     else if ( format == 0x00010000L              &&
-              face->max_profile.numGlyphs == 258 )
+              face->maxp_num_glyphs == 258 )
       *PSname = MAC_NAME( idx );
 
   End:
@@ -119568,9 +120883,10 @@ FT_END_HEADER
       metrics->horiBearingY = (FT_Short)( originOffsetY + metrics->height );
       metrics->vertBearingY = (FT_Short)originOffsetY;
 
-      metrics->horiAdvance  = (FT_UShort)( aadvance *
-                                           face->root.size->metrics.x_ppem /
-                                           face->header.Units_Per_EM );
+      metrics->horiAdvance =
+        (FT_UShort)FT_MulDiv( aadvance,
+                              face->root.size->metrics.x_ppem,
+                              face->header.Units_Per_EM );
 
       if ( face->vertical_info )
         tt_face_get_metrics( face, TRUE, glyph_index, &abearing, &aadvance );
@@ -119581,9 +120897,10 @@ FT_END_HEADER
         aadvance = (FT_UShort)FT_ABS( face->horizontal.Ascender -
                                       face->horizontal.Descender );
 
-      metrics->vertAdvance  = (FT_UShort)( aadvance *
-                                           face->root.size->metrics.x_ppem /
-                                           face->header.Units_Per_EM );
+      metrics->vertAdvance =
+        (FT_UShort)FT_MulDiv( aadvance,
+                              face->root.size->metrics.x_ppem,
+                              face->header.Units_Per_EM );
     }
 
     return error;
@@ -120134,16 +121451,14 @@ FT_END_HEADER
 
   typedef struct  gray_TWorker_
   {
-    FT_BBox     cbox;
-
-    TCoord  min_ex, max_ex;
-    TCoord  min_ey, max_ey;
-    TCoord  count_ey;
+    TCoord  min_ex, min_ey;
+    TCoord  max_ex, max_ey;
 
     int         error;
+    PCell       buffer;
+    PCell       cell_null;
     PCell       cell;
     PCell       cell_free;
-    PCell       cell_null;
 
     PCell*      ycells;
 
@@ -120206,13 +121521,11 @@ FT_END_HEADER
                           TCoord  ey )
   {
 
-    TCoord  ey_index = ey - ras.min_ey;
-
-    if ( ey_index < 0 || ey_index >= ras.count_ey || ex >= ras.max_ex )
+    if ( ey < ras.min_ey || ey >= ras.max_ey || ex >= ras.max_ex )
       ras.cell = ras.cell_null;
     else
     {
-      PCell*  pcell = ras.ycells + ey_index;
+      PCell*  pcell = ras.ycells + ( ey - ras.min_ey );
       PCell   cell;
 
       ex = FT_MAX( ex, ras.min_ex - 1 );
@@ -120949,13 +122262,11 @@ FT_END_HEADER
       tags  = outline->tags   + first;
       tag   = FT_CURVE_TAG( tags[0] );
 
-      if ( tag == FT_CURVE_TAG_CUBIC )
-        goto Invalid_Outline;
-
-      if ( tag == FT_CURVE_TAG_CONIC )
+      if ( tag != FT_CURVE_TAG_ON )
       {
+        char  last_tag = FT_CURVE_TAG( outline->tags[last] );
 
-        if ( FT_CURVE_TAG( outline->tags[last] ) == FT_CURVE_TAG_ON )
+        if ( last_tag == FT_CURVE_TAG_ON )
         {
 
           v_start = v_last;
@@ -120963,6 +122274,8 @@ FT_END_HEADER
         }
         else
         {
+          if ( last_tag != tag )
+            goto Invalid_Outline;
 
           v_start.x = ( v_start.x + v_last.x ) / 2;
           v_start.y = ( v_start.y + v_last.y ) / 2;
@@ -121076,9 +122389,22 @@ FT_END_HEADER
             if ( point <= limit )
             {
               FT_Vector  vec;
+              FT_Vector  v_middle;
+
+              tag = FT_CURVE_TAG( tags[0] );
 
               vec.x = SCALED( point->x );
               vec.y = SCALED( point->y );
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                v_middle.x = ( vec2.x + vec.x ) / 2;
+                v_middle.y = ( vec2.y + vec.y ) / 2;
+
+                vec = v_middle;
+              }
+              else if ( tag != FT_CURVE_TAG_ON )
+                goto Invalid_Outline;
 
               FT_TRACE5(( "  cubic to (%.2f, %.2f)"
                           " with controls (%.2f, %.2f) and (%.2f, %.2f)\n",
@@ -121088,6 +122414,12 @@ FT_END_HEADER
               error = func_interface->cubic_to( &vec1, &vec2, &vec, user );
               if ( error )
                 goto Exit;
+
+              if ( tag == FT_CURVE_TAG_CUBIC )
+              {
+                point--;
+                tags--;
+              }
               continue;
             }
 
@@ -121231,7 +122563,7 @@ FT_END_HEADER
           FT_FILL_RULE( coverage, cover, fill );
 
           span[n].coverage = (unsigned char)coverage;
-          span[n].x        = (unsigned short)x;
+          span[n].x        = (short)x;
           span[n].len      = (unsigned short)( cell->x - x );
 
           if ( ++n == FT_MAX_GRAY_SPANS )
@@ -121250,7 +122582,7 @@ FT_END_HEADER
           FT_FILL_RULE( coverage, area, fill );
 
           span[n].coverage = (unsigned char)coverage;
-          span[n].x        = (unsigned short)cell->x;
+          span[n].x        = (short)cell->x;
           span[n].len      = 1;
 
           if ( ++n == FT_MAX_GRAY_SPANS )
@@ -121287,94 +122619,68 @@ FT_END_HEADER
   static int
   gray_convert_glyph( RAS_ARG )
   {
-    TCell    buffer[FT_MAX_GRAY_POOL];
-    size_t   height = (size_t)( ras.cbox.yMax - ras.cbox.yMin );
-    size_t   n = FT_MAX_GRAY_POOL / 8;
-    TCoord   y;
     TCoord   bands[32];
-    TCoord*  band;
+    TCoord*  band = bands;
 
     int  continued = 0;
     int  error     = Smooth_Err_Ok;
 
-    ras.cell_null        = buffer + FT_MAX_GRAY_POOL - 1;
     ras.cell_null->x     = CELL_MAX_X_VALUE;
     ras.cell_null->area  = 0;
     ras.cell_null->cover = 0;
     ras.cell_null->next  = NULL;
 
-    ras.ycells     = (PCell*)buffer;
+    ras.ycells = (PCell*)ras.buffer;
 
-    if ( height > n )
+    while ( 1 )
     {
+      size_t  n;
+      TCoord  i, count = ras.max_ey - ras.min_ey;
 
-      n       = ( height + n - 1 ) / n;
-      height  = ( height + n - 1 ) / n;
-    }
+      for ( i = 0; i < count; ++i )
+        ras.ycells[i] = ras.cell_null;
 
-    for ( y = ras.cbox.yMin; y < ras.cbox.yMax; )
-    {
-      ras.min_ey = y;
-      y         += height;
-      ras.max_ey = FT_MIN( y, ras.cbox.yMax );
+      n = ( (size_t)count * sizeof ( PCell ) + sizeof ( TCell ) - 1 )
+            / sizeof ( TCell );
 
-      ras.count_ey = ras.max_ey - ras.min_ey;
+      ras.cell_free = ras.buffer + n;
+      ras.cell      = ras.cell_null;
+      ras.error     = Smooth_Err_Ok;
 
-      band    = bands;
-      band[1] = ras.cbox.xMin;
-      band[0] = ras.cbox.xMax;
+      error     = gray_convert_glyph_inner( RAS_VAR_ continued );
+      continued = 1;
 
-      do
+      if ( !error )
       {
-        TCoord  i;
+        if ( ras.render_span )
+          gray_sweep_direct( RAS_VAR );
+        else
+          gray_sweep( RAS_VAR );
 
-        ras.min_ex = band[1];
-        ras.max_ex = band[0];
+        if ( band == bands )
+          break;
 
-        for ( i = 0; i < ras.count_ey; ++i )
-          ras.ycells[i] = ras.cell_null;
+        ras.max_ey = ras.min_ey;
+        ras.min_ey = *--band;
+        continue;
+      }
+      else if ( error != Smooth_Err_Raster_Overflow )
+        goto Exit;
 
-        n = ( (size_t)ras.count_ey * sizeof ( PCell ) + sizeof ( TCell ) - 1 )
-              / sizeof ( TCell );
+      count >>= 1;
 
-        ras.cell_free = buffer + n;
-        ras.cell      = ras.cell_null;
-        ras.error     = Smooth_Err_Ok;
+      if ( count == 0 )
+      {
+        FT_TRACE7(( "gray_convert_glyph: rotten glyph\n" ));
+        error = FT_THROW( Raster_Overflow );
+        goto Exit;
+      }
 
-        error     = gray_convert_glyph_inner( RAS_VAR_ continued );
-        continued = 1;
-
-        if ( !error )
-        {
-          if ( ras.render_span )
-            gray_sweep_direct( RAS_VAR );
-          else
-            gray_sweep( RAS_VAR );
-          band--;
-          continue;
-        }
-        else if ( error != Smooth_Err_Raster_Overflow )
-          goto Exit;
-
-        i = ( band[0] - band[1] ) >> 1;
-
-        if ( i == 0 )
-        {
-          FT_TRACE7(( "gray_convert_glyph: rotten glyph\n" ));
-          error = FT_THROW( Raster_Overflow );
-          goto Exit;
-        }
-
-        band++;
-        band[1]  = band[0];
-        band[0] += i;
-      } while ( band >= bands );
+      *band++     = ras.min_ey;
+      ras.min_ey += count;
     }
 
   Exit:
-    ras.cell   = ras.cell_free = ras.cell_null = NULL;
-    ras.ycells = NULL;
-
     return error;
   }
 
@@ -121382,6 +122688,9 @@ FT_END_HEADER
   gray_raster_render( FT_Raster                raster,
                       const FT_Raster_Params*  params )
   {
+    FT_ULong  estimate;
+    int       ret;
+
     const FT_Outline*  outline    = (const FT_Outline*)params->source;
     const FT_Bitmap*   target_map = params->target;
 
@@ -121418,7 +122727,10 @@ FT_END_HEADER
       ras.render_span      = (FT_Raster_Span_Func)params->gray_spans;
       ras.render_span_data = params->user;
 
-      ras.cbox = params->clip_box;
+      ras.min_ex = (TCoord)params->clip_box.xMin;
+      ras.min_ey = (TCoord)params->clip_box.yMin;
+      ras.max_ex = (TCoord)params->clip_box.xMax;
+      ras.max_ey = (TCoord)params->clip_box.yMax;
     }
     else
     {
@@ -121443,16 +122755,41 @@ FT_END_HEADER
       ras.render_span      = (FT_Raster_Span_Func)NULL;
       ras.render_span_data = NULL;
 
-      ras.cbox.xMin = 0;
-      ras.cbox.yMin = 0;
-      ras.cbox.xMax = (FT_Pos)target_map->width;
-      ras.cbox.yMax = (FT_Pos)target_map->rows;
+      ras.min_ex = 0;
+      ras.min_ey = 0;
+      ras.max_ex = (TCoord)target_map->width;
+      ras.max_ey = (TCoord)target_map->rows;
     }
 
-    if ( ras.cbox.xMin >= ras.cbox.xMax || ras.cbox.yMin >= ras.cbox.yMax )
+    if ( ras.min_ex >= ras.max_ex || ras.min_ey >= ras.max_ey )
       return Smooth_Err_Ok;
 
-    return gray_convert_glyph( RAS_VAR );
+    estimate = ( ras.max_ex - ras.min_ex + ras.max_ey - ras.min_ey ) * 10UL;
+    if ( estimate > FT_MAX_GRAY_POOL )
+    {
+      FT_Error   error;
+      FT_Memory  memory = (FT_Memory)((gray_PRaster)raster)->memory;
+
+      if ( FT_QNEW_ARRAY( ras.buffer, estimate ) )
+        ret = error;
+      else
+      {
+        ras.cell_null = ras.buffer + estimate - 1;
+        ret = gray_convert_glyph( RAS_VAR );
+        FT_FREE( ras.buffer );
+      }
+    }
+    else
+    {
+      TCell  buffer[FT_MAX_GRAY_POOL];
+
+      ras.buffer    = buffer;
+      ras.cell_null = ras.buffer + FT_MAX_GRAY_POOL - 1;
+
+      ret = gray_convert_glyph( RAS_VAR );
+    }
+
+    return ret;
   }
 
 #ifdef STANDALONE_
@@ -121684,7 +123021,8 @@ FT_END_HEADER
     unsigned short  w;
 
     for ( ; count--; spans++ )
-      for ( dst = dst_line + spans->x * 3, w = spans->len; w--; dst += 3 )
+      for ( dst = dst_line + (unsigned short)spans->x * 3,
+            w = spans->len; w--; dst += 3 )
         *dst = spans->coverage;
   }
 
@@ -121707,7 +123045,7 @@ FT_END_HEADER
 
     params.clip_box.xMin = 0;
     params.clip_box.yMin = 0;
-    params.clip_box.xMax = bitmap->width;
+    params.clip_box.xMax = bitmap->width / 3;
     params.clip_box.yMax = bitmap->rows;
 
     if ( bitmap->pitch < 0 )
@@ -121835,7 +123173,8 @@ FT_END_HEADER
     unsigned short  w;
 
     for ( ; count--; spans++ )
-      for ( dst = dst_line + spans->x, w = spans->len; w--; dst++ )
+      for ( dst = dst_line + (unsigned short)spans->x,
+            w = spans->len; w--; dst++ )
       {
         dst[0] += ( spans->coverage * target->wght[0] + 85 ) >> 8;
         dst[1] += ( spans->coverage * target->wght[1] + 85 ) >> 8;
@@ -121920,7 +123259,8 @@ FT_END_HEADER
     unsigned short  w;
 
     for ( ; count--; spans++ )
-      for ( dst = dst_line + spans->x, w = spans->len; w--; dst++ )
+      for ( dst = dst_line + (unsigned short)spans->x,
+            w = spans->len; w--; dst++ )
       {
         dst[        0] += ( spans->coverage * target->wght[0] + 85 ) >> 8;
         dst[    pitch] += ( spans->coverage * target->wght[1] + 85 ) >> 8;
@@ -122001,7 +123341,7 @@ FT_END_HEADER
     TOrigin*  target = (TOrigin*)target_;
 
     unsigned char*  dst = target->origin - ( y / SCALE ) * target->pitch;
-    unsigned short  x;
+    unsigned int    x, i;
     unsigned int    cover, sum;
 
     for ( ; count--; spans++ )
@@ -122009,8 +123349,9 @@ FT_END_HEADER
       cover = ( spans->coverage + SCALE * SCALE / 2 ) / ( SCALE * SCALE );
       for ( x = 0; x < spans->len; x++ )
       {
-        sum                           = dst[( spans->x + x ) / SCALE] + cover;
-        dst[( spans->x + x ) / SCALE] = (unsigned char)( sum - ( sum >> 8 ) );
+        i      = ( (unsigned short)spans->x + x ) / SCALE;
+        sum    = dst[i] + cover;
+        dst[i] = (unsigned char)( sum - ( sum >> 8 ) );
       }
     }
   }
@@ -122212,6 +123553,10 @@ FT_END_HEADER
 #include <freetype/internal/services/svprop.h>
 #include <freetype/ftdriver.h>
 
+#ifdef TT_CONFIG_OPTION_VARC
+#include <freetype/internal/services/svvarc.h>
+#endif
+
 #ifndef TTDRIVER_H_
 #define TTDRIVER_H_
 
@@ -122387,6 +123732,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -122556,6 +123911,16 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
 
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
@@ -122742,6 +124107,8 @@ FT_BEGIN_HEADER
     FT_Bool            grayscale;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    FT_Bool  native_cleartype_x;
 
     FT_Int             backward_compatibility;
 
@@ -123037,6 +124404,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -123175,9 +124552,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -123295,8 +124676,332 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
 
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
+
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
+
+#endif
+
+FT_END_HEADER
+
+#endif
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+#ifndef TTVARC_H_
+#define TTVARC_H_
+
+#ifndef TTOBJS_H_
+#define TTOBJS_H_
+
+#include <freetype/internal/ftobjs.h>
+#include <freetype/internal/tttypes.h>
+
+FT_BEGIN_HEADER
+
+  typedef struct TT_DriverRec_*  TT_Driver;
+
+  typedef FT_GlyphSlot  TT_GlyphSlot;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  typedef struct  TT_GraphicsState_
+  {
+    FT_UShort      rp0;
+    FT_UShort      rp1;
+    FT_UShort      rp2;
+
+    FT_UShort      gep0;
+    FT_UShort      gep1;
+    FT_UShort      gep2;
+
+    FT_UnitVector  dualVector;
+    FT_UnitVector  projVector;
+    FT_UnitVector  freeVector;
+
+    FT_Long        loop;
+    FT_Int         round_state;
+    FT_F26Dot6     compensation[4];
+
+    FT_F26Dot6     minimum_distance;
+    FT_F26Dot6     control_value_cutin;
+    FT_F26Dot6     single_width_cutin;
+    FT_F26Dot6     single_width_value;
+    FT_UShort      delta_base;
+    FT_UShort      delta_shift;
+
+    FT_Bool        auto_flip;
+    FT_Byte        instruct_control;
+
+    FT_Bool        scan_control;
+    FT_Int         scan_type;
+
+  } TT_GraphicsState;
+
+  FT_LOCAL( void )
+  tt_glyphzone_done( FT_Memory     memory,
+                     TT_GlyphZone  zone );
+
+  FT_LOCAL( FT_Error )
+  tt_glyphzone_new( FT_Memory     memory,
+                    FT_UShort     maxPoints,
+                    FT_UShort     maxContours,
+                    TT_GlyphZone  zone );
+
+#endif
+
+  typedef struct  TT_Size_Metrics_
+  {
+
+    FT_Long     x_ratio;
+    FT_Long     y_ratio;
+
+    FT_Long     ratio;
+    FT_Fixed    scale;
+    FT_UShort   ppem;
+
+    FT_Bool     rotated;
+    FT_Bool     stretched;
+
+  } TT_Size_Metrics;
+
+  typedef struct  TT_SizeRec_
+  {
+    FT_SizeRec         root;
+
+    FT_Size_Metrics*   metrics;
+    FT_Size_Metrics    hinted_metrics;
+
+    TT_Size_Metrics    ttmetrics;
+
+    FT_Byte*           widthp;
+
+    FT_ULong           strike_index;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+    FT_Long            point_size;
+
+    TT_GraphicsState   GS;
+
+    TT_GlyphZoneRec    twilight;
+
+    TT_ExecContext     context;
+
+    FT_Error           bytecode_ready;
+    FT_Error           cvt_ready;
+
+#endif
+
+  } TT_SizeRec;
+
+  typedef struct  TT_DriverRec_
+  {
+    FT_DriverRec  root;
+
+    TT_GlyphZoneRec  zone;
+
+    FT_UInt  interpreter_version;
+
+  } TT_DriverRec;
+
+  FT_LOCAL( FT_Error )
+  tt_face_init( FT_Stream      stream,
+                FT_Face        ttface,
+                FT_Int         face_index,
+                FT_Int         num_params,
+                FT_Parameter*  params );
+
+  FT_LOCAL( void )
+  tt_face_done( FT_Face  ttface );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init( FT_Size  ttsize );
+
+  FT_LOCAL( void )
+  tt_size_done( FT_Size  ttsize );
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_fpgm( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_prep( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init_bytecode( TT_Size  size,
+                         FT_Bool  pedantic );
+
+#endif
+
+  FT_LOCAL( void )
+  tt_size_reset_height( FT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_reset( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_driver_init( FT_Module  ttdriver );
+
+  FT_LOCAL( void )
+  tt_driver_done( FT_Module  ttdriver );
+
+  FT_LOCAL( FT_Error )
+  tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
+#define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
+
+FT_END_HEADER
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+#include <freetype/internal/ftmmtypes.h>
+#endif
+
+FT_BEGIN_HEADER
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+  FT_LOCAL( FT_Error )
+  tt_face_init_varc_axes( FT_Face  face,
+                          FT_UInt  axis_count );
+
+#define VARC_RESET_UNSPECIFIED_AXES   0x00000001U
+#define VARC_HAVE_AXES                0x00000002U
+#define VARC_AXES_HAVE_VARIATION      0x00000004U
+#define VARC_TRANSFORM_HAS_VARIATION  0x00000008U
+#define VARC_HAVE_TRANSLATE_X         0x00000010U
+#define VARC_HAVE_TRANSLATE_Y         0x00000020U
+#define VARC_HAVE_ROTATION            0x00000040U
+#define VARC_HAVE_CONDITION           0x00000080U
+#define VARC_HAVE_SCALE_X             0x00000100U
+#define VARC_HAVE_SCALE_Y             0x00000200U
+#define VARC_HAVE_TCENTER_X           0x00000400U
+#define VARC_HAVE_TCENTER_Y           0x00000800U
+#define VARC_GID_IS_24BIT             0x00001000U
+#define VARC_HAVE_SKEW_X              0x00002000U
+#define VARC_HAVE_SKEW_Y              0x00004000U
+
+#define VARC_RESERVED_MASK            0xFFFF8000U
+
+  typedef struct  TT_VarcComponentRec_
+  {
+    FT_UInt32  flags;
+    FT_UInt    gid;
+
+    FT_UInt32  condition_index;
+
+    FT_UInt32  axis_indices_index;
+    FT_UInt    num_axis_values;
+    FT_Fixed*  axis_values;
+    FT_Bool    axis_values_on_heap;
+    FT_UInt32  axis_values_var_index;
+
+    FT_UInt32  transform_var_index;
+
+    FT_Pos     translate_x;
+    FT_Pos     translate_y;
+    FT_Fixed   rotation;
+    FT_Fixed   scale_x;
+    FT_Fixed   scale_y;
+    FT_Fixed   skew_x;
+    FT_Fixed   skew_y;
+    FT_Pos     tcenter_x;
+    FT_Pos     tcenter_y;
+
+  } TT_VarcComponentRec, *TT_VarcComponent;
+
+  typedef struct  TT_VarcRec_
+  {
+    FT_UShort  version_major;
+    FT_UShort  version_minor;
+
+    FT_ULong   coverage_offset;
+    FT_ULong   multi_var_store_offset;
+    FT_ULong   condition_list_offset;
+    FT_ULong   axis_indices_list_offset;
+    FT_ULong   var_composite_glyphs_offset;
+
+    FT_Byte*   coverage;
+    FT_Byte*   condition_list;
+    FT_Byte*   axis_indices_list;
+    FT_Byte*   var_composite_glyphs;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Byte*   multi_var_store;
+    FT_Bool    multi_var_store_loaded;
+#endif
+
+    void*      table;
+    FT_ULong   table_size;
+
+  } TT_VarcRec, *TT_Varc;
+
+#define TT_VARC_MAX_NESTING_LEVEL  16
+
+  typedef struct  TT_VarcContextRec_
+  {
+    FT_UInt    recursion_depth;
+    FT_UInt    visited_glyphs[TT_VARC_MAX_NESTING_LEVEL];
+
+    FT_Matrix  parent_matrix;
+    FT_Vector  parent_delta;
+    FT_Bool    has_parent_transform;
+
+    FT_Fixed*  font_coords;
+    FT_UInt    num_font_coords;
+
+    FT_Fixed*  current_coords;
+    FT_UInt    num_current_coords;
+
+    FT_Fixed*  axis_values_buffer;
+    FT_UInt    axis_values_buffer_size;
+    FT_Fixed*  deltas_buffer;
+    FT_UInt    deltas_buffer_size;
+    FT_Fixed*  coords_buffer;
+    FT_UInt    coords_buffer_size;
+    FT_UInt*   indices_buffer;
+    FT_UInt    indices_buffer_size;
+
+  } TT_VarcContextRec, *TT_VarcContext;
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc( FT_Face    face,
+                     FT_Stream  stream );
+
+  FT_LOCAL( void )
+  tt_face_free_varc( FT_Face  face );
+
+  FT_LOCAL( FT_Bool )
+  tt_face_has_varc_glyph( FT_Face  face,
+                          FT_UInt  glyph_index );
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc_glyph( FT_Face       face,
+                           FT_GlyphSlot  glyph_slot,
+                           FT_UInt       glyph_index,
+                           FT_Int32      load_flags );
 
 #endif
 
@@ -123602,15 +125307,6 @@ FT_END_HEADER
     FT_Face       face   = ttslot->face;
     FT_Error      error;
 
-    if ( !slot )
-      return FT_THROW( Invalid_Slot_Handle );
-
-    if ( !size )
-      return FT_THROW( Invalid_Size_Handle );
-
-    if ( !face )
-      return FT_THROW( Invalid_Face_Handle );
-
 #ifdef FT_CONFIG_OPTION_INCREMENTAL
     if ( glyph_index >= (FT_UInt)face->num_glyphs &&
          !face->internal->incremental_interface   )
@@ -123636,6 +125332,29 @@ FT_END_HEADER
       if ( !FT_IS_TRICKY( face ) )
         load_flags |= FT_LOAD_NO_HINTING;
     }
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    if ( FT_LOAD_TARGET_MODE( load_flags ) == FT_RENDER_MODE_LCD &&
+         !( load_flags & FT_LOAD_NO_HINTING )                    &&
+         !FT_IS_TRICKY( face )                                   )
+    {
+      TT_Driver  driver = (TT_Driver)FT_FACE_DRIVER( face );
+
+      if ( driver->interpreter_version == TT_INTERPRETER_VERSION_40 )
+      {
+        FT_Bool  grid_fit;
+
+        tt_face_get_cleartype_policy( (TT_Face)face,
+                                      size->metrics.y_ppem,
+                                      NULL,
+                                      &grid_fit );
+
+        if ( !grid_fit )
+          load_flags |= FT_LOAD_NO_HINTING;
+      }
+    }
+#endif
 
     ttsize->metrics = ( load_flags & FT_LOAD_NO_HINTING )
                         ? &size->metrics
@@ -123696,6 +125415,20 @@ FT_END_HEADER
 
 #endif
 
+#ifdef TT_CONFIG_OPTION_VARC
+
+  FT_DEFINE_SERVICE_VARCREC(
+    tt_service_varc,
+
+    tt_face_init_varc_axes,
+    tt_face_load_varc,
+    tt_face_free_varc,
+    tt_face_has_varc_glyph,
+    tt_face_load_varc_glyph
+  )
+
+#endif
+
   static const FT_Service_TrueTypeEngineRec  tt_service_truetype_engine =
   {
 #ifdef TT_USE_BYTECODE_INTERPRETER
@@ -123715,7 +125448,19 @@ FT_END_HEADER
     (TT_Glyf_GetLocationFunc)tt_face_get_location
   )
 
-#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+#if defined( TT_CONFIG_OPTION_GX_VAR_SUPPORT ) && \
+    defined( TT_CONFIG_OPTION_VARC )
+  FT_DEFINE_SERVICEDESCREC7(
+    tt_services,
+
+    FT_SERVICE_ID_FONT_FORMAT,        FT_FONT_FORMAT_TRUETYPE,
+    FT_SERVICE_ID_MULTI_MASTERS,      &tt_service_gx_multi_masters,
+    FT_SERVICE_ID_METRICS_VARIATIONS, &tt_service_metrics_variations,
+    FT_SERVICE_ID_VARC,               &tt_service_varc,
+    FT_SERVICE_ID_TRUETYPE_ENGINE,    &tt_service_truetype_engine,
+    FT_SERVICE_ID_TT_GLYF,            &tt_service_truetype_glyf,
+    FT_SERVICE_ID_PROPERTIES,         &tt_service_properties )
+#elif defined( TT_CONFIG_OPTION_GX_VAR_SUPPORT )
   FT_DEFINE_SERVICEDESCREC6(
     tt_services,
 
@@ -123725,6 +125470,15 @@ FT_END_HEADER
     FT_SERVICE_ID_TRUETYPE_ENGINE,    &tt_service_truetype_engine,
     FT_SERVICE_ID_TT_GLYF,            &tt_service_truetype_glyf,
     FT_SERVICE_ID_PROPERTIES,         &tt_service_properties )
+#elif defined( TT_CONFIG_OPTION_VARC )
+  FT_DEFINE_SERVICEDESCREC5(
+    tt_services,
+
+    FT_SERVICE_ID_FONT_FORMAT,     FT_FONT_FORMAT_TRUETYPE,
+    FT_SERVICE_ID_VARC,            &tt_service_varc,
+    FT_SERVICE_ID_TRUETYPE_ENGINE, &tt_service_truetype_engine,
+    FT_SERVICE_ID_TT_GLYF,         &tt_service_truetype_glyf,
+    FT_SERVICE_ID_PROPERTIES,      &tt_service_properties )
 #else
   FT_DEFINE_SERVICEDESCREC4(
     tt_services,
@@ -123990,6 +125744,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -124159,6 +125923,16 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
 
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
@@ -124345,6 +126119,8 @@ FT_BEGIN_HEADER
     FT_Bool            grayscale;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    FT_Bool  native_cleartype_x;
 
     FT_Int             backward_compatibility;
 
@@ -124640,6 +126416,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -124778,9 +126564,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -124898,8 +126688,332 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
 
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
+
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
+
+#endif
+
+FT_END_HEADER
+
+#endif
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+#ifndef TTVARC_H_
+#define TTVARC_H_
+
+#ifndef TTOBJS_H_
+#define TTOBJS_H_
+
+#include <freetype/internal/ftobjs.h>
+#include <freetype/internal/tttypes.h>
+
+FT_BEGIN_HEADER
+
+  typedef struct TT_DriverRec_*  TT_Driver;
+
+  typedef FT_GlyphSlot  TT_GlyphSlot;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  typedef struct  TT_GraphicsState_
+  {
+    FT_UShort      rp0;
+    FT_UShort      rp1;
+    FT_UShort      rp2;
+
+    FT_UShort      gep0;
+    FT_UShort      gep1;
+    FT_UShort      gep2;
+
+    FT_UnitVector  dualVector;
+    FT_UnitVector  projVector;
+    FT_UnitVector  freeVector;
+
+    FT_Long        loop;
+    FT_Int         round_state;
+    FT_F26Dot6     compensation[4];
+
+    FT_F26Dot6     minimum_distance;
+    FT_F26Dot6     control_value_cutin;
+    FT_F26Dot6     single_width_cutin;
+    FT_F26Dot6     single_width_value;
+    FT_UShort      delta_base;
+    FT_UShort      delta_shift;
+
+    FT_Bool        auto_flip;
+    FT_Byte        instruct_control;
+
+    FT_Bool        scan_control;
+    FT_Int         scan_type;
+
+  } TT_GraphicsState;
+
+  FT_LOCAL( void )
+  tt_glyphzone_done( FT_Memory     memory,
+                     TT_GlyphZone  zone );
+
+  FT_LOCAL( FT_Error )
+  tt_glyphzone_new( FT_Memory     memory,
+                    FT_UShort     maxPoints,
+                    FT_UShort     maxContours,
+                    TT_GlyphZone  zone );
+
+#endif
+
+  typedef struct  TT_Size_Metrics_
+  {
+
+    FT_Long     x_ratio;
+    FT_Long     y_ratio;
+
+    FT_Long     ratio;
+    FT_Fixed    scale;
+    FT_UShort   ppem;
+
+    FT_Bool     rotated;
+    FT_Bool     stretched;
+
+  } TT_Size_Metrics;
+
+  typedef struct  TT_SizeRec_
+  {
+    FT_SizeRec         root;
+
+    FT_Size_Metrics*   metrics;
+    FT_Size_Metrics    hinted_metrics;
+
+    TT_Size_Metrics    ttmetrics;
+
+    FT_Byte*           widthp;
+
+    FT_ULong           strike_index;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+    FT_Long            point_size;
+
+    TT_GraphicsState   GS;
+
+    TT_GlyphZoneRec    twilight;
+
+    TT_ExecContext     context;
+
+    FT_Error           bytecode_ready;
+    FT_Error           cvt_ready;
+
+#endif
+
+  } TT_SizeRec;
+
+  typedef struct  TT_DriverRec_
+  {
+    FT_DriverRec  root;
+
+    TT_GlyphZoneRec  zone;
+
+    FT_UInt  interpreter_version;
+
+  } TT_DriverRec;
+
+  FT_LOCAL( FT_Error )
+  tt_face_init( FT_Stream      stream,
+                FT_Face        ttface,
+                FT_Int         face_index,
+                FT_Int         num_params,
+                FT_Parameter*  params );
+
+  FT_LOCAL( void )
+  tt_face_done( FT_Face  ttface );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init( FT_Size  ttsize );
+
+  FT_LOCAL( void )
+  tt_size_done( FT_Size  ttsize );
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_fpgm( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_prep( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init_bytecode( TT_Size  size,
+                         FT_Bool  pedantic );
+
+#endif
+
+  FT_LOCAL( void )
+  tt_size_reset_height( FT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_reset( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_driver_init( FT_Module  ttdriver );
+
+  FT_LOCAL( void )
+  tt_driver_done( FT_Module  ttdriver );
+
+  FT_LOCAL( FT_Error )
+  tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
+#define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
+
+FT_END_HEADER
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+#include <freetype/internal/ftmmtypes.h>
+#endif
+
+FT_BEGIN_HEADER
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+  FT_LOCAL( FT_Error )
+  tt_face_init_varc_axes( FT_Face  face,
+                          FT_UInt  axis_count );
+
+#define VARC_RESET_UNSPECIFIED_AXES   0x00000001U
+#define VARC_HAVE_AXES                0x00000002U
+#define VARC_AXES_HAVE_VARIATION      0x00000004U
+#define VARC_TRANSFORM_HAS_VARIATION  0x00000008U
+#define VARC_HAVE_TRANSLATE_X         0x00000010U
+#define VARC_HAVE_TRANSLATE_Y         0x00000020U
+#define VARC_HAVE_ROTATION            0x00000040U
+#define VARC_HAVE_CONDITION           0x00000080U
+#define VARC_HAVE_SCALE_X             0x00000100U
+#define VARC_HAVE_SCALE_Y             0x00000200U
+#define VARC_HAVE_TCENTER_X           0x00000400U
+#define VARC_HAVE_TCENTER_Y           0x00000800U
+#define VARC_GID_IS_24BIT             0x00001000U
+#define VARC_HAVE_SKEW_X              0x00002000U
+#define VARC_HAVE_SKEW_Y              0x00004000U
+
+#define VARC_RESERVED_MASK            0xFFFF8000U
+
+  typedef struct  TT_VarcComponentRec_
+  {
+    FT_UInt32  flags;
+    FT_UInt    gid;
+
+    FT_UInt32  condition_index;
+
+    FT_UInt32  axis_indices_index;
+    FT_UInt    num_axis_values;
+    FT_Fixed*  axis_values;
+    FT_Bool    axis_values_on_heap;
+    FT_UInt32  axis_values_var_index;
+
+    FT_UInt32  transform_var_index;
+
+    FT_Pos     translate_x;
+    FT_Pos     translate_y;
+    FT_Fixed   rotation;
+    FT_Fixed   scale_x;
+    FT_Fixed   scale_y;
+    FT_Fixed   skew_x;
+    FT_Fixed   skew_y;
+    FT_Pos     tcenter_x;
+    FT_Pos     tcenter_y;
+
+  } TT_VarcComponentRec, *TT_VarcComponent;
+
+  typedef struct  TT_VarcRec_
+  {
+    FT_UShort  version_major;
+    FT_UShort  version_minor;
+
+    FT_ULong   coverage_offset;
+    FT_ULong   multi_var_store_offset;
+    FT_ULong   condition_list_offset;
+    FT_ULong   axis_indices_list_offset;
+    FT_ULong   var_composite_glyphs_offset;
+
+    FT_Byte*   coverage;
+    FT_Byte*   condition_list;
+    FT_Byte*   axis_indices_list;
+    FT_Byte*   var_composite_glyphs;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Byte*   multi_var_store;
+    FT_Bool    multi_var_store_loaded;
+#endif
+
+    void*      table;
+    FT_ULong   table_size;
+
+  } TT_VarcRec, *TT_Varc;
+
+#define TT_VARC_MAX_NESTING_LEVEL  16
+
+  typedef struct  TT_VarcContextRec_
+  {
+    FT_UInt    recursion_depth;
+    FT_UInt    visited_glyphs[TT_VARC_MAX_NESTING_LEVEL];
+
+    FT_Matrix  parent_matrix;
+    FT_Vector  parent_delta;
+    FT_Bool    has_parent_transform;
+
+    FT_Fixed*  font_coords;
+    FT_UInt    num_font_coords;
+
+    FT_Fixed*  current_coords;
+    FT_UInt    num_current_coords;
+
+    FT_Fixed*  axis_values_buffer;
+    FT_UInt    axis_values_buffer_size;
+    FT_Fixed*  deltas_buffer;
+    FT_UInt    deltas_buffer_size;
+    FT_Fixed*  coords_buffer;
+    FT_UInt    coords_buffer_size;
+    FT_UInt*   indices_buffer;
+    FT_UInt    indices_buffer_size;
+
+  } TT_VarcContextRec, *TT_VarcContext;
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc( FT_Face    face,
+                     FT_Stream  stream );
+
+  FT_LOCAL( void )
+  tt_face_free_varc( FT_Face  face );
+
+  FT_LOCAL( FT_Bool )
+  tt_face_has_varc_glyph( FT_Face  face,
+                          FT_UInt  glyph_index );
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc_glyph( FT_Face       face,
+                           FT_GlyphSlot  glyph_slot,
+                           FT_UInt       glyph_index,
+                           FT_Int32      load_flags );
 
 #endif
 
@@ -124936,6 +127050,7 @@ FT_END_HEADER
 #define Y_POSITIVE      0x20
 #define SAME_Y          0x20
 #define OVERLAP_SIMPLE  0x40
+#define CUBIC_FLAG      0x80
 
 #define ARGS_ARE_WORDS             0x0001
 #define ARGS_ARE_XY_VALUES         0x0002
@@ -124950,6 +127065,7 @@ FT_END_HEADER
 #define OVERLAP_COMPOUND           0x0400
 #define SCALED_COMPONENT_OFFSET    0x0800
 #define UNSCALED_COMPONENT_OFFSET  0x1000
+#define GID_IS_24_BIT              0x2000
 
 #ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
 #define IS_DEFAULT_INSTANCE( _face )             \
@@ -125177,8 +127293,8 @@ FT_END_HEADER
     FT_Byte*        limit      = load->limit;
     FT_GlyphLoader  gloader    = load->gloader;
     FT_Outline*     outline    = &gloader->current.outline;
-    FT_Int          n_contours = load->n_contours;
-    FT_Int          n_points;
+    FT_UInt         n_contours = (FT_UInt)load->n_contours;
+    FT_UInt         n_points;
     FT_UShort       n_ins;
 
     FT_Byte         *flag, *flag_limit;
@@ -125186,32 +127302,29 @@ FT_END_HEADER
     FT_Vector       *vec, *vec_limit;
     FT_Pos          x, y;
     FT_UShort       *cont, *cont_limit;
-    FT_Int          last;
 
     error = FT_GLYPHLOADER_CHECK_POINTS( gloader, 0, n_contours );
     if ( error )
       goto Fail;
 
-    if ( n_contours >= 0xFFF || p + 2 * n_contours + 2 > limit )
+    if ( n_contours >= 0xFFFU || p + 2 * n_contours + 2 > limit )
       goto Invalid_Outline;
 
     cont       = outline->contours;
     cont_limit = cont + n_contours;
 
-    last = -1;
+    n_points = 0;
     for ( ; cont < cont_limit; cont++ )
     {
       *cont = FT_NEXT_USHORT( p );
 
-      if ( *cont <= last )
+      if ( *cont < n_points )
         goto Invalid_Outline;
 
-      last = *cont;
+      n_points = *cont + 1U;
     }
 
-    n_points = last + 1;
-
-    FT_TRACE5(( "  # of points: %d\n", n_points ));
+    FT_TRACE5(( "  # of points: %u\n", n_points ));
 
     error = FT_GLYPHLOADER_CHECK_POINTS( gloader, n_points + 4, 0 );
     if ( error )
@@ -125341,7 +127454,9 @@ FT_END_HEADER
       y     += delta;
       vec->y = y;
 
-      *flag  = (FT_Byte)( f & ON_CURVE_POINT );
+      *flag = (FT_Byte)( f & ON_CURVE_POINT );
+      if ( load->face->is_extended_glyf && ( f & CUBIC_FLAG ) )
+        *flag |= FT_CURVE_TAG_CUBIC;
     }
 
     outline->n_points   = (FT_UShort)n_points;
@@ -125387,7 +127502,16 @@ FT_END_HEADER
       subglyph->arg1 = subglyph->arg2 = 0;
 
       subglyph->flags = FT_NEXT_USHORT( p );
-      subglyph->index = FT_NEXT_USHORT( p );
+      if ( loader->face->is_extended_glyf           &&
+           ( subglyph->flags & GID_IS_24_BIT ) != 0 )
+      {
+        if ( p + 3 > limit )
+          goto Invalid_Composite;
+
+        subglyph->index = (FT_Int)FT_NEXT_UOFF3( p );
+      }
+      else
+        subglyph->index = FT_NEXT_USHORT( p );
 
       if ( subglyph->index >= num_glyphs )
         goto Invalid_Composite;
@@ -125872,7 +127996,12 @@ FT_END_HEADER
              IS_HINTED( loader->load_flags )    )
         {
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
-          if ( !loader->exec->backward_compatibility )
+          TT_Driver  driver =
+                       (TT_Driver)FT_FACE_DRIVER( (FT_Face)loader->face );
+
+          if ( driver->interpreter_version != TT_INTERPRETER_VERSION_40 ||
+               loader->exec->mode == FT_RENDER_MODE_MONO                ||
+               FT_IS_TRICKY( (FT_Face)loader->face )                    )
 #endif
             x = FT_PIX_ROUND( x );
 
@@ -126936,6 +129065,78 @@ FT_END_HEADER
 
 #endif
 
+#ifdef TT_CONFIG_OPTION_VARC
+
+    if ( face->varc                                           &&
+         tt_face_has_varc_glyph( (FT_Face)face, glyph_index ) )
+    {
+      FT_TRACE3(( "Loading VARC glyph\n" ));
+
+      error = tt_face_load_varc_glyph( (FT_Face)face,
+                                       (FT_GlyphSlot)glyph,
+                                       glyph_index,
+                                       load_flags );
+      if ( !error )
+      {
+        FT_Short   left_bearing   = 0;
+        FT_Short   top_bearing    = 0;
+        FT_UShort  advance_width  = 0;
+        FT_UShort  advance_height = 0;
+
+        TT_Get_HMetrics( face, glyph_index,
+                         &left_bearing,
+                         &advance_width );
+        TT_Get_VMetrics( face, glyph_index,
+                         0,
+                         &top_bearing,
+                         &advance_height );
+
+        glyph->linearHoriAdvance = advance_width;
+        glyph->linearVertAdvance = advance_height;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+        {
+          FT_Int  advance = (FT_Int)advance_width;
+
+          tt_hadvance_adjust( (FT_Face)face, glyph_index, &advance );
+          advance_width = (FT_UShort)advance;
+        }
+#endif
+
+        {
+          FT_BBox  bbox;
+
+          FT_Outline_Get_CBox( &glyph->outline, &bbox );
+
+          glyph->metrics.horiBearingX = bbox.xMin;
+          glyph->metrics.horiBearingY = bbox.yMax;
+          glyph->metrics.width        = SUB_LONG( bbox.xMax, bbox.xMin );
+          glyph->metrics.height       = SUB_LONG( bbox.yMax, bbox.yMin );
+        }
+
+        if ( load_flags & FT_LOAD_NO_SCALE )
+        {
+
+          glyph->metrics.horiAdvance = advance_width;
+          glyph->metrics.vertAdvance = advance_height;
+        }
+        else
+        {
+          glyph->metrics.horiAdvance = FT_MulFix( advance_width,
+                                                  size->metrics->x_scale );
+          glyph->metrics.vertAdvance = FT_MulFix( advance_height,
+                                                  size->metrics->y_scale );
+        }
+
+        FT_TRACE3(( "Successfully loaded VARC glyph\n" ));
+        goto Exit;
+      }
+
+      FT_TRACE3(( "Failed to load VARC glyph, falling back to glyf\n" ));
+    }
+
+#endif
+
     error = tt_loader_init( &loader, size, glyph, load_flags, FALSE );
     if ( error )
       goto Exit;
@@ -127251,6 +129452,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -127389,9 +129600,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -127509,6 +129724,13 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
 
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
+
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
 
@@ -127563,8 +129785,10 @@ FT_END_HEADER
 #define GX_PT_POINT_RUN_COUNT_MASK  0x7FU
 
   static FT_UShort*
-  ft_var_readpackedpoints( FT_Stream  stream,
-                           FT_UInt   *point_cnt )
+  ft_var_readpackedpoints( FT_Stream   stream,
+                           FT_UInt    *point_cnt,
+                           FT_UShort*  scratch,
+                           FT_UInt     scratch_cap )
   {
     FT_UShort *points = NULL;
     FT_UInt    n;
@@ -127588,7 +129812,9 @@ FT_END_HEADER
       n  |= FT_GET_BYTE();
     }
 
-    if ( FT_QNEW_ARRAY( points, n ) )
+    if ( scratch && n <= scratch_cap )
+      points = scratch;
+    else if ( FT_QNEW_ARRAY( points, n ) )
       return NULL;
 
     p     = stream->cursor;
@@ -127639,7 +129865,8 @@ FT_END_HEADER
   Fail:
     FT_TRACE1(( "ft_var_readpackedpoints: invalid table\n" ));
 
-    FT_FREE( points );
+    if ( points != scratch )
+      FT_FREE( points );
     return NULL;
   }
 
@@ -127649,7 +129876,9 @@ FT_END_HEADER
 
   static FT_Fixed*
   ft_var_readpackeddeltas( FT_Stream  stream,
-                           FT_UInt    delta_cnt )
+                           FT_UInt    delta_cnt,
+                           FT_Fixed*  scratch,
+                           FT_UInt    scratch_cap )
   {
     FT_Fixed  *deltas = NULL;
     FT_UInt    runcnt, cnt;
@@ -127658,7 +129887,9 @@ FT_END_HEADER
     FT_Memory  memory = stream->memory;
     FT_Error   error;
 
-    if ( FT_QNEW_ARRAY( deltas, delta_cnt ) )
+    if ( scratch && delta_cnt <= scratch_cap )
+      deltas = scratch;
+    else if ( FT_QNEW_ARRAY( deltas, delta_cnt ) )
       return NULL;
 
     p = stream->cursor;
@@ -127705,7 +129936,8 @@ FT_END_HEADER
   Fail:
     FT_TRACE1(( "ft_var_readpackeddeltas: invalid table\n" ));
 
-    FT_FREE( deltas );
+    if ( deltas != scratch )
+      FT_FREE( deltas );
     return NULL;
   }
 
@@ -128464,11 +130696,12 @@ FT_END_HEADER
 
     GX_ItemVarData  varData;
 
-    FT_UInt   master;
-    FT_Int64  returnValue = FT_INT64_ZERO;
-    FT_UInt   shift_base  = 1;
-    FT_UInt   per_region_size;
-    FT_Byte*  bytes;
+    FT_UInt    master;
+    FT_Int64   returnValue = FT_INT64_ZERO;
+    FT_UInt    shift_base  = 1;
+    FT_UInt    per_region_size;
+    FT_Byte*   bytes;
+    FT_Fixed*  regionScalars;
 
     if ( !ttface->blend || !ttface->blend->normalizedcoords )
       return 0;
@@ -128496,16 +130729,70 @@ FT_END_HEADER
 
     bytes = varData->deltaSet + per_region_size * innerIndex;
 
+    regionScalars = itemStore->regionScalars;
+    {
+      FT_Fixed*  ncoords = ttface->blend->normalizedcoords;
+      FT_Bool    fresh   = FT_BOOL( regionScalars != NULL );
+      FT_UInt    a;
+
+      if ( fresh )
+      {
+        for ( a = 0; a < itemStore->axisCount; a++ )
+          if ( itemStore->cachedCoords[a] != ncoords[a] )
+          {
+            fresh = FALSE;
+            break;
+          }
+      }
+
+      if ( !fresh )
+      {
+        FT_Memory  memory = FT_FACE_MEMORY( face );
+        FT_Error   error  = FT_Err_Ok;
+
+        FT_UNUSED( error );
+
+        if ( !regionScalars )
+        {
+          if ( !FT_QNEW_ARRAY( itemStore->regionScalars,
+                               itemStore->regionCount ) &&
+               !FT_QNEW_ARRAY( itemStore->cachedCoords,
+                               itemStore->axisCount )   )
+            regionScalars = itemStore->regionScalars;
+          else
+          {
+            FT_FREE( itemStore->regionScalars );
+            FT_FREE( itemStore->cachedCoords );
+          }
+        }
+
+        if ( regionScalars )
+        {
+          FT_UInt  r;
+
+          for ( r = 0; r < itemStore->regionCount; r++ )
+            regionScalars[r] = tt_calculate_scalar(
+                                 itemStore->varRegionList[r].axisList,
+                                 itemStore->axisCount,
+                                 ncoords );
+          for ( a = 0; a < itemStore->axisCount; a++ )
+            itemStore->cachedCoords[a] = ncoords[a];
+        }
+      }
+    }
+
     for ( master = 0; master < varData->regionIdxCount; master++ )
     {
       FT_UInt  regionIndex = varData->regionIndices[master];
 
       GX_AxisCoords  axis = itemStore->varRegionList[regionIndex].axisList;
 
-      FT_Fixed  scalar = tt_calculate_scalar(
-                           axis,
-                           itemStore->axisCount,
-                           ttface->blend->normalizedcoords );
+      FT_Fixed  scalar = regionScalars
+                           ? regionScalars[regionIndex]
+                           : tt_calculate_scalar(
+                               axis,
+                               itemStore->axisCount,
+                               ttface->blend->normalizedcoords );
 
       if ( scalar )
       {
@@ -128921,7 +131208,7 @@ FT_END_HEADER
     FT_UShort  axisCount;
     FT_UShort  globalCoordCount;
     FT_ULong   offsetToCoord;
-    FT_UShort  glyphCount;
+    FT_UInt32  glyphCount;
     FT_UShort  flags;
     FT_ULong   offsetToData;
 
@@ -128930,16 +131217,24 @@ FT_END_HEADER
   static FT_Error
   ft_var_load_gvar( TT_Face  face )
   {
-    FT_Stream     stream = FT_FACE_STREAM( face );
-    FT_Memory     memory = stream->memory;
-    GX_Blend      blend  = face->blend;
-    FT_Error      error;
-    FT_UInt       i, j;
-    FT_Byte*      bytes;
-    FT_ULong      table_len;
-    FT_ULong      gvar_start;
-    FT_ULong      offsetToData;
-    FT_ULong      offsets_len;
+    FT_Error  error;
+
+    FT_Stream  stream = FT_FACE_STREAM( face );
+    FT_Memory  memory = stream->memory;
+
+    GX_Blend  blend         = face->blend;
+    FT_Bool   blend_created = FALSE;
+    FT_Bool   is_extended   = FALSE;
+
+    FT_UInt   i, j;
+    FT_Byte*  bytes;
+    FT_ULong  table_len;
+    FT_ULong  gvar_start;
+    FT_ULong  header_size;
+
+    FT_ULong  offsetToData;
+    FT_ULong  offsets_len;
+
     GX_GVar_Head  gvar_head;
 
     static const FT_Frame_Field  gvar_fields[] =
@@ -128948,30 +131243,64 @@ FT_END_HEADER
 #undef  FT_STRUCTURE
 #define FT_STRUCTURE  GX_GVar_Head
 
-      FT_FRAME_START( 20 ),
+      FT_FRAME_START( 12 ),
         FT_FRAME_LONG  ( version ),
         FT_FRAME_USHORT( axisCount ),
         FT_FRAME_USHORT( globalCoordCount ),
         FT_FRAME_ULONG ( offsetToCoord ),
-        FT_FRAME_USHORT( glyphCount ),
-        FT_FRAME_USHORT( flags ),
-        FT_FRAME_ULONG ( offsetToData ),
       FT_FRAME_END
     };
 
     FT_TRACE2(( "GVAR " ));
 
-    if ( FT_SET_ERROR( face->goto_table( face,
-                                         TTAG_gvar,
-                                         stream,
-                                         &table_len ) ) )
+    error = face->goto_table( face,
+                              face->is_extended_glyf ? TTAG_GVAR
+                                                     : TTAG_gvar,
+                              stream,
+                              &table_len );
+    if ( FT_ERR_EQ( error, Table_Missing ) && !face->is_extended_glyf )
+    {
+      error = face->goto_table( face, TTAG_GVAR, stream, &table_len );
+      if ( !error )
+        is_extended = TRUE;
+    }
+    else if ( !error && face->is_extended_glyf )
+      is_extended = TRUE;
+
+    if ( error )
     {
       FT_TRACE2(( "is missing\n" ));
       goto Exit;
     }
 
+    header_size = is_extended ? 21 : 20;
+    if ( table_len < header_size )
+    {
+      error = FT_THROW( Invalid_Table );
+      goto Exit;
+    }
+
     gvar_start = FT_STREAM_POS( );
     if ( FT_STREAM_READ_FIELDS( gvar_fields, &gvar_head ) )
+      goto Exit;
+
+    if ( is_extended )
+    {
+      if ( FT_READ_UOFF3( gvar_head.glyphCount ) )
+        goto Exit;
+    }
+    else
+    {
+      FT_UShort  glyph_count;
+
+      if ( FT_READ_USHORT( glyph_count ) )
+        goto Exit;
+
+      gvar_head.glyphCount = glyph_count;
+    }
+
+    if ( FT_READ_USHORT( gvar_head.flags )       ||
+         FT_READ_ULONG( gvar_head.offsetToData ) )
       goto Exit;
 
     if ( gvar_head.version != 0x00010000L )
@@ -128981,7 +131310,19 @@ FT_END_HEADER
       goto Exit;
     }
 
-    if ( gvar_head.axisCount != (FT_UShort)blend->mmvar->num_axis )
+    if ( !blend )
+    {
+      if ( FT_SET_ERROR( tt_var_init_blend( FT_FACE( face ),
+                                            gvar_head.axisCount ) ) )
+        goto Exit;
+
+      blend         = face->blend;
+      blend_created = TRUE;
+    }
+
+    blend->gvar_is_extended = is_extended;
+
+    if ( gvar_head.axisCount != (FT_UShort)blend->num_axis )
     {
       FT_TRACE1(( "ft_var_load_gvar:"
                   " number of axes in `gvar' and `cvar'\n" ));
@@ -129002,7 +131343,7 @@ FT_END_HEADER
     offsets_len = ( gvar_head.glyphCount + 1 ) *
                   ( ( gvar_head.flags & 1 ) ? 4L : 2L );
 
-    if (offsets_len > table_len )
+    if ( offsets_len > table_len - header_size )
     {
       FT_TRACE1(( "ft_var_load_gvar: invalid number of glyphs\n" ));
       error = FT_THROW( Invalid_Table );
@@ -129138,14 +131479,26 @@ FT_END_HEADER
                          gvar_head.globalCoordCount ) )
         goto Fail2;
 
-      blend->tuplecount = gvar_head.globalCoordCount;
+      blend->tuplecount =
+        gvar_head.globalCoordCount > GX_TI_TUPLE_INDEX_MASK + 1
+          ? GX_TI_TUPLE_INDEX_MASK + 1
+          : gvar_head.globalCoordCount;
 
       FT_TRACE5(( "\n" ));
 
       FT_FRAME_EXIT();
     }
 
+    if ( blend_created )
+    {
+      for ( i = 0; i < blend->tuplecount; i++ )
+        blend->tuplescalars[i] = (FT_Fixed)-0x20000L;
+    }
+
   Exit:
+    if ( error && blend_created )
+      tt_done_blend( FT_FACE( face ) );
+
     return error;
 
   Fail2:
@@ -129155,6 +131508,46 @@ FT_END_HEADER
     FT_FREE( blend->glyphoffsets );
     blend->gv_glyphcnt = 0;
     goto Exit;
+  }
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_var_init_gvar( FT_Face  face )
+  {
+    TT_Face  ttface = (TT_Face)face;
+
+    if ( ttface->blend && ttface->blend->glyphoffsets )
+      return FT_Err_Ok;
+
+    return ft_var_load_gvar( ttface );
+  }
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count )
+  {
+    TT_Face    ttface = (TT_Face)face;
+    FT_Memory  memory = FT_FACE_MEMORY( face );
+    FT_Error   error  = FT_Err_Ok;
+    GX_Blend   blend  = ttface->blend;
+
+    if ( blend )
+      return blend->num_axis == axis_count
+               ? FT_Err_Ok
+               : FT_THROW( Invalid_Table );
+
+    if ( FT_NEW( blend ) )
+      return error;
+
+    blend->num_axis = axis_count;
+    ttface->blend   = blend;
+
+    if ( FT_NEW_ARRAY( blend->normalizedcoords, axis_count ) )
+    {
+      FT_FREE( blend );
+      ttface->blend = NULL;
+    }
+
+    return error;
   }
 
   static FT_Fixed
@@ -129552,6 +131945,9 @@ FT_END_HEADER
         FT_FRAME_USHORT( nameID ),
       FT_FRAME_END
     };
+
+    if ( ttface->blend && !ttface->blend->mmvar )
+      return FT_THROW( Table_Missing );
 
     num_instances = (FT_UInt)face->style_flags >> 16;
 
@@ -130312,9 +132708,7 @@ FT_END_HEADER
     TT_Face       ttface = (TT_Face)face;
     FT_Error      error  = FT_Err_Ok;
     GX_Blend      blend;
-    FT_MM_Var*    mmvar;
-    FT_Var_Axis*  a;
-    FT_UInt       i, nc;
+    FT_UInt       i;
 
     if ( !ttface->blend )
     {
@@ -130331,30 +132725,28 @@ FT_END_HEADER
         return error;
     }
 
-    nc = num_coords;
     if ( num_coords > blend->num_axis )
     {
       FT_TRACE2(( "TT_Get_Var_Design:"
                   " only using first %u of %u coordinates\n",
                   blend->num_axis, num_coords ));
-      nc = blend->num_axis;
+
+      FT_ARRAY_ZERO( coords + blend->num_axis, num_coords - blend->num_axis );
+      num_coords = blend->num_axis;
     }
 
-    mmvar = blend->mmvar;
-    a     = mmvar->axis;
     if ( ttface->doblend )
     {
-      for ( i = 0; i < nc; i++, a++ )
+      for ( i = 0; i < num_coords; i++ )
         coords[i] = blend->coords[i];
     }
     else
     {
-      for ( i = 0; i < nc; i++, a++ )
+      FT_Var_Axis*  a = blend->mmvar->axis;
+
+      for ( i = 0; i < num_coords; i++, a++ )
         coords[i] = a->def;
     }
-
-    for ( ; i < num_coords; i++, a++ )
-      coords[i] = a->def;
 
     return FT_Err_Ok;
   }
@@ -130570,7 +132962,8 @@ FT_END_HEADER
 
       FT_Stream_SeekSet( stream, offsetToData );
 
-      sharedpoints = ft_var_readpackedpoints( stream, &spoint_count );
+      sharedpoints = ft_var_readpackedpoints( stream, &spoint_count,
+                                              NULL, 0 );
 
       offsetToData = FT_Stream_FTell( stream );
 
@@ -130644,7 +133037,8 @@ FT_END_HEADER
 
       if ( tupleIndex & GX_TI_PRIVATE_POINT_NUMBERS )
       {
-        localpoints = ft_var_readpackedpoints( stream, &point_count );
+        localpoints = ft_var_readpackedpoints( stream, &point_count,
+                                               NULL, 0 );
         points      = localpoints;
       }
       else
@@ -130656,7 +133050,8 @@ FT_END_HEADER
 
       deltas = ft_var_readpackeddeltas( stream,
                                         point_count == 0 ? face->cvt_size
-                                                         : point_count );
+                                                         : point_count,
+                                        NULL, 0 );
 
       if ( !points || !deltas )
         ;
@@ -130777,13 +133172,13 @@ FT_END_HEADER
   }
 
   static void
-  tt_delta_shift( int         p1,
-                  int         p2,
-                  int         ref,
+  tt_delta_shift( FT_UInt     p1,
+                  FT_UInt     p2,
+                  FT_UInt     ref,
                   FT_Vector*  in_points,
                   FT_Vector*  out_points )
   {
-    int        p;
+    FT_UInt    p;
     FT_Vector  delta;
 
     delta.x = out_points[ref].x - in_points[ref].x;
@@ -130806,14 +133201,14 @@ FT_END_HEADER
   }
 
   static void
-  tt_delta_interpolate( int         p1,
-                        int         p2,
-                        int         ref1,
-                        int         ref2,
+  tt_delta_interpolate( FT_UInt     p1,
+                        FT_UInt     p2,
+                        FT_UInt     ref1,
+                        FT_UInt     ref2,
                         FT_Vector*  in_points,
                         FT_Vector*  out_points )
   {
-    int  p, i;
+    FT_UInt  p, i;
 
     FT_Pos  out, in1, in2, out1, out2, d1, d2;
 
@@ -130868,22 +133263,17 @@ FT_END_HEADER
                          FT_Vector*   in_points,
                          FT_Bool*     has_delta )
   {
-    FT_Int  first_point;
-    FT_Int  end_point;
+    FT_UInt  first_point;
+    FT_UInt  end_point;
 
-    FT_Int  first_delta;
-    FT_Int  cur_delta;
+    FT_UInt  first_delta;
+    FT_UInt  cur_delta;
 
-    FT_Int    point;
-    FT_Short  contour;
+    FT_UInt  point;
+    FT_UInt  contour;
 
-    if ( !outline->n_contours )
-      return;
-
-    contour = 0;
-    point   = 0;
-
-    do
+    for ( point = 0, contour = 0;
+          contour < outline->n_contours; contour++ )
     {
       end_point   = outline->contours[contour];
       first_point = point;
@@ -130940,9 +133330,7 @@ FT_END_HEADER
                                   out_points );
         }
       }
-      contour++;
-
-    } while ( contour < outline->n_contours );
+    }
   }
 
   FT_LOCAL_DEF( FT_Error )
@@ -130972,6 +133360,8 @@ FT_END_HEADER
 
     FT_UInt   peak_coords_size;
     FT_UInt   point_deltas_x_size;
+    FT_UInt   deltas_buf_size;
+    FT_UInt   points_buf_size;
     FT_UInt   points_org_size;
     FT_UInt   points_out_size;
     FT_UInt   has_delta_size;
@@ -130989,14 +133379,24 @@ FT_END_HEADER
     FT_UInt  point_count;
     FT_UInt  spoint_count = 0;
 
-    FT_UShort*  sharedpoints = NULL;
-    FT_UShort*  localpoints  = NULL;
+    FT_UShort*  sharedpoints      = NULL;
+    FT_UShort*  localpoints       = NULL;
     FT_UShort*  points;
+
+    FT_UShort*  shared_points_buf = NULL;
+
+    FT_UShort*  local_points_buf;
 
     FT_Fixed*  deltas_x       = NULL;
     FT_Fixed*  deltas_y       = NULL;
+
+    FT_Fixed*  deltas_x_buf;
+
+    FT_Fixed*  deltas_y_buf;
     FT_Fixed*  point_deltas_x = NULL;
     FT_Fixed*  point_deltas_y = NULL;
+
+    FT_Fixed*  tupleScalars;
 
     for ( i = 0; i < n_points; i++ )
     {
@@ -131028,8 +133428,15 @@ FT_END_HEADER
 
     glyph_start = FT_Stream_FTell( stream );
 
+    if ( dataSize < ( blend->gvar_is_extended ? 5U : 4U ) )
+    {
+      error = FT_THROW( Invalid_Table );
+      goto FExit;
+    }
+
     tupleCount   = FT_GET_USHORT();
-    offsetToData = FT_GET_USHORT();
+    offsetToData = blend->gvar_is_extended ? FT_GET_UOFF3()
+                                           : FT_GET_USHORT();
 
     if ( offsetToData > dataSize                                ||
          ( tupleCount & GX_TC_TUPLE_COUNT_MASK ) * 4 > dataSize )
@@ -131043,13 +133450,73 @@ FT_END_HEADER
 
     offsetToData += glyph_start;
 
+    peak_coords_size    = ALIGN_SIZE( 3 * blend->num_axis *
+                                      sizeof ( *peak_coords ) );
+    point_deltas_x_size = ALIGN_SIZE( 2 * n_points *
+                                      sizeof ( *point_deltas_x ) );
+    deltas_buf_size     = ALIGN_SIZE( 2 * n_points *
+                                      sizeof ( *deltas_x ) );
+    points_buf_size     = ALIGN_SIZE( 2 * n_points *
+                                      sizeof ( *shared_points_buf ) );
+    points_org_size     = ALIGN_SIZE( n_points * sizeof ( *points_org ) );
+    points_out_size     = ALIGN_SIZE( n_points * sizeof ( *points_out ) );
+    has_delta_size      = ALIGN_SIZE( n_points * sizeof ( *has_delta ) );
+
+    pool_size = peak_coords_size    +
+                point_deltas_x_size +
+                deltas_buf_size     +
+                points_buf_size     +
+                points_org_size     +
+                points_out_size     +
+                has_delta_size;
+
+    if ( pool_size > blend->glyph_delta_pool_size )
+    {
+      if ( FT_QREALLOC( blend->glyph_delta_pool,
+                        blend->glyph_delta_pool_size,
+                        pool_size ) )
+        goto Exit;
+      blend->glyph_delta_pool_size = pool_size;
+    }
+    pool = blend->glyph_delta_pool;
+
+    p                  = pool;
+    peak_coords        = (FT_Fixed*)p;
+    p                 += peak_coords_size;
+    point_deltas_x     = (FT_Fixed*)p;
+    p                 += point_deltas_x_size;
+    deltas_x_buf       = (FT_Fixed*)p;
+    p                 += deltas_buf_size;
+    shared_points_buf  = (FT_UShort*)p;
+    p                 += points_buf_size;
+    points_org         = (FT_Vector*)p;
+    p                 += points_org_size;
+    points_out         = (FT_Vector*)p;
+    p                 += points_out_size;
+    has_delta          = (FT_Bool*)p;
+
+    FT_ARRAY_ZERO( point_deltas_x, 2 * n_points );
+
+    im_start_coords  = peak_coords + blend->num_axis;
+    im_end_coords    = im_start_coords + blend->num_axis;
+    point_deltas_y   = point_deltas_x + n_points;
+    deltas_y_buf     = deltas_x_buf + n_points;
+    local_points_buf = shared_points_buf + n_points;
+
+    for ( j = 0; j < n_points; j++ )
+    {
+      points_org[j].x = FT_intToFixed( outline->points[j].x );
+      points_org[j].y = FT_intToFixed( outline->points[j].y );
+    }
+
     if ( tupleCount & GX_TC_TUPLES_SHARE_POINT_NUMBERS )
     {
       here = FT_Stream_FTell( stream );
 
       FT_Stream_SeekSet( stream, offsetToData );
 
-      sharedpoints = ft_var_readpackedpoints( stream, &spoint_count );
+      sharedpoints = ft_var_readpackedpoints( stream, &spoint_count,
+                                              shared_points_buf, n_points );
 
       offsetToData = FT_Stream_FTell( stream );
 
@@ -131061,77 +133528,53 @@ FT_END_HEADER
                 tupleCount & GX_TC_TUPLE_COUNT_MASK,
                 ( tupleCount & GX_TC_TUPLE_COUNT_MASK ) == 1 ? "" : "s" ));
 
-    peak_coords_size    = ALIGN_SIZE( 3 * blend->num_axis *
-                                      sizeof ( *peak_coords ) );
-    point_deltas_x_size = ALIGN_SIZE( 2 * n_points *
-                                      sizeof ( *point_deltas_x ) );
-    points_org_size     = ALIGN_SIZE( n_points * sizeof ( *points_org ) );
-    points_out_size     = ALIGN_SIZE( n_points * sizeof ( *points_out ) );
-    has_delta_size      = ALIGN_SIZE( n_points * sizeof ( *has_delta ) );
-
-    pool_size = peak_coords_size    +
-                point_deltas_x_size +
-                points_org_size     +
-                points_out_size     +
-                has_delta_size;
-
-    if ( FT_ALLOC( pool, pool_size ) )
-      goto Exit;
-
-    p               = pool;
-    peak_coords     = (FT_Fixed*)p;
-    p              += peak_coords_size;
-    point_deltas_x  = (FT_Fixed*)p;
-    p              += point_deltas_x_size;
-    points_org      = (FT_Vector*)p;
-    p              += points_org_size;
-    points_out      = (FT_Vector*)p;
-    p              += points_out_size;
-    has_delta       = (FT_Bool*)p;
-
-    FT_ARRAY_ZERO( point_deltas_x, 2 * n_points );
-
-    im_start_coords = peak_coords + blend->num_axis;
-    im_end_coords   = im_start_coords + blend->num_axis;
-    point_deltas_y  = point_deltas_x + n_points;
-
-    for ( j = 0; j < n_points; j++ )
-    {
-      points_org[j].x = FT_intToFixed( outline->points[j].x );
-      points_org[j].y = FT_intToFixed( outline->points[j].y );
-    }
-
-    p = stream->cursor;
+    p            = stream->cursor;
+    tupleScalars = blend->tuplescalars;
 
     tupleCount &= GX_TC_TUPLE_COUNT_MASK;
+
+    if ( 4 * tupleCount > (FT_UInt)( stream->limit - p ) )
+    {
+      FT_TRACE2(( "TT_Vary_Apply_Glyph_Deltas:"
+                  " invalid glyph variation array header\n" ));
+      error = FT_THROW( Invalid_Table );
+      goto Exit;
+    }
+
     for ( i = 0; i < tupleCount; i++ )
     {
       FT_UInt    tupleDataSize;
       FT_UInt    tupleIndex;
       FT_Fixed   apply;
-      FT_Fixed*  tupleScalars;
 
       FT_TRACE6(( "  tuple %u:\n", i ));
-
-      tupleScalars = blend->tuplescalars;
-
-      if ( 4 > stream->limit - p )
-      {
-        FT_TRACE2(( "TT_Vary_Apply_Glyph_Deltas:"
-                    " invalid glyph variation array header\n" ));
-        error = FT_THROW( Invalid_Table );
-        goto Exit;
-      }
 
       tupleDataSize = FT_NEXT_USHORT( p );
       tupleIndex    = FT_NEXT_USHORT( p );
 
-      if ( tupleIndex & GX_TI_INTERMEDIATE_TUPLE )
-        tupleScalars = NULL;
+      if ( ( tupleIndex & ~GX_TI_PRIVATE_POINT_NUMBERS )
+           < blend->tuplecount )
+      {
+        FT_Fixed  scalar = tupleScalars[tupleIndex & GX_TI_TUPLE_INDEX_MASK];
+
+        if ( scalar == 0 )
+        {
+          offsetToData += tupleDataSize;
+          continue;
+        }
+
+        if ( scalar != (FT_Fixed)-0x20000 )
+        {
+          apply = scalar;
+          goto apply_found;
+        }
+      }
 
       if ( tupleIndex & GX_TI_EMBEDDED_TUPLE_COORD )
       {
-        if ( 2 * blend->num_axis > (FT_UInt)( stream->limit - p ) )
+
+        if ( 2 * blend->num_axis + 4 * ( tupleCount - i - 1 ) >
+               (FT_UInt)( stream->limit - p ) )
         {
           FT_TRACE2(( "TT_Vary_Apply_Glyph_Deltas:"
                       " invalid glyph variation array header\n" ));
@@ -131143,21 +133586,9 @@ FT_END_HEADER
           peak_coords[j] = FT_fdot14ToFixed( FT_NEXT_SHORT( p ) );
 
         tuple_coords = peak_coords;
-        tupleScalars = NULL;
       }
       else if ( ( tupleIndex & GX_TI_TUPLE_INDEX_MASK ) < blend->tuplecount )
       {
-        FT_Fixed  scalar =
-                    tupleScalars
-                      ? tupleScalars[tupleIndex & GX_TI_TUPLE_INDEX_MASK]
-                      : (FT_Fixed)-0x20000;
-
-        if ( scalar != (FT_Fixed)-0x20000 )
-        {
-          apply = scalar;
-          goto apply_found;
-        }
-
         tuple_coords = blend->tuplecoords +
                          ( tupleIndex & GX_TI_TUPLE_INDEX_MASK ) *
                          blend->num_axis;
@@ -131173,7 +133604,9 @@ FT_END_HEADER
 
       if ( tupleIndex & GX_TI_INTERMEDIATE_TUPLE )
       {
-        if ( 4 * blend->num_axis > (FT_UInt)( stream->limit - p ) )
+
+        if ( 4 * blend->num_axis + 4 * ( tupleCount - i - 1 ) >
+               (FT_UInt)( stream->limit - p ) )
         {
           FT_TRACE2(( "TT_Vary_Apply_Glyph_Deltas:"
                       " invalid glyph variation array header\n" ));
@@ -131193,7 +133626,8 @@ FT_END_HEADER
                                   im_start_coords,
                                   im_end_coords );
 
-      if ( tupleScalars )
+      if ( ( tupleIndex & ~GX_TI_PRIVATE_POINT_NUMBERS )
+           < blend->tuplecount )
         tupleScalars[tupleIndex & GX_TI_TUPLE_INDEX_MASK] = apply;
 
     apply_found:
@@ -131210,7 +133644,8 @@ FT_END_HEADER
 
       if ( tupleIndex & GX_TI_PRIVATE_POINT_NUMBERS )
       {
-        localpoints = ft_var_readpackedpoints( stream, &point_count );
+        localpoints = ft_var_readpackedpoints( stream, &point_count,
+                                               local_points_buf, n_points );
         points      = localpoints;
       }
       else
@@ -131221,10 +133656,14 @@ FT_END_HEADER
 
       deltas_x = ft_var_readpackeddeltas( stream,
                                           point_count == 0 ? n_points
-                                                           : point_count );
+                                                           : point_count,
+                                          deltas_x_buf,
+                                          n_points );
       deltas_y = ft_var_readpackeddeltas( stream,
                                           point_count == 0 ? n_points
-                                                           : point_count );
+                                                           : point_count,
+                                          deltas_y_buf,
+                                          n_points );
 
       if ( !points || !deltas_y || !deltas_x )
         ;
@@ -131339,10 +133778,12 @@ FT_END_HEADER
 #endif
       }
 
-      if ( localpoints != ALL_POINTS )
+      if ( localpoints != ALL_POINTS && localpoints != local_points_buf )
         FT_FREE( localpoints );
-      FT_FREE( deltas_x );
-      FT_FREE( deltas_y );
+      if ( deltas_x != deltas_x_buf )
+        FT_FREE( deltas_x );
+      if ( deltas_y != deltas_y_buf )
+        FT_FREE( deltas_y );
 
       offsetToData += tupleDataSize;
 
@@ -131391,9 +133832,8 @@ FT_END_HEADER
     }
 
   Exit:
-    if ( sharedpoints != ALL_POINTS )
+    if ( sharedpoints != ALL_POINTS && sharedpoints != shared_points_buf )
       FT_FREE( sharedpoints );
-    FT_FREE( pool );
 
   FExit:
     FT_FRAME_EXIT();
@@ -131459,6 +133899,9 @@ FT_END_HEADER
 
       FT_FREE( itemStore->varRegionList );
     }
+
+    FT_FREE( itemStore->regionScalars );
+    FT_FREE( itemStore->cachedCoords );
   }
 
   FT_LOCAL_DEF( void )
@@ -131482,12 +133925,13 @@ FT_END_HEADER
     {
       FT_UInt  i, num_axes;
 
-      num_axes = blend->mmvar->num_axis;
+      num_axes = blend->num_axis;
 
       FT_FREE( blend->coords );
       FT_FREE( blend->normalizedcoords );
       FT_FREE( blend->normalized_stylecoords );
       FT_FREE( blend->mmvar );
+      FT_FREE( blend->glyph_delta_pool );
 
       if ( blend->avar_table )
       {
@@ -131540,6 +133984,8 @@ FT_END_HEADER
       FT_FREE( blend->tuplecoords );
       FT_FREE( blend->glyphoffsets );
       FT_FREE( blend );
+
+      ttface->blend = NULL;
     }
   }
 
@@ -131719,6 +134165,16 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
 
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
@@ -131905,6 +134361,8 @@ FT_BEGIN_HEADER
     FT_Bool            grayscale;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    FT_Bool  native_cleartype_x;
 
     FT_Int             backward_compatibility;
 
@@ -132138,6 +134596,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -132276,9 +134744,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -132395,6 +134867,13 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *coords,
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
 
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
@@ -133245,7 +135724,7 @@ FT_END_HEADER
 #define TT_MulFix14  TT_MulFix14_i386
 
   static __inline FT_Int32
-  TT_MulFixi14_i386( FT_Int32  a,
+  TT_MulFix14_i386( FT_Int32  a,
                      FT_Int32  b )
   {
     FT_Int32  result;
@@ -133534,7 +136013,8 @@ FT_END_HEADER
     {
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
 
-      if ( !exc->backward_compatibility )
+      if ( !exc->backward_compatibility ||
+           exc->GS.projVector.y == 0    )
 #endif
         zone->cur[point].x = ADD_LONG( zone->cur[point].x,
                                        FT_MulFix( distance, v ) );
@@ -133547,7 +136027,8 @@ FT_END_HEADER
     {
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
 
-      if ( exc->backward_compatibility != 0x7 )
+      if ( exc->backward_compatibility != 0x7 ||
+           exc->GS.projVector.y == 0          )
 #endif
         zone->cur[point].y = ADD_LONG( zone->cur[point].y,
                                        FT_MulFix( distance, v ) );
@@ -133629,6 +136110,24 @@ FT_END_HEADER
 
     zone->org[point].y = ADD_LONG( zone->org[point].y, distance );
   }
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  static void
+  Update_Native_ClearType_X_State( TT_ExecContext  exc )
+  {
+
+    exc->native_cleartype_x = FT_BOOL(
+      !exc->backward_compatibility        &&
+      exc->GS.projVector.y == 0           &&
+      exc->GS.freeVector.y == 0           &&
+      SUBPIXEL_HINTING_MINIMAL            &&
+      exc->iniRange == tt_coderange_glyph &&
+      exc->mode != FT_RENDER_MODE_MONO    &&
+      !FT_IS_TRICKY( (FT_Face)exc->face ) );
+  }
+
+#endif
 
   static FT_F26Dot6
   Round_None( TT_ExecContext  exc,
@@ -133946,9 +136445,11 @@ FT_END_HEADER
       exc->moveVector.x = exc->GS.freeVector.x * 4;
       exc->moveVector.y = exc->GS.freeVector.y * 4;
     }
-    else if ( -0x400L < F_dot_P && F_dot_P < 0x400L )
+    else if ( -0x1555L < F_dot_P && F_dot_P < 0x1555L )
     {
 
+      FT_TRACE3(( "F_dot_P = %.2f, too small for valid movement.\n",
+                   F_dot_P / 16384.));
       exc->moveVector.x = 0;
       exc->moveVector.y = 0;
     }
@@ -133987,6 +136488,11 @@ FT_END_HEADER
       exc->func_dualproj = (TT_Project_Func)Project_y;
     else
       exc->func_dualproj = (TT_Project_Func)Dual_Project;
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    Update_Native_ClearType_X_State( exc );
+#endif
 
     exc->tt_metrics.ratio = 0;
   }
@@ -134280,7 +136786,13 @@ FT_END_HEADER
         ARRAY_BOUND_ERROR;
     }
     else
+    {
+      Modify_CVT_Check( exc );
+      if ( exc->error )
+        return;
+
       exc->cvt[I] = FT_MulFix( args[1], exc->tt_metrics.scale );
+    }
   }
 
   static void
@@ -134316,8 +136828,15 @@ FT_END_HEADER
   Ins_ROUND( TT_ExecContext  exc,
              FT_Long*        args )
   {
-    args[0] = exc->func_round( exc, args[0],
-                               exc->GS.compensation[exc->opcode & 3] );
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    if ( exc->native_cleartype_x )
+      args[0] = Round_None( exc, args[0],
+                            exc->GS.compensation[exc->opcode & 3] );
+    else
+#endif
+      args[0] = exc->func_round( exc, args[0],
+                                 exc->GS.compensation[exc->opcode & 3] );
   }
 
   static void
@@ -135563,7 +138082,11 @@ FT_END_HEADER
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
 
       if ( SUBPIXEL_HINTING_MINIMAL )
+      {
         exc->backward_compatibility = ( L & 4 ) ^ 4;
+
+        Update_Native_ClearType_X_State( exc );
+      }
 #endif
     }
     else if ( exc->pedantic_hinting )
@@ -135716,36 +138239,36 @@ FT_END_HEADER
   Compute_Point_Displacement( TT_ExecContext  exc,
                               FT_F26Dot6*     x,
                               FT_F26Dot6*     y,
-                              TT_GlyphZone    zone,
-                              FT_UShort*      refp )
+                              FT_Vector*      cur,
+                              FT_UInt*        refp )
   {
-    TT_GlyphZoneRec  zp;
-    FT_UShort        p;
-    FT_F26Dot6       d;
+    TT_GlyphZone  zp;
+    FT_UShort     p;
+    FT_F26Dot6    d;
 
     if ( exc->opcode & 1 )
     {
-      zp = exc->zp0;
+      zp = &exc->zp0;
       p  = exc->GS.rp1;
     }
     else
     {
-      zp = exc->zp1;
+      zp = &exc->zp1;
       p  = exc->GS.rp2;
     }
 
-    if ( BOUNDS( p, zp.n_points ) )
+    if ( BOUNDS( p, zp->n_points ) )
     {
       if ( exc->pedantic_hinting )
         exc->error = FT_THROW( Invalid_Reference );
-      *refp = 0;
       return FAILURE;
     }
 
-    *zone = zp;
-    *refp = p;
+    if ( refp )
+      *refp = cur == zp->cur ? p
+                             : ~0U;
 
-    d = PROJECT( zp.cur + p, zp.org + p );
+    d = PROJECT( zp->cur + p, zp->org + p );
 
     *x = FT_MulFix( d, exc->moveVector.x );
     *y = FT_MulFix( d, exc->moveVector.y );
@@ -135755,10 +138278,9 @@ FT_END_HEADER
 
   static void
   Move_Zp2_Point( TT_ExecContext  exc,
-                  FT_UShort       point,
+                  FT_UInt         point,
                   FT_F26Dot6      dx,
-                  FT_F26Dot6      dy,
-                  FT_Bool         touch )
+                  FT_F26Dot6      dy )
   {
     if ( exc->GS.freeVector.x != 0 )
     {
@@ -135768,8 +138290,7 @@ FT_END_HEADER
 #endif
         exc->zp2.cur[point].x = ADD_LONG( exc->zp2.cur[point].x, dx );
 
-      if ( touch )
-        exc->zp2.tags[point] |= FT_CURVE_TAG_TOUCH_X;
+      exc->zp2.tags[point] |= FT_CURVE_TAG_TOUCH_X;
     }
 
     if ( exc->GS.freeVector.y != 0 )
@@ -135780,8 +138301,7 @@ FT_END_HEADER
 #endif
         exc->zp2.cur[point].y = ADD_LONG( exc->zp2.cur[point].y, dy );
 
-      if ( touch )
-        exc->zp2.tags[point] |= FT_CURVE_TAG_TOUCH_Y;
+      exc->zp2.tags[point] |= FT_CURVE_TAG_TOUCH_Y;
     }
   }
 
@@ -135790,11 +138310,9 @@ FT_END_HEADER
            FT_Long*        args )
   {
     FT_Long          loop = exc->GS.loop;
-    TT_GlyphZoneRec  zp;
-    FT_UShort        refp;
 
     FT_F26Dot6       dx, dy;
-    FT_UShort        point;
+    FT_UInt          point;
 
     if ( exc->new_top < loop )
     {
@@ -135805,12 +138323,12 @@ FT_END_HEADER
 
     exc->new_top -= loop;
 
-    if ( Compute_Point_Displacement( exc, &dx, &dy, &zp, &refp ) )
+    if ( Compute_Point_Displacement( exc, &dx, &dy, NULL, NULL ) )
       return;
 
     while ( loop-- )
     {
-      point = (FT_UShort)*(--args);
+      point = (FT_UInt)*(--args);
 
       if ( BOUNDS( point, exc->zp2.n_points ) )
       {
@@ -135821,7 +138339,7 @@ FT_END_HEADER
         }
       }
       else
-        Move_Zp2_Point( exc, point, dx, dy, TRUE );
+        Move_Zp2_Point( exc, point, dx, dy );
     }
 
   Fail:
@@ -135832,12 +138350,10 @@ FT_END_HEADER
   Ins_SHC( TT_ExecContext  exc,
            FT_Long*        args )
   {
-    TT_GlyphZoneRec  zp;
-    FT_UShort        refp;
+    FT_UInt          refp, start, limit, i;
     FT_F26Dot6       dx, dy;
 
     FT_UShort        contour, bounds;
-    FT_UShort        start, limit, i;
 
     contour = (FT_UShort)args[0];
     bounds  = ( exc->GS.gep2 == 0 ) ? 1 : exc->zp2.n_contours;
@@ -135849,7 +138365,7 @@ FT_END_HEADER
       return;
     }
 
-    if ( Compute_Point_Displacement( exc, &dx, &dy, &zp, &refp ) )
+    if ( Compute_Point_Displacement( exc, &dx, &dy, exc->zp2.cur, &refp ) )
       return;
 
     if ( contour == 0 )
@@ -135864,8 +138380,8 @@ FT_END_HEADER
 
     for ( i = start; i < limit; i++ )
     {
-      if ( zp.cur != exc->zp2.cur || refp != i )
-        Move_Zp2_Point( exc, i, dx, dy, TRUE );
+      if ( refp != i )
+        Move_Zp2_Point( exc, i, dx, dy );
     }
   }
 
@@ -135873,34 +138389,55 @@ FT_END_HEADER
   Ins_SHZ( TT_ExecContext  exc,
            FT_Long*        args )
   {
-    TT_GlyphZoneRec  zp;
-    FT_UShort        refp;
-    FT_F26Dot6       dx,
-                     dy;
+    FT_Vector*       cur;
+    FT_UInt          refp, i, limit;
+    FT_F26Dot6       dx, dy;
 
-    FT_UShort        limit, i;
-
-    if ( BOUNDS( args[0], 2 ) )
+    switch ( (FT_Int)args[0] )
     {
+    case 0:
+      cur   = exc->twilight.cur;
+      limit = exc->twilight.n_points;
+      break;
+
+    case 1:
+      cur   = exc->pts.cur;
+      limit = exc->pts.n_points > 4U ? exc->pts.n_points - 4U : 0;
+      break;
+
+    default:
       if ( exc->pedantic_hinting )
         exc->error = FT_THROW( Invalid_Reference );
       return;
     }
 
-    if ( Compute_Point_Displacement( exc, &dx, &dy, &zp, &refp ) )
+    if ( Compute_Point_Displacement( exc, &dx, &dy, cur, &refp ) )
       return;
 
-    if ( exc->GS.gep2 == 0 )
-      limit = exc->zp2.n_points;
-    else if ( exc->GS.gep2 == 1 && exc->zp2.n_contours > 0 )
-      limit = exc->zp2.contours[exc->zp2.n_contours - 1] + 1;
-    else
-      limit = 0;
-
-    for ( i = 0; i < limit; i++ )
+    if ( dx )
     {
-      if ( zp.cur != exc->zp2.cur || refp != i )
-        Move_Zp2_Point( exc, i, dx, dy, FALSE );
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+      if ( !exc->backward_compatibility )
+#endif
+        for ( i = 0; i < limit; i++ )
+        {
+          if ( refp != i )
+            cur[i].x = ADD_LONG( cur[i].x, dx );
+        }
+    }
+
+    if ( dy )
+    {
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+      if ( exc->backward_compatibility != 0x7 )
+#endif
+        for ( i = 0; i < limit; i++ )
+        {
+          if ( refp != i )
+            cur[i].y = ADD_LONG( cur[i].y, dy );
+        }
     }
   }
 
@@ -135910,7 +138447,7 @@ FT_END_HEADER
   {
     FT_Long     loop = exc->GS.loop;
     FT_F26Dot6  dx, dy;
-    FT_UShort   point;
+    FT_UInt     point;
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
     FT_Bool     in_twilight = FT_BOOL( exc->GS.gep0 == 0 ||
                                        exc->GS.gep1 == 0 ||
@@ -135931,7 +138468,7 @@ FT_END_HEADER
 
     while ( loop-- )
     {
-      point = (FT_UShort)*(--args);
+      point = (FT_UInt)*(--args);
 
       if ( BOUNDS( point, exc->zp2.n_points ) )
       {
@@ -135950,11 +138487,11 @@ FT_END_HEADER
              ( exc->backward_compatibility != 0x7                     &&
                ( ( exc->is_composite && exc->GS.freeVector.y != 0 ) ||
                  ( exc->zp2.tags[point] & FT_CURVE_TAG_TOUCH_Y )    ) ) )
-          Move_Zp2_Point( exc, point, 0, dy, TRUE );
+          Move_Zp2_Point( exc, point, 0, dy );
       }
       else
 #endif
-        Move_Zp2_Point( exc, point, dx, dy, TRUE );
+        Move_Zp2_Point( exc, point, dx, dy );
     }
 
   Fail:
@@ -136019,7 +138556,12 @@ FT_END_HEADER
     if ( ( exc->opcode & 1 ) != 0 )
     {
       cur_dist = FAST_PROJECT( &exc->zp0.cur[point] );
-      distance = SUB_LONG( exc->func_round( exc, cur_dist, 0 ), cur_dist );
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+      if ( exc->native_cleartype_x )
+        distance = 0;
+      else
+#endif
+        distance = SUB_LONG( exc->func_round( exc, cur_dist, 0 ), cur_dist );
     }
     else
       distance = 0;
@@ -136068,6 +138610,12 @@ FT_END_HEADER
       FT_F26Dot6  control_value_cutin = exc->GS.control_value_cutin;
       FT_F26Dot6  delta;
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+      if ( exc->native_cleartype_x )
+        control_value_cutin >>= 4;
+#endif
+
       delta = SUB_LONG( distance, org_dist );
       if ( delta < 0 )
         delta = NEG_LONG( delta );
@@ -136075,7 +138623,10 @@ FT_END_HEADER
       if ( delta > control_value_cutin )
         distance = org_dist;
 
-      distance = exc->func_round( exc, distance, 0 );
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+      if ( !exc->native_cleartype_x )
+#endif
+        distance = exc->func_round( exc, distance, 0 );
     }
 
     exc->func_move( exc, &exc->zp0, point, SUB_LONG( distance, org_dist ) );
@@ -136148,13 +138699,26 @@ FT_END_HEADER
     compensation = exc->GS.compensation[exc->opcode & 3];
 
     if ( ( exc->opcode & 4 ) != 0 )
-      distance = exc->func_round( exc, org_dist, compensation );
+    {
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+      if ( exc->native_cleartype_x )
+        distance = Round_None( exc, org_dist, compensation );
+      else
+#endif
+        distance = exc->func_round( exc, org_dist, compensation );
+    }
     else
       distance = Round_None( exc, org_dist, compensation );
 
     if ( ( exc->opcode & 8 ) != 0 )
     {
       FT_F26Dot6  minimum_distance = exc->GS.minimum_distance;
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+      if ( exc->native_cleartype_x )
+        minimum_distance >>= 1;
+#endif
 
       if ( org_dist >= 0 )
       {
@@ -136255,6 +138819,12 @@ FT_END_HEADER
       {
         FT_F26Dot6  control_value_cutin = exc->GS.control_value_cutin;
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+        if ( exc->native_cleartype_x )
+          control_value_cutin >>= 4;
+#endif
+
         delta = SUB_LONG( cvt_dist, org_dist );
         if ( delta < 0 )
           delta = NEG_LONG( delta );
@@ -136263,7 +138833,12 @@ FT_END_HEADER
           cvt_dist = org_dist;
       }
 
-      distance = exc->func_round( exc, cvt_dist, compensation );
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+      if ( exc->native_cleartype_x )
+        distance = Round_None( exc, cvt_dist, compensation );
+      else
+#endif
+        distance = exc->func_round( exc, cvt_dist, compensation );
     }
     else
       distance = Round_None( exc, cvt_dist, compensation );
@@ -136271,6 +138846,12 @@ FT_END_HEADER
     if ( ( exc->opcode & 8 ) != 0 )
     {
       FT_F26Dot6  minimum_distance = exc->GS.minimum_distance;
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+      if ( exc->native_cleartype_x )
+        minimum_distance >>= 1;
+#endif
 
       if ( org_dist >= 0 )
       {
@@ -136723,14 +139304,14 @@ FT_END_HEADER
     IUP_WorkerRec  V;
     FT_Byte        mask;
 
-    FT_UInt   first_point;
-    FT_UInt   end_point;
+    FT_UInt  first_point;
+    FT_UInt  end_point;
 
-    FT_UInt   first_touched;
-    FT_UInt   cur_touched;
+    FT_UInt  first_touched;
+    FT_UInt  cur_touched;
 
-    FT_UInt   point;
-    FT_Short  contour;
+    FT_UInt  point;
+    FT_UInt  contour;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
 
@@ -137009,8 +139590,19 @@ FT_END_HEADER
       if ( ( args[0] & 1024 ) != 0 )
         K |= 1 << 17;
 
-      if ( ( args[0] & 2048 ) != 0 && exc->mode != FT_RENDER_MODE_MONO )
-        K |= 1 << 18;
+      if ( ( args[0] & 2048 ) != 0          &&
+           exc->mode != FT_RENDER_MODE_MONO )
+      {
+        FT_Bool  symmetric_smoothing;
+
+        tt_face_get_cleartype_policy( exc->face,
+                                      exc->metrics.y_ppem,
+                                      &symmetric_smoothing,
+                                      NULL );
+
+        if ( symmetric_smoothing )
+          K |= 1 << 18;
+      }
 
       if ( ( args[0] & 4096 ) != 0           &&
            exc->mode != FT_RENDER_MODE_MONO  &&
@@ -137694,53 +140286,11 @@ FT_END_HEADER
       }
 
       if ( exc->error )
-      {
-        switch ( exc->error )
-        {
-        case FT_ERR( Invalid_Opcode ):
-          {
-            TT_DefRecord*  def   = exc->IDefs;
-            TT_DefRecord*  limit = FT_OFFSET( def, exc->numIDefs );
-
-            for ( ; def < limit; def++ )
-            {
-              if ( def->active && exc->opcode == (FT_Byte)def->opc )
-              {
-                TT_CallRec*  callrec;
-
-                if ( exc->callTop >= exc->callSize )
-                {
-                  exc->error = FT_THROW( Invalid_Reference );
-                  goto LErrorLabel_;
-                }
-
-                callrec = &exc->callStack[exc->callTop];
-
-                callrec->Caller_Range = exc->curRange;
-                callrec->Caller_IP    = exc->IP + 1;
-                callrec->Cur_Count    = 1;
-                callrec->Def          = def;
-
-                if ( Ins_Goto_CodeRange( exc,
-                                         def->range,
-                                         def->start ) == FAILURE )
-                  goto LErrorLabel_;
-
-                goto LSuiteLabel_;
-              }
-            }
-          }
-          FALL_THROUGH;
-
-        default:
-          goto LErrorLabel_;
-        }
-      }
+        goto LErrorLabel_;
 
       exc->top = exc->new_top;
       exc->IP += exc->length;
 
-    LSuiteLabel_:
       if ( exc->IP >= exc->codeSize )
       {
         if ( exc->callTop > 0 )
@@ -137858,6 +140408,7 @@ FT_END_HEADER
 #include <freetype/tttags.h>
 #include <freetype/internal/sfnt.h>
 #include <freetype/ftdriver.h>
+#include <freetype/ftgasp.h>
 
 #ifndef TTGLOAD_H_
 #define TTGLOAD_H_
@@ -138020,6 +140571,16 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
 
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
@@ -138190,6 +140751,16 @@ FT_BEGIN_HEADER
 
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
 
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
@@ -138376,6 +140947,8 @@ FT_BEGIN_HEADER
     FT_Bool            grayscale;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    FT_Bool  native_cleartype_x;
 
     FT_Int             backward_compatibility;
 
@@ -138684,6 +141257,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -138869,6 +141452,8 @@ FT_BEGIN_HEADER
     FT_Bool            grayscale;
 
 #ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+    FT_Bool  native_cleartype_x;
 
     FT_Int             backward_compatibility;
 
@@ -139089,6 +141674,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -139227,9 +141822,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -139346,6 +141945,13 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *coords,
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
 
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
@@ -139999,9 +142605,54 @@ FT_END_HEADER
 
 #ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
     tt_done_blend( ttface );
-    face->blend = NULL;
 #endif
   }
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL_DEF( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit )
+  {
+    FT_Bool    symmetric;
+    FT_Bool    fit;
+    FT_Bool    found = FALSE;
+    FT_UShort  flags = 0;
+    FT_UInt    i;
+
+    fit = FT_BOOL( face->max_profile.maxSizeOfInstructions != 0 );
+
+    symmetric = FT_BOOL( !fit || ppem > 20 );
+
+    if ( face->gasp.version >= 1 )
+    {
+      for ( i = 0; i < face->gasp.numRanges; i++ )
+      {
+        if ( ppem <= face->gasp.gaspRanges[i].maxPPEM )
+        {
+          flags = face->gasp.gaspRanges[i].gaspFlag;
+          found = TRUE;
+          break;
+        }
+      }
+
+      if ( found )
+      {
+        symmetric = FT_BOOL( flags & FT_GASP_SYMMETRIC_SMOOTHING );
+        fit       = FT_BOOL( flags & FT_GASP_SYMMETRIC_GRIDFIT );
+      }
+    }
+
+    if ( symmetric_smoothing )
+      *symmetric_smoothing = symmetric;
+
+    if ( grid_fit )
+      *grid_fit = fit;
+  }
+
+#endif
 
 #ifdef TT_USE_BYTECODE_INTERPRETER
 
@@ -140032,14 +142683,14 @@ FT_END_HEADER
       error = TT_Run_Context( exec, size );
       FT_TRACE4(( error ? "  failed (error code 0x%x)\n" : "",
                   error ));
+
+      if ( !error )
+        TT_Save_Context( exec, size );
     }
     else
       error = FT_Err_Ok;
 
     size->bytecode_ready = error;
-
-    if ( !error )
-      TT_Save_Context( exec, size );
 
     return error;
   }
@@ -140088,14 +142739,14 @@ FT_END_HEADER
       error = TT_Run_Context( exec, size );
       FT_TRACE4(( error ? "  failed (error code 0x%x)\n" : "",
                   error ));
+
+      if ( !error )
+        TT_Save_Context( exec, size );
     }
     else
       error = FT_Err_Ok;
 
     size->cvt_ready = error;
-
-    if ( !error )
-      TT_Save_Context( exec, size );
 
     return error;
   }
@@ -140542,6 +143193,16 @@ FT_BEGIN_HEADER
   FT_LOCAL( FT_Error )
   tt_slot_init( FT_GlyphSlot  slot );
 
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
 #define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
 
 FT_END_HEADER
@@ -140680,9 +143341,13 @@ FT_BEGIN_HEADER
     FT_Fixed*       tuplescalars;
 
     FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
     FT_ULong*       glyphoffsets;
 
     FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
 
   } GX_BlendRec;
 
@@ -140800,6 +143465,13 @@ FT_BEGIN_HEADER
                     FT_Fixed*   *normalizedcoords,
                     FT_MM_Var*  *mm_var );
 
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
+
   FT_LOCAL( void )
   tt_done_blend( FT_Face  face );
 
@@ -140837,7 +143509,11 @@ FT_END_HEADER
     FT_ULong  table_len;
     FT_Int    shift;
 
-    error = face->goto_table( face, TTAG_glyf, stream, &face->glyf_len );
+    error = face->goto_table( face,
+                              face->is_extended_glyf ? TTAG_GLYF
+                                                     : TTAG_glyf,
+                              stream,
+                              &face->glyf_len );
 
     if ( FT_ERR_EQ( error, Table_Missing ) )
     {
@@ -140857,7 +143533,11 @@ FT_END_HEADER
     }
 
     FT_TRACE2(( "Locations " ));
-    error = face->goto_table( face, TTAG_loca, stream, &table_len );
+    error = face->goto_table( face,
+                              face->is_extended_glyf ? TTAG_LOCA
+                                                     : TTAG_loca,
+                              stream,
+                              &table_len );
     if ( error )
     {
       error = FT_THROW( Locations_Missing );
@@ -140866,7 +143546,8 @@ FT_END_HEADER
 
     shift = face->header.Index_To_Loc_Format != 0 ? 2 : 1;
 
-    if ( table_len > 0x10000UL << shift )
+    if ( !face->is_extended_glyf        &&
+         table_len > 0x10000UL << shift )
     {
       FT_TRACE2(( "table too large\n" ));
       table_len = 0x10000UL << shift;
@@ -141293,6 +143974,3451 @@ FT_END_HEADER
 
     return result;
   }
+
+#include <freetype/internal/ftdebug.h>
+#include <freetype/internal/ftstream.h>
+#include <freetype/internal/ftcalc.h>
+#include <freetype/internal/ftobjs.h>
+#include <freetype/tttags.h>
+#include <freetype/ftmm.h>
+#include <freetype/fttrigon.h>
+#include <freetype/ftoutln.h>
+#include <ft2build.h>
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+#ifndef TTVARC_H_
+#define TTVARC_H_
+
+#ifndef TTOBJS_H_
+#define TTOBJS_H_
+
+#include <freetype/internal/ftobjs.h>
+#include <freetype/internal/tttypes.h>
+
+FT_BEGIN_HEADER
+
+  typedef struct TT_DriverRec_*  TT_Driver;
+
+  typedef FT_GlyphSlot  TT_GlyphSlot;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  typedef struct  TT_GraphicsState_
+  {
+    FT_UShort      rp0;
+    FT_UShort      rp1;
+    FT_UShort      rp2;
+
+    FT_UShort      gep0;
+    FT_UShort      gep1;
+    FT_UShort      gep2;
+
+    FT_UnitVector  dualVector;
+    FT_UnitVector  projVector;
+    FT_UnitVector  freeVector;
+
+    FT_Long        loop;
+    FT_Int         round_state;
+    FT_F26Dot6     compensation[4];
+
+    FT_F26Dot6     minimum_distance;
+    FT_F26Dot6     control_value_cutin;
+    FT_F26Dot6     single_width_cutin;
+    FT_F26Dot6     single_width_value;
+    FT_UShort      delta_base;
+    FT_UShort      delta_shift;
+
+    FT_Bool        auto_flip;
+    FT_Byte        instruct_control;
+
+    FT_Bool        scan_control;
+    FT_Int         scan_type;
+
+  } TT_GraphicsState;
+
+  FT_LOCAL( void )
+  tt_glyphzone_done( FT_Memory     memory,
+                     TT_GlyphZone  zone );
+
+  FT_LOCAL( FT_Error )
+  tt_glyphzone_new( FT_Memory     memory,
+                    FT_UShort     maxPoints,
+                    FT_UShort     maxContours,
+                    TT_GlyphZone  zone );
+
+#endif
+
+  typedef struct  TT_Size_Metrics_
+  {
+
+    FT_Long     x_ratio;
+    FT_Long     y_ratio;
+
+    FT_Long     ratio;
+    FT_Fixed    scale;
+    FT_UShort   ppem;
+
+    FT_Bool     rotated;
+    FT_Bool     stretched;
+
+  } TT_Size_Metrics;
+
+  typedef struct  TT_SizeRec_
+  {
+    FT_SizeRec         root;
+
+    FT_Size_Metrics*   metrics;
+    FT_Size_Metrics    hinted_metrics;
+
+    TT_Size_Metrics    ttmetrics;
+
+    FT_Byte*           widthp;
+
+    FT_ULong           strike_index;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+    FT_Long            point_size;
+
+    TT_GraphicsState   GS;
+
+    TT_GlyphZoneRec    twilight;
+
+    TT_ExecContext     context;
+
+    FT_Error           bytecode_ready;
+    FT_Error           cvt_ready;
+
+#endif
+
+  } TT_SizeRec;
+
+  typedef struct  TT_DriverRec_
+  {
+    FT_DriverRec  root;
+
+    TT_GlyphZoneRec  zone;
+
+    FT_UInt  interpreter_version;
+
+  } TT_DriverRec;
+
+  FT_LOCAL( FT_Error )
+  tt_face_init( FT_Stream      stream,
+                FT_Face        ttface,
+                FT_Int         face_index,
+                FT_Int         num_params,
+                FT_Parameter*  params );
+
+  FT_LOCAL( void )
+  tt_face_done( FT_Face  ttface );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init( FT_Size  ttsize );
+
+  FT_LOCAL( void )
+  tt_size_done( FT_Size  ttsize );
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_fpgm( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_prep( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init_bytecode( TT_Size  size,
+                         FT_Bool  pedantic );
+
+#endif
+
+  FT_LOCAL( void )
+  tt_size_reset_height( FT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_reset( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_driver_init( FT_Module  ttdriver );
+
+  FT_LOCAL( void )
+  tt_driver_done( FT_Module  ttdriver );
+
+  FT_LOCAL( FT_Error )
+  tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
+#define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
+
+FT_END_HEADER
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+#include <freetype/internal/ftmmtypes.h>
+#endif
+
+FT_BEGIN_HEADER
+
+#ifdef TT_CONFIG_OPTION_VARC
+
+  FT_LOCAL( FT_Error )
+  tt_face_init_varc_axes( FT_Face  face,
+                          FT_UInt  axis_count );
+
+#define VARC_RESET_UNSPECIFIED_AXES   0x00000001U
+#define VARC_HAVE_AXES                0x00000002U
+#define VARC_AXES_HAVE_VARIATION      0x00000004U
+#define VARC_TRANSFORM_HAS_VARIATION  0x00000008U
+#define VARC_HAVE_TRANSLATE_X         0x00000010U
+#define VARC_HAVE_TRANSLATE_Y         0x00000020U
+#define VARC_HAVE_ROTATION            0x00000040U
+#define VARC_HAVE_CONDITION           0x00000080U
+#define VARC_HAVE_SCALE_X             0x00000100U
+#define VARC_HAVE_SCALE_Y             0x00000200U
+#define VARC_HAVE_TCENTER_X           0x00000400U
+#define VARC_HAVE_TCENTER_Y           0x00000800U
+#define VARC_GID_IS_24BIT             0x00001000U
+#define VARC_HAVE_SKEW_X              0x00002000U
+#define VARC_HAVE_SKEW_Y              0x00004000U
+
+#define VARC_RESERVED_MASK            0xFFFF8000U
+
+  typedef struct  TT_VarcComponentRec_
+  {
+    FT_UInt32  flags;
+    FT_UInt    gid;
+
+    FT_UInt32  condition_index;
+
+    FT_UInt32  axis_indices_index;
+    FT_UInt    num_axis_values;
+    FT_Fixed*  axis_values;
+    FT_Bool    axis_values_on_heap;
+    FT_UInt32  axis_values_var_index;
+
+    FT_UInt32  transform_var_index;
+
+    FT_Pos     translate_x;
+    FT_Pos     translate_y;
+    FT_Fixed   rotation;
+    FT_Fixed   scale_x;
+    FT_Fixed   scale_y;
+    FT_Fixed   skew_x;
+    FT_Fixed   skew_y;
+    FT_Pos     tcenter_x;
+    FT_Pos     tcenter_y;
+
+  } TT_VarcComponentRec, *TT_VarcComponent;
+
+  typedef struct  TT_VarcRec_
+  {
+    FT_UShort  version_major;
+    FT_UShort  version_minor;
+
+    FT_ULong   coverage_offset;
+    FT_ULong   multi_var_store_offset;
+    FT_ULong   condition_list_offset;
+    FT_ULong   axis_indices_list_offset;
+    FT_ULong   var_composite_glyphs_offset;
+
+    FT_Byte*   coverage;
+    FT_Byte*   condition_list;
+    FT_Byte*   axis_indices_list;
+    FT_Byte*   var_composite_glyphs;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Byte*   multi_var_store;
+    FT_Bool    multi_var_store_loaded;
+#endif
+
+    void*      table;
+    FT_ULong   table_size;
+
+  } TT_VarcRec, *TT_Varc;
+
+#define TT_VARC_MAX_NESTING_LEVEL  16
+
+  typedef struct  TT_VarcContextRec_
+  {
+    FT_UInt    recursion_depth;
+    FT_UInt    visited_glyphs[TT_VARC_MAX_NESTING_LEVEL];
+
+    FT_Matrix  parent_matrix;
+    FT_Vector  parent_delta;
+    FT_Bool    has_parent_transform;
+
+    FT_Fixed*  font_coords;
+    FT_UInt    num_font_coords;
+
+    FT_Fixed*  current_coords;
+    FT_UInt    num_current_coords;
+
+    FT_Fixed*  axis_values_buffer;
+    FT_UInt    axis_values_buffer_size;
+    FT_Fixed*  deltas_buffer;
+    FT_UInt    deltas_buffer_size;
+    FT_Fixed*  coords_buffer;
+    FT_UInt    coords_buffer_size;
+    FT_UInt*   indices_buffer;
+    FT_UInt    indices_buffer_size;
+
+  } TT_VarcContextRec, *TT_VarcContext;
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc( FT_Face    face,
+                     FT_Stream  stream );
+
+  FT_LOCAL( void )
+  tt_face_free_varc( FT_Face  face );
+
+  FT_LOCAL( FT_Bool )
+  tt_face_has_varc_glyph( FT_Face  face,
+                          FT_UInt  glyph_index );
+
+  FT_LOCAL( FT_Error )
+  tt_face_load_varc_glyph( FT_Face       face,
+                           FT_GlyphSlot  glyph_slot,
+                           FT_UInt       glyph_index,
+                           FT_Int32      load_flags );
+
+#endif
+
+FT_END_HEADER
+
+#endif
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+#ifndef TTGXVAR_H_
+#define TTGXVAR_H_
+
+#include <freetype/internal/ftmmtypes.h>
+
+#ifndef TTOBJS_H_
+#define TTOBJS_H_
+
+#include <freetype/internal/ftobjs.h>
+#include <freetype/internal/tttypes.h>
+
+FT_BEGIN_HEADER
+
+  typedef struct TT_DriverRec_*  TT_Driver;
+
+  typedef FT_GlyphSlot  TT_GlyphSlot;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  typedef struct  TT_GraphicsState_
+  {
+    FT_UShort      rp0;
+    FT_UShort      rp1;
+    FT_UShort      rp2;
+
+    FT_UShort      gep0;
+    FT_UShort      gep1;
+    FT_UShort      gep2;
+
+    FT_UnitVector  dualVector;
+    FT_UnitVector  projVector;
+    FT_UnitVector  freeVector;
+
+    FT_Long        loop;
+    FT_Int         round_state;
+    FT_F26Dot6     compensation[4];
+
+    FT_F26Dot6     minimum_distance;
+    FT_F26Dot6     control_value_cutin;
+    FT_F26Dot6     single_width_cutin;
+    FT_F26Dot6     single_width_value;
+    FT_UShort      delta_base;
+    FT_UShort      delta_shift;
+
+    FT_Bool        auto_flip;
+    FT_Byte        instruct_control;
+
+    FT_Bool        scan_control;
+    FT_Int         scan_type;
+
+  } TT_GraphicsState;
+
+  FT_LOCAL( void )
+  tt_glyphzone_done( FT_Memory     memory,
+                     TT_GlyphZone  zone );
+
+  FT_LOCAL( FT_Error )
+  tt_glyphzone_new( FT_Memory     memory,
+                    FT_UShort     maxPoints,
+                    FT_UShort     maxContours,
+                    TT_GlyphZone  zone );
+
+#endif
+
+  typedef struct  TT_Size_Metrics_
+  {
+
+    FT_Long     x_ratio;
+    FT_Long     y_ratio;
+
+    FT_Long     ratio;
+    FT_Fixed    scale;
+    FT_UShort   ppem;
+
+    FT_Bool     rotated;
+    FT_Bool     stretched;
+
+  } TT_Size_Metrics;
+
+  typedef struct  TT_SizeRec_
+  {
+    FT_SizeRec         root;
+
+    FT_Size_Metrics*   metrics;
+    FT_Size_Metrics    hinted_metrics;
+
+    TT_Size_Metrics    ttmetrics;
+
+    FT_Byte*           widthp;
+
+    FT_ULong           strike_index;
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+    FT_Long            point_size;
+
+    TT_GraphicsState   GS;
+
+    TT_GlyphZoneRec    twilight;
+
+    TT_ExecContext     context;
+
+    FT_Error           bytecode_ready;
+    FT_Error           cvt_ready;
+
+#endif
+
+  } TT_SizeRec;
+
+  typedef struct  TT_DriverRec_
+  {
+    FT_DriverRec  root;
+
+    TT_GlyphZoneRec  zone;
+
+    FT_UInt  interpreter_version;
+
+  } TT_DriverRec;
+
+  FT_LOCAL( FT_Error )
+  tt_face_init( FT_Stream      stream,
+                FT_Face        ttface,
+                FT_Int         face_index,
+                FT_Int         num_params,
+                FT_Parameter*  params );
+
+  FT_LOCAL( void )
+  tt_face_done( FT_Face  ttface );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init( FT_Size  ttsize );
+
+  FT_LOCAL( void )
+  tt_size_done( FT_Size  ttsize );
+
+#ifdef TT_USE_BYTECODE_INTERPRETER
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_fpgm( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_run_prep( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_init_bytecode( TT_Size  size,
+                         FT_Bool  pedantic );
+
+#endif
+
+  FT_LOCAL( void )
+  tt_size_reset_height( FT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_size_reset( TT_Size  size );
+
+  FT_LOCAL( FT_Error )
+  tt_driver_init( FT_Module  ttdriver );
+
+  FT_LOCAL( void )
+  tt_driver_done( FT_Module  ttdriver );
+
+  FT_LOCAL( FT_Error )
+  tt_slot_init( FT_GlyphSlot  slot );
+
+#ifdef TT_SUPPORT_SUBPIXEL_HINTING_MINIMAL
+
+  FT_LOCAL( void )
+  tt_face_get_cleartype_policy( TT_Face   face,
+                                FT_UInt   ppem,
+                                FT_Bool*  symmetric_smoothing,
+                                FT_Bool*  grid_fit );
+
+#endif
+
+#define IS_HINTED( flags )  ( ( flags & FT_LOAD_NO_HINTING ) == 0 )
+
+FT_END_HEADER
+
+#endif
+
+FT_BEGIN_HEADER
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+  typedef struct  GX_AVarCorrespondenceRec_
+  {
+    FT_Fixed  fromCoord;
+    FT_Fixed  toCoord;
+
+  } GX_AVarCorrespondenceRec_, *GX_AVarCorrespondence;
+
+  typedef struct  GX_AVarSegmentRec_
+  {
+    FT_UShort              pairCount;
+    GX_AVarCorrespondence  correspondence;
+
+  } GX_AVarSegmentRec, *GX_AVarSegment;
+
+  typedef struct  GX_AVarTableRec_
+  {
+    GX_AVarSegment        avar_segment;
+    GX_ItemVarStoreRec    itemStore;
+    GX_DeltaSetIdxMapRec  axisMap;
+
+  } GX_AVarTableRec, *GX_AVarTable;
+
+  typedef struct  GX_HVVarTableRec_
+  {
+    GX_ItemVarStoreRec    itemStore;
+    GX_DeltaSetIdxMapRec  widthMap;
+
+#if 0
+    GX_DeltaSetIdxMapRec  lsbMap;
+    GX_DeltaSetIdxMapRec  rsbMap;
+
+    GX_DeltaSetIdxMapRec  tsbMap;
+    GX_DeltaSetIdxMapRec  bsbMap;
+    GX_DeltaSetIdxMapRec  vorgMap;
+#endif
+
+  } GX_HVVarTableRec, *GX_HVVarTable;
+
+#define MVAR_TAG_GASP_0  FT_MAKE_TAG( 'g', 's', 'p', '0' )
+#define MVAR_TAG_GASP_1  FT_MAKE_TAG( 'g', 's', 'p', '1' )
+#define MVAR_TAG_GASP_2  FT_MAKE_TAG( 'g', 's', 'p', '2' )
+#define MVAR_TAG_GASP_3  FT_MAKE_TAG( 'g', 's', 'p', '3' )
+#define MVAR_TAG_GASP_4  FT_MAKE_TAG( 'g', 's', 'p', '4' )
+#define MVAR_TAG_GASP_5  FT_MAKE_TAG( 'g', 's', 'p', '5' )
+#define MVAR_TAG_GASP_6  FT_MAKE_TAG( 'g', 's', 'p', '6' )
+#define MVAR_TAG_GASP_7  FT_MAKE_TAG( 'g', 's', 'p', '7' )
+#define MVAR_TAG_GASP_8  FT_MAKE_TAG( 'g', 's', 'p', '8' )
+#define MVAR_TAG_GASP_9  FT_MAKE_TAG( 'g', 's', 'p', '9' )
+
+#define MVAR_TAG_CPHT  FT_MAKE_TAG( 'c', 'p', 'h', 't' )
+#define MVAR_TAG_HASC  FT_MAKE_TAG( 'h', 'a', 's', 'c' )
+#define MVAR_TAG_HCLA  FT_MAKE_TAG( 'h', 'c', 'l', 'a' )
+#define MVAR_TAG_HCLD  FT_MAKE_TAG( 'h', 'c', 'l', 'd' )
+#define MVAR_TAG_HCOF  FT_MAKE_TAG( 'h', 'c', 'o', 'f' )
+#define MVAR_TAG_HCRN  FT_MAKE_TAG( 'h', 'c', 'r', 'n' )
+#define MVAR_TAG_HCRS  FT_MAKE_TAG( 'h', 'c', 'r', 's' )
+#define MVAR_TAG_HDSC  FT_MAKE_TAG( 'h', 'd', 's', 'c' )
+#define MVAR_TAG_HLGP  FT_MAKE_TAG( 'h', 'l', 'g', 'p' )
+#define MVAR_TAG_SBXO  FT_MAKE_TAG( 's', 'b', 'x', 'o' )
+#define MVAR_TAG_SBXS  FT_MAKE_TAG( 's', 'b', 'x', 's' )
+#define MVAR_TAG_SBYO  FT_MAKE_TAG( 's', 'b', 'y', 'o' )
+#define MVAR_TAG_SBYS  FT_MAKE_TAG( 's', 'b', 'y', 's' )
+#define MVAR_TAG_SPXO  FT_MAKE_TAG( 's', 'p', 'x', 'o' )
+#define MVAR_TAG_SPXS  FT_MAKE_TAG( 's', 'p', 'x', 's' )
+#define MVAR_TAG_SPYO  FT_MAKE_TAG( 's', 'p', 'y', 'o' )
+#define MVAR_TAG_SPYS  FT_MAKE_TAG( 's', 'p', 'y', 's' )
+#define MVAR_TAG_STRO  FT_MAKE_TAG( 's', 't', 'r', 'o' )
+#define MVAR_TAG_STRS  FT_MAKE_TAG( 's', 't', 'r', 's' )
+#define MVAR_TAG_UNDO  FT_MAKE_TAG( 'u', 'n', 'd', 'o' )
+#define MVAR_TAG_UNDS  FT_MAKE_TAG( 'u', 'n', 'd', 's' )
+#define MVAR_TAG_VASC  FT_MAKE_TAG( 'v', 'a', 's', 'c' )
+#define MVAR_TAG_VCOF  FT_MAKE_TAG( 'v', 'c', 'o', 'f' )
+#define MVAR_TAG_VCRN  FT_MAKE_TAG( 'v', 'c', 'r', 'n' )
+#define MVAR_TAG_VCRS  FT_MAKE_TAG( 'v', 'c', 'r', 's' )
+#define MVAR_TAG_VDSC  FT_MAKE_TAG( 'v', 'd', 's', 'c' )
+#define MVAR_TAG_VLGP  FT_MAKE_TAG( 'v', 'l', 'g', 'p' )
+#define MVAR_TAG_XHGT  FT_MAKE_TAG( 'x', 'h', 'g', 't' )
+
+  typedef struct  GX_ValueRec_
+  {
+    FT_ULong   tag;
+    FT_UShort  outerIndex;
+    FT_UShort  innerIndex;
+
+    FT_Short  unmodified;
+
+  } GX_ValueRec, *GX_Value;
+
+  typedef struct  GX_MVarTableRec_
+  {
+    FT_UShort  valueCount;
+
+    GX_ItemVarStoreRec  itemStore;
+    GX_Value            values;
+
+  } GX_MVarTableRec, *GX_MVarTable;
+
+  typedef struct  GX_BlendRec_
+  {
+    FT_UInt         num_axis;
+    FT_Fixed*       coords;
+    FT_Fixed*       normalizedcoords;
+
+    FT_MM_Var*      mmvar;
+    FT_Offset       mmvar_len;
+
+    FT_Fixed*       normalized_stylecoords;
+
+    FT_Bool         avar_loaded;
+    GX_AVarTable    avar_table;
+
+    FT_Bool         hvar_loaded;
+    FT_Bool         hvar_checked;
+    FT_Error        hvar_error;
+    GX_HVVarTable   hvar_table;
+
+    FT_Bool         vvar_loaded;
+    FT_Bool         vvar_checked;
+    FT_Error        vvar_error;
+    GX_HVVarTable   vvar_table;
+
+    GX_MVarTable    mvar_table;
+
+    FT_UInt         tuplecount;
+    FT_Fixed*       tuplecoords;
+    FT_Fixed*       tuplescalars;
+
+    FT_UInt         gv_glyphcnt;
+    FT_Bool         gvar_is_extended;
+    FT_ULong*       glyphoffsets;
+
+    FT_ULong        gvar_size;
+
+    FT_Byte*        glyph_delta_pool;
+    FT_ULong        glyph_delta_pool_size;
+
+  } GX_BlendRec;
+
+  typedef enum  GX_TupleCountFlags_
+  {
+    GX_TC_TUPLES_SHARE_POINT_NUMBERS = 0x8000,
+    GX_TC_RESERVED_TUPLE_FLAGS       = 0x7000,
+    GX_TC_TUPLE_COUNT_MASK           = 0x0FFF
+
+  } GX_TupleCountFlags;
+
+  typedef enum  GX_TupleIndexFlags_
+  {
+    GX_TI_EMBEDDED_TUPLE_COORD  = 0x8000,
+    GX_TI_INTERMEDIATE_TUPLE    = 0x4000,
+    GX_TI_PRIVATE_POINT_NUMBERS = 0x2000,
+    GX_TI_RESERVED_TUPLE_FLAG   = 0x1000,
+    GX_TI_TUPLE_INDEX_MASK      = 0x0FFF
+
+  } GX_TupleIndexFlags;
+
+#define TTAG_wght  FT_MAKE_TAG( 'w', 'g', 'h', 't' )
+#define TTAG_wdth  FT_MAKE_TAG( 'w', 'd', 't', 'h' )
+#define TTAG_opsz  FT_MAKE_TAG( 'o', 'p', 's', 'z' )
+#define TTAG_slnt  FT_MAKE_TAG( 's', 'l', 'n', 't' )
+#define TTAG_ital  FT_MAKE_TAG( 'i', 't', 'a', 'l' )
+
+  FT_LOCAL( FT_Error )
+  TT_Set_MM_Blend( FT_Face    face,
+                   FT_UInt    num_coords,
+                   FT_Fixed*  coords );
+
+  FT_LOCAL( FT_Error )
+  TT_Get_MM_Blend( FT_Face    face,
+                   FT_UInt    num_coords,
+                   FT_Fixed*  coords );
+
+  FT_LOCAL( FT_Error )
+  TT_Set_Var_Design( FT_Face    face,
+                     FT_UInt    num_coords,
+                     FT_Fixed*  coords );
+
+  FT_LOCAL( FT_Error )
+  TT_Get_MM_Var( FT_Face      face,
+                 FT_MM_Var*  *master );
+
+  FT_LOCAL( FT_Error )
+  TT_Get_Var_Design( FT_Face    face,
+                     FT_UInt    num_coords,
+                     FT_Fixed*  coords );
+
+  FT_LOCAL( FT_Error )
+  TT_Set_Named_Instance( FT_Face  face,
+                         FT_UInt  instance_index );
+
+  FT_LOCAL( FT_Error )
+  TT_Get_Default_Named_Instance( FT_Face   face,
+                                 FT_UInt  *instance_index );
+
+  FT_LOCAL( void )
+  tt_construct_ps_name( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_face_vary_cvt( TT_Face    face,
+                    FT_Stream  stream );
+
+  FT_LOCAL( FT_Error )
+  TT_Vary_Apply_Glyph_Deltas( TT_Loader    loader,
+                              FT_Outline*  outline,
+                              FT_Vector*   unrounded );
+
+  FT_LOCAL( FT_Error )
+  tt_hadvance_adjust( FT_Face  face,
+                      FT_UInt  gindex,
+                      FT_Int  *adelta );
+
+  FT_LOCAL( FT_Error )
+  tt_vadvance_adjust( FT_Face  face,
+                      FT_UInt  gindex,
+                      FT_Int  *adelta );
+
+  FT_LOCAL( void )
+  tt_apply_mvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_load_item_variation_store( FT_Face          face,
+                                    FT_ULong         offset,
+                                    GX_ItemVarStore  itemStore );
+
+  FT_LOCAL( FT_Error )
+  tt_var_load_delta_set_index_mapping( FT_Face            face,
+                                       FT_ULong           offset,
+                                       GX_DeltaSetIdxMap  map,
+                                       GX_ItemVarStore    itemStore,
+                                       FT_ULong           table_len );
+
+  FT_LOCAL( FT_ItemVarDelta )
+  tt_var_get_item_delta( FT_Face          face,
+                         GX_ItemVarStore  itemStore,
+                         FT_UInt          outerIndex,
+                         FT_UInt          innerIndex );
+
+  FT_LOCAL( void )
+  tt_var_done_item_variation_store( FT_Face          face,
+                                    GX_ItemVarStore  itemStore );
+
+  FT_LOCAL( void )
+  tt_var_done_delta_set_index_map( FT_Face            face,
+                                   GX_DeltaSetIdxMap  deltaSetIdxMap );
+
+  FT_LOCAL( FT_Error )
+  tt_get_var_blend( FT_Face      face,
+                    FT_UInt     *num_coords,
+                    FT_Fixed*   *coords,
+                    FT_Fixed*   *normalizedcoords,
+                    FT_MM_Var*  *mm_var );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_gvar( FT_Face  face );
+
+  FT_LOCAL( FT_Error )
+  tt_var_init_blend( FT_Face  face,
+                     FT_UInt  axis_count );
+
+  FT_LOCAL( void )
+  tt_done_blend( FT_Face  face );
+
+#endif
+
+FT_END_HEADER
+
+#endif
+
+#endif
+
+#undef  FT_COMPONENT
+#define FT_COMPONENT  ttvarc
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_face_init_varc_axes( FT_Face  face,
+                          FT_UInt  axis_count )
+  {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+    return tt_var_init_blend( face, axis_count );
+#else
+    FT_UNUSED( face );
+    FT_UNUSED( axis_count );
+
+    return FT_Err_Ok;
+#endif
+  }
+
+#define CHECK_TABLE_BOUNDS( p, size )                     \
+          ( (FT_Byte*)(p) >=                              \
+              (FT_Byte*)varc->table                    && \
+            (FT_Byte*)(p) + (size) <=                     \
+              (FT_Byte*)varc->table + varc->table_size )
+
+#define VARC_STACK_AXIS_COUNT     64
+#define VARC_STACK_DELTA_COUNT    128
+#define VARC_STACK_COORD_COUNT    64
+#define VARC_STACK_INDICES_COUNT  64
+
+  static FT_Error
+  read_uint32var( FT_Byte**  p,
+                  FT_Byte*   limit,
+                  FT_UInt32* value )
+  {
+    FT_Byte    b0;
+    FT_UInt32  result;
+
+    if ( *p >= limit )
+      return FT_THROW( Invalid_Table );
+
+    b0 = *(*p)++;
+
+    if ( b0 < 0x80 )
+    {
+      *value = b0;
+      return FT_Err_Ok;
+    }
+
+    if ( b0 < 0xC0 )
+    {
+      if ( *p >= limit )
+        return FT_THROW( Invalid_Table );
+      result = ( ( b0 - 0x80 ) << 8 ) |
+                 *(*p)++;
+      *value = result;
+      return FT_Err_Ok;
+    }
+
+    if ( b0 < 0xE0 )
+    {
+      if ( *p + 1 >= limit )
+        return FT_THROW( Invalid_Table );
+      result = ( ( b0 - 0xC0 ) << 16 ) |
+               ( (*p)[0]       << 8  ) |
+                 (*p)[1];
+      *p += 2;
+      *value = result;
+      return FT_Err_Ok;
+    }
+
+    if ( b0 < 0xF0 )
+    {
+      if ( *p + 2 >= limit )
+        return FT_THROW( Invalid_Table );
+      result = ( ( b0 - 0xE0 ) << 24 ) |
+               ( (*p)[0]       << 16 ) |
+               ( (*p)[1]       << 8  ) |
+                 (*p)[2];
+      *p += 3;
+      *value = result;
+      return FT_Err_Ok;
+    }
+
+    if ( b0 == 0xF0 )
+    {
+      if ( *p + 3 >= limit )
+        return FT_THROW( Invalid_Table );
+      result = ( (*p)[0] << 24 ) |
+               ( (*p)[1] << 16 ) |
+               ( (*p)[2] << 8  ) |
+                 (*p)[3];
+      *p += 4;
+      *value = result;
+      return FT_Err_Ok;
+    }
+
+    return FT_THROW( Invalid_Table );
+  }
+
+  static FT_Error
+  read_fword( FT_Byte**  p,
+              FT_Byte*   limit,
+              FT_Pos*    value )
+  {
+    FT_Short  val;
+
+    if ( *p + 1 >= limit )
+      return FT_THROW( Invalid_Table );
+
+    val = (FT_Short)( ( (FT_UShort)(*p)[0] << 8 ) |
+                        (FT_UShort)(*p)[1]        );
+    *p += 2;
+
+    *value = (FT_Pos)val * 64;
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Error
+  read_f4dot12( FT_Byte**  p,
+                FT_Byte*   limit,
+                FT_Fixed*  value )
+  {
+    FT_Short  val;
+
+    if ( *p + 1 >= limit )
+      return FT_THROW( Invalid_Table );
+
+    val = (FT_Short)( ( (FT_UShort)(*p)[0] << 8 ) |
+                        (FT_UShort)(*p)[1]        );
+    *p += 2;
+
+    *value = (FT_Fixed)val * 16;
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Error
+  read_f6dot10( FT_Byte**  p,
+                FT_Byte*   limit,
+                FT_Fixed*  value )
+  {
+    FT_Short  val;
+
+    if ( *p + 1 >= limit )
+      return FT_THROW( Invalid_Table );
+
+    val = (FT_Short)( ( (FT_UShort)(*p)[0] << 8 ) |
+                        (FT_UShort)(*p)[1]        );
+    *p += 2;
+
+    *value = (FT_Fixed)val * 64;
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Int
+  tt_varc_get_coverage( TT_Varc  varc,
+                        FT_UInt  glyph_index )
+  {
+    FT_Byte*  p;
+    FT_UInt   format;
+    FT_UInt   count;
+
+    if ( !varc || !varc->coverage )
+      return -1;
+
+    p = varc->coverage;
+
+    if ( !CHECK_TABLE_BOUNDS( p, 4 ) )
+      return -1;
+
+    format = ( p[0] << 8 ) | p[1];
+    p += 2;
+
+    if ( format == 1 || format == 3 )
+    {
+      FT_UInt  glyph_size = format == 1 ? 2 : 3;
+
+      if ( !CHECK_TABLE_BOUNDS( p, glyph_size ) )
+        return -1;
+
+      count = format == 1 ? FT_NEXT_USHORT( p )
+                          : FT_NEXT_UOFF3( p );
+
+      if ( !CHECK_TABLE_BOUNDS( p, count * glyph_size ) )
+        return -1;
+
+      {
+        FT_UInt  min = 0;
+        FT_UInt  max = count;
+
+        while ( min < max )
+        {
+          FT_UInt   mid   = ( min + max ) >> 1;
+          FT_Byte*  gid_p = p + mid * glyph_size;
+          FT_UInt   gid   = format == 1 ? FT_PEEK_USHORT( gid_p )
+                                        : FT_PEEK_UOFF3( gid_p );
+
+          if ( gid == glyph_index )
+            return (FT_Int)mid;
+          else if ( gid < glyph_index )
+            min = mid + 1;
+          else
+            max = mid;
+        }
+      }
+    }
+
+    else if ( format == 2 || format == 4 )
+    {
+      FT_UInt  value_size  = format == 2 ? 2 : 3;
+      FT_UInt  record_size = value_size * 3;
+      FT_UInt  min, max;
+
+      if ( !CHECK_TABLE_BOUNDS( p, value_size ) )
+        return -1;
+
+      count = format == 2 ? FT_NEXT_USHORT( p )
+                          : FT_NEXT_UOFF3( p );
+
+      if ( !CHECK_TABLE_BOUNDS( p, count * record_size ) )
+        return -1;
+
+      min = 0;
+      max = count;
+      while ( min < max )
+      {
+        FT_UInt   mid   = ( min + max ) >> 1;
+        FT_Byte*  rec   = p + mid * record_size;
+        FT_UInt   start = format == 2 ? FT_PEEK_USHORT( rec )
+                                      : FT_PEEK_UOFF3( rec );
+        FT_UInt   end   = format == 2 ? FT_PEEK_USHORT( rec + value_size )
+                                      : FT_PEEK_UOFF3( rec + value_size );
+
+        if ( glyph_index < start )
+          max = mid;
+        else if ( glyph_index > end )
+          min = mid + 1;
+        else
+        {
+          FT_Byte*  index_p = rec + value_size * 2;
+          FT_UInt   index   = format == 2 ? FT_PEEK_USHORT( index_p )
+                                          : FT_PEEK_UOFF3( index_p );
+
+          return (FT_Int)( index + glyph_index - start );
+        }
+      }
+    }
+
+    return -1;
+  }
+
+  static FT_Error
+  tt_varc_read_cff2_index_entry( FT_Byte*   index_data,
+                                 FT_Byte*   table_limit,
+                                 FT_UInt    index,
+                                 FT_Byte**  data,
+                                 FT_UInt*   size )
+  {
+    FT_Byte*   p = index_data;
+    FT_UInt32  count;
+    FT_UInt    offSize;
+    FT_ULong   offset1 = 0;
+    FT_ULong   offset2 = 0;
+    FT_Byte*   offset_base;
+
+    FT_UInt  i;
+
+    if ( !p || p + 4 > table_limit )
+      return FT_THROW( Invalid_Table );
+
+    count = ( (FT_UInt32)p[0] << 24 ) |
+            ( (FT_UInt32)p[1] << 16 ) |
+            ( (FT_UInt32)p[2] << 8  ) |
+              (FT_UInt32)p[3];
+    p += 4;
+
+    if ( p >= table_limit )
+      return FT_THROW( Invalid_Table );
+
+    offSize = *p++;
+    if ( offSize < 1 || offSize > 4 || index >= count )
+      return FT_THROW( Invalid_Table );
+
+    if ( count >= (FT_UInt32)( ( table_limit - p ) / offSize ) )
+      return FT_THROW( Invalid_Table );
+
+    offset_base = p + ( count + 1 ) * offSize;
+
+    p += index * offSize;
+    for ( i = 0; i < offSize; i++ )
+      offset1 = ( offset1 << 8 ) | p[i];
+
+    p += offSize;
+    for ( i = 0; i < offSize; i++ )
+      offset2 = ( offset2 << 8 ) | p[i];
+
+    if ( offset2 < offset1                                     ||
+         offset1 < 1                                           ||
+         offset2 - 1 > (FT_ULong)( table_limit - offset_base ) )
+      return FT_THROW( Invalid_Table );
+
+    *data = offset_base + offset1 - 1;
+    *size = (FT_UInt)( offset2 - offset1 );
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Error
+  tt_varc_get_glyph_record( TT_Varc    varc,
+                            FT_UInt    glyph_index,
+                            FT_Byte**  record_data,
+                            FT_UInt*   record_size )
+  {
+    FT_Error  error;
+    FT_Int    coverage_index;
+
+    if ( !varc || !varc->var_composite_glyphs )
+      return FT_THROW( Invalid_Table );
+
+    coverage_index = tt_varc_get_coverage( varc, glyph_index );
+    if ( coverage_index < 0 )
+      return FT_THROW( Invalid_Glyph_Index );
+
+    error = tt_varc_read_cff2_index_entry(
+              varc->var_composite_glyphs,
+              (FT_Byte*)varc->table + varc->table_size,
+              (FT_UInt)coverage_index,
+              record_data, record_size );
+    if ( error )
+      return error;
+
+    if ( *record_size > 0xFFFFU )
+      return FT_THROW( Invalid_Table );
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Error
+  tt_varc_parse_component( TT_Face           face,
+                           TT_Varc           varc,
+                           FT_Byte**         p,
+                           FT_Byte*          limit,
+                           TT_VarcComponent  component,
+                           FT_Fixed*         axis_values_buffer,
+                           FT_UInt           axis_values_buffer_size )
+  {
+    FT_Error   error;
+    FT_Memory  memory = face->root.memory;
+
+    FT_UInt32  flags32;
+
+    FT_ZERO( component );
+
+    error = read_uint32var( p, limit, &flags32 );
+    if ( error )
+      return error;
+
+    component->flags = flags32;
+
+    if ( component->flags & VARC_GID_IS_24BIT )
+    {
+      if ( *p + 2 >= limit )
+        return FT_THROW( Invalid_Table );
+      component->gid = ( (*p)[0] << 16 ) |
+                       ( (*p)[1] << 8  ) |
+                         (*p)[2];
+      *p += 3;
+    }
+    else
+    {
+      if ( *p + 1 >= limit )
+        return FT_THROW( Invalid_Table );
+      component->gid = ( (*p)[0] << 8 ) |
+                         (*p)[1];
+      *p += 2;
+    }
+
+    if ( component->gid >= (FT_UInt)face->root.num_glyphs )
+    {
+
+    }
+
+    if ( component->flags & VARC_HAVE_CONDITION )
+    {
+      error = read_uint32var( p, limit, &component->condition_index );
+      if ( error )
+        return error;
+    }
+
+    if ( component->flags & VARC_HAVE_AXES )
+    {
+      error = read_uint32var( p, limit, &component->axis_indices_index );
+      if ( error )
+        return error;
+    }
+
+    if ( component->flags & VARC_HAVE_AXES )
+    {
+      FT_UInt   axis_count  = 0;
+      FT_Byte*  table_limit = (FT_Byte*)varc->table + varc->table_size;
+      FT_Byte*  tuple_data;
+      FT_UInt   tuple_size;
+
+      if ( !varc->axis_indices_list )
+        return FT_THROW( Invalid_Table );
+
+      error = tt_varc_read_cff2_index_entry( varc->axis_indices_list,
+                                             table_limit,
+                                             component->axis_indices_index,
+                                             &tuple_data, &tuple_size );
+      if ( error )
+        return error;
+
+      {
+        FT_Byte*  tuple_limit = tuple_data + tuple_size;
+        FT_Byte*  tp          = tuple_data;
+
+        while ( tp < tuple_limit )
+        {
+          FT_Byte  control = *tp++;
+          FT_UInt  cnt     = ( control & 0x3F ) + 1;
+
+          if ( ( control & 0xC0 ) == 0xC0 )
+          {
+
+            if ( tp + 4 * cnt > tuple_limit )
+              break;
+            tp += 4 * cnt;
+          }
+          else if ( control & 0x80 )
+            ;
+          else if ( control & 0x40 )
+          {
+
+            if ( tp + 2 * cnt > tuple_limit )
+              break;
+            tp += 2 * cnt;
+          }
+          else
+          {
+
+            if ( tp + cnt > tuple_limit )
+              break;
+            tp += cnt;
+          }
+
+          axis_count += cnt;
+        }
+      }
+
+      component->num_axis_values = axis_count;
+
+      if ( axis_count > 0 )
+      {
+        FT_UInt  i;
+        FT_UInt  j;
+
+        if ( axis_count <= axis_values_buffer_size )
+        {
+          component->axis_values         = axis_values_buffer;
+          component->axis_values_on_heap = FALSE;
+        }
+        else
+        {
+          if ( FT_NEW_ARRAY( component->axis_values, axis_count ) )
+            return error;
+          component->axis_values_on_heap = TRUE;
+        }
+
+        i = 0;
+        while ( i < axis_count )
+        {
+          FT_Byte  control;
+          FT_UInt  cnt;
+
+          if ( *p >= limit )
+            goto Fail;
+          control = *(*p)++;
+
+          cnt = ( control & 0x3F ) + 1;
+          if ( cnt > axis_count - i )
+            cnt = axis_count - i;
+
+          if ( ( control & 0xC0 ) == 0xC0 )
+          {
+
+            if ( *p + 4 * cnt > limit )
+              goto Fail;
+            for ( j = 0; j < cnt; j++ )
+            {
+
+              FT_Int32  val = (FT_Int32)( ( (FT_UInt32)(*p)[0] << 24 ) |
+                                          ( (FT_UInt32)(*p)[1] << 16 ) |
+                                          ( (FT_UInt32)(*p)[2] << 8  ) |
+                                            (FT_UInt32)(*p)[3]         );
+
+              component->axis_values[i++] = (FT_Fixed)MUL_INT32( val, 4 );
+              *p += 4;
+            }
+          }
+          else if ( control & 0x80 )
+          {
+
+            for ( j = 0; j < cnt; j++ )
+              component->axis_values[i++] = 0;
+          }
+          else if ( control & 0x40 )
+          {
+
+            if ( *p + 2 * cnt > limit )
+              goto Fail;
+            for ( j = 0; j < cnt; j++ )
+            {
+
+              FT_Short  val = (FT_Short)( ( (FT_UShort)(*p)[0] << 8 ) |
+                                            (FT_UShort)(*p)[1]        );
+
+              component->axis_values[i++] = (FT_Fixed)( val * 4 );
+              *p += 2;
+            }
+          }
+          else
+          {
+
+            if ( *p + cnt > limit )
+              goto Fail;
+            for ( j = 0; j < cnt; j++ )
+            {
+
+              FT_Char  val = (FT_Char)(*(*p)++);
+
+              component->axis_values[i++] = (FT_Fixed)( val * 4 );
+            }
+          }
+        }
+      }
+    }
+
+    if ( component->flags & VARC_AXES_HAVE_VARIATION )
+    {
+      error = read_uint32var( p, limit, &component->axis_values_var_index );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_TRANSFORM_HAS_VARIATION )
+    {
+      error = read_uint32var( p, limit, &component->transform_var_index );
+      if ( error )
+        goto Fail;
+    }
+
+    component->translate_x = 0;
+    component->translate_y = 0;
+    component->rotation    = 0;
+    component->scale_x     = 0x10000;
+    component->scale_y     = 0x10000;
+    component->skew_x      = 0;
+    component->skew_y      = 0;
+    component->tcenter_x   = 0;
+    component->tcenter_y   = 0;
+
+    if ( component->flags & VARC_HAVE_TRANSLATE_X )
+    {
+      error = read_fword( p, limit, &component->translate_x );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_TRANSLATE_Y )
+    {
+      error = read_fword( p, limit, &component->translate_y );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_ROTATION )
+    {
+      error = read_f4dot12( p, limit, &component->rotation );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_SCALE_X )
+    {
+      error = read_f6dot10( p, limit, &component->scale_x );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_SCALE_Y )
+    {
+      error = read_f6dot10( p, limit, &component->scale_y );
+      if ( error )
+        goto Fail;
+    }
+    else if ( component->flags & VARC_HAVE_SCALE_X )
+    {
+
+      component->scale_y = component->scale_x;
+    }
+
+    if ( component->flags & VARC_HAVE_SKEW_X )
+    {
+      error = read_f4dot12( p, limit, &component->skew_x );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_SKEW_Y )
+    {
+      error = read_f4dot12( p, limit, &component->skew_y );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_TCENTER_X )
+    {
+      error = read_fword( p, limit, &component->tcenter_x );
+      if ( error )
+        goto Fail;
+    }
+
+    if ( component->flags & VARC_HAVE_TCENTER_Y )
+    {
+      error = read_fword( p, limit, &component->tcenter_y );
+      if ( error )
+        goto Fail;
+    }
+
+    {
+      FT_UInt32  reserved = component->flags & VARC_RESERVED_MASK;
+
+      while ( reserved )
+      {
+        FT_UInt32  ignore;
+
+        error = read_uint32var( p, limit, &ignore );
+        if ( error )
+          goto Fail;
+
+        reserved &= reserved - 1;
+      }
+    }
+
+    return FT_Err_Ok;
+
+  Fail:
+
+    if ( !error )
+      error = FT_THROW( Invalid_Table );
+    if ( component->axis_values && component->axis_values_on_heap )
+      FT_FREE( component->axis_values );
+    return error;
+  }
+
+  static void
+  tt_varc_free_component( TT_Face           face,
+                          TT_VarcComponent  component )
+  {
+    FT_Memory  memory = face->root.memory;
+
+    if ( component->axis_values && component->axis_values_on_heap )
+      FT_FREE( component->axis_values );
+  }
+
+  static FT_Fixed
+  tt_varc_evaluate_region( FT_Byte*   region_data,
+                           FT_Byte*   limit,
+                           FT_Fixed*  coords,
+                           FT_UInt    coord_count )
+  {
+    FT_Byte*  p      = region_data;
+    FT_Fixed  scalar = 0x10000;
+    FT_UInt   axis_count;
+
+    FT_UInt  i;
+
+    if ( !coords || coord_count == 0 )
+      return scalar;
+
+    if ( limit - p < 2 )
+      return 0;
+
+    axis_count = ( (FT_UInt)p[0] << 8 ) | p[1];
+    p += 2;
+
+    if ( axis_count > (FT_ULong)( limit - p ) / 4 )
+      return 0;
+
+    for ( i = 0; i < axis_count; i++ )
+    {
+      FT_UInt16  axis_index;
+      FT_Short   min_val, peak_val, max_val;
+      FT_Fixed   coord;
+      FT_Fixed   axis_scalar;
+      FT_UInt32  axis_offset;
+      FT_Byte*   axis;
+
+      FT_Fixed  min_16;
+      FT_Fixed  peak_16;
+      FT_Fixed  max_16;
+
+      axis_offset = ( (FT_UInt32)p[0] << 24 ) |
+                    ( (FT_UInt32)p[1] << 16 ) |
+                    ( (FT_UInt32)p[2] << 8  ) |
+                      (FT_UInt32)p[3];
+      p += 4;
+
+      if ( axis_offset > (FT_ULong)( limit - region_data )     ||
+           (FT_ULong)( limit - region_data ) - axis_offset < 8 )
+        return 0;
+
+      axis       = region_data + axis_offset;
+      axis_index = ( (FT_UInt16)axis[0] << 8 ) | axis[1];
+      axis      += 2;
+
+      min_val  = (FT_Short)( ( (FT_UShort)axis[0] << 8 ) |
+                               (FT_UShort)axis[1]        );
+      axis += 2;
+      peak_val = (FT_Short)( ( (FT_UShort)axis[0] << 8 ) |
+                               (FT_UShort)axis[1]        );
+      axis += 2;
+      max_val  = (FT_Short)( ( (FT_UShort)axis[0] << 8 ) |
+                               (FT_UShort)axis[1]        );
+
+      if ( axis_index >= coord_count )
+        continue;
+
+      coord = coords[axis_index];
+
+      min_16  = (FT_Fixed)min_val  * 4;
+      peak_16 = (FT_Fixed)peak_val * 4;
+      max_16  = (FT_Fixed)max_val  * 4;
+
+      if ( peak_16 == 0 )
+        continue;
+
+      if ( coord == peak_16 )
+        continue;
+
+      if ( coord == 0 )
+        return 0;
+
+      if ( min_16 > peak_16             ||
+           peak_16 > max_16             ||
+           ( min_16 < 0 && max_16 > 0 ) )
+        continue;
+
+      if ( coord < min_16 || coord > max_16 )
+        return 0;
+
+      if ( coord < peak_16 )
+        axis_scalar = FT_DivFix( coord - min_16, peak_16 - min_16 );
+      else
+        axis_scalar = FT_DivFix( max_16 - coord, max_16 - peak_16 );
+
+      scalar = FT_MulFix( scalar, axis_scalar );
+
+      if ( scalar == 0 )
+        return 0;
+    }
+
+    return scalar;
+  }
+
+  static FT_Error
+  tt_varc_read_tuple_deltas( FT_Byte*   data,
+                             FT_Byte*   limit,
+                             FT_UInt    num_deltas,
+                             FT_Int32*  deltas,
+                             FT_UInt*   bytes_consumed )
+  {
+    FT_Byte*  p     = data;
+    FT_Byte*  start = data;
+
+    FT_UInt  i = 0;
+
+    while ( i < num_deltas && p < limit )
+    {
+      FT_Byte  control;
+      FT_UInt  cnt, j;
+
+      if ( p >= limit )
+        return FT_THROW( Invalid_Table );
+
+      control = *p++;
+
+      cnt = ( control & 0x3F ) + 1;
+      if ( cnt > num_deltas - i )
+        cnt = num_deltas - i;
+
+      if ( ( control & 0xC0 ) == 0xC0 )
+      {
+
+        if ( p + 4 * cnt > limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt; j++ )
+        {
+
+          FT_Int32  val = (FT_Int32)( ( (FT_UInt32)p[0] << 24 ) |
+                                      ( (FT_UInt32)p[1] << 16 ) |
+                                      ( (FT_UInt32)p[2] << 8  ) |
+                                        (FT_UInt32)p[3]         );
+
+          deltas[i++] = val;
+          p += 4;
+        }
+      }
+      else if ( control & 0x80 )
+      {
+
+        for ( j = 0; j < cnt; j++ )
+          deltas[i++] = 0;
+      }
+      else if ( control & 0x40 )
+      {
+
+        if ( p + 2 * cnt > limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt; j++ )
+        {
+
+          FT_Short  val = (FT_Short)( ( (FT_UShort)p[0] << 8 ) |
+                                        (FT_UShort)p[1]        );
+
+          deltas[i++] = val;
+          p += 2;
+        }
+      }
+      else
+      {
+
+        if ( p + cnt > limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt; j++ )
+        {
+
+          FT_Char  val = (FT_Char)(*p++);
+
+          deltas[i++] = val;
+        }
+      }
+    }
+
+    while ( i < num_deltas )
+      deltas[i++] = 0;
+
+    *bytes_consumed = (FT_UInt)( p - start );
+
+    return FT_Err_Ok;
+  }
+
+  static FT_Error
+  tt_varc_get_item_deltas( TT_Face    face,
+                           TT_Varc    varc,
+                           FT_UInt32  var_index,
+                           FT_UInt    num_deltas,
+                           FT_Long*   deltas,
+                           FT_UInt    shift,
+                           FT_Fixed*  current_coords,
+                           FT_UInt    num_coords,
+                           FT_Short*  condition_defaults )
+  {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Error   error;
+    FT_Memory  memory = face->root.memory;
+
+    FT_Byte*   mvs_data;
+    FT_Byte*   table_limit;
+    FT_UInt16  format;
+    FT_UInt32  regions_offset;
+    FT_UInt16  data_sets_count;
+    FT_UInt    outer, inner;
+    FT_Byte*   p;
+    FT_Byte*   data_set_offsets;
+    FT_UInt32  data_set_offset;
+
+    FT_Byte*   mvd_data;
+    FT_Byte    mvd_format;
+    FT_UInt16  region_count;
+    FT_Byte*   delta_sets;
+    FT_UInt32  delta_sets_offset;
+    FT_Byte*   tuple_data;
+    FT_UInt    tuple_size;
+
+    FT_Int64   stack_accumulators[VARC_STACK_DELTA_COUNT];
+
+    FT_Int32   stack_all_deltas[VARC_STACK_DELTA_COUNT * 16];
+    FT_Int64*  accumulators      = NULL;
+    FT_Byte*   regions_data      = NULL;
+    FT_Byte*   regions_limit     = NULL;
+    FT_UInt32  region_list_count = 0;
+
+    FT_UInt    total_deltas;
+    FT_Int32*  all_deltas     = NULL;
+    FT_UInt    bytes_consumed = 0;
+    FT_Byte*   region_indices_ptr;
+    FT_UInt    region_idx;
+
+    FT_UInt  i;
+
+    if ( !varc->multi_var_store_loaded || !varc->multi_var_store )
+    {
+
+      for ( i = 0; i < num_deltas; i++ )
+        deltas[i] = condition_defaults ? FT_BOOL( condition_defaults[i] > 0 )
+                                       : 0;
+      return FT_Err_Ok;
+    }
+
+    mvs_data    = varc->multi_var_store;
+    table_limit = (FT_Byte*)varc->table + varc->table_size;
+
+    outer = var_index >> 16;
+    inner = var_index & 0xFFFF;
+
+    p = mvs_data;
+
+    if ( p + 8 > table_limit )
+      return FT_THROW( Invalid_Table );
+
+    format = ( (FT_UInt16)p[0] << 8 ) | p[1];
+    p += 2;
+
+    if ( format != 1 )
+      return FT_THROW( Invalid_Table );
+
+    regions_offset = ( (FT_UInt32)p[0] << 24 ) |
+                     ( (FT_UInt32)p[1] << 16 ) |
+                     ( (FT_UInt32)p[2] << 8  ) |
+                       (FT_UInt32)p[3];
+    p += 4;
+
+    data_sets_count = ( (FT_UInt16)p[0] << 8 ) | p[1];
+    p += 2;
+
+    if ( outer >= data_sets_count )
+      return FT_THROW( Invalid_Table );
+
+    data_set_offsets = p;
+    p                = data_set_offsets + outer * 4;
+
+    if ( p + 4 > table_limit )
+      return FT_THROW( Invalid_Table );
+
+    data_set_offset = ( (FT_UInt32)p[0] << 24 ) |
+                      ( (FT_UInt32)p[1] << 16 ) |
+                      ( (FT_UInt32)p[2] << 8  ) |
+                        (FT_UInt32)p[3];
+
+    if ( data_set_offset > (FT_UInt32)( table_limit - mvs_data ) )
+      return FT_THROW( Invalid_Table );
+
+    mvd_data = mvs_data + data_set_offset;
+
+    if ( table_limit - mvd_data < 7 )
+      return FT_THROW( Invalid_Table );
+
+    p = mvd_data;
+
+    mvd_format = *p++;
+
+    if ( mvd_format != 1 )
+      return FT_THROW( Invalid_Table );
+
+    region_count = ( (FT_UInt16)p[0] << 8 ) | p[1];
+    p += 2;
+
+    if ( region_count > (FT_ULong)( table_limit - p ) / 2 )
+      return FT_THROW( Invalid_Table );
+    p += region_count * 2;
+
+    if ( table_limit - p < 4 )
+      return FT_THROW( Invalid_Table );
+
+    delta_sets_offset = ( (FT_UInt32)p[0] << 24 ) |
+                        ( (FT_UInt32)p[1] << 16 ) |
+                        ( (FT_UInt32)p[2] << 8  ) |
+                          (FT_UInt32)p[3];
+    if ( !delta_sets_offset                                           ||
+         delta_sets_offset > (FT_ULong)( table_limit - mvd_data )     ||
+         (FT_ULong)( table_limit - mvd_data ) - delta_sets_offset < 4 )
+      return FT_THROW( Invalid_Table );
+    delta_sets = mvd_data + delta_sets_offset;
+
+    error = tt_varc_read_cff2_index_entry( delta_sets, table_limit, inner,
+                                           &tuple_data, &tuple_size );
+    if ( error )
+      return error;
+
+    if ( num_deltas <= VARC_STACK_DELTA_COUNT )
+      accumulators = stack_accumulators;
+    else
+    {
+      if ( FT_NEW_ARRAY( accumulators, num_deltas ) )
+      {
+        error = FT_THROW( Out_Of_Memory );
+        goto Cleanup;
+      }
+    }
+
+    FT_ARRAY_ZERO( accumulators, num_deltas );
+    if ( condition_defaults )
+    {
+      for ( i = 0; i < num_deltas; i++ )
+      {
+#ifdef FT_INT64
+        accumulators[i] = (FT_Int64)condition_defaults[i] * 0x10000L;
+#else
+        accumulators[i].lo = (FT_UInt32)(FT_Int32)condition_defaults[i] << 16;
+        accumulators[i].hi = condition_defaults[i] < 0 ? 0xFFFFFFFFU : 0;
+#endif
+      }
+    }
+
+    if ( regions_offset > 0                                     &&
+         regions_offset <= (FT_ULong)( table_limit - mvs_data ) )
+    {
+      regions_data  = mvs_data + regions_offset;
+      regions_limit = table_limit;
+
+      if ( regions_limit - regions_data >= 4 )
+      {
+        region_list_count = ( (FT_UInt32)regions_data[0] << 24 ) |
+                            ( (FT_UInt32)regions_data[1] << 16 ) |
+                            ( (FT_UInt32)regions_data[2] << 8  ) |
+                              (FT_UInt32)regions_data[3];
+        regions_data += 4;
+
+        if ( region_list_count >
+               (FT_ULong)( regions_limit - regions_data ) / 4 )
+          regions_data = NULL;
+      }
+      else
+        regions_data = NULL;
+    }
+
+    if ( !regions_data )
+    {
+      if ( accumulators != stack_accumulators )
+        FT_FREE( accumulators );
+      error = FT_THROW( Invalid_Table );
+      goto Cleanup;
+    }
+
+    if ( num_deltas != 0 && region_count > FT_UINT_MAX / num_deltas )
+    {
+      if ( accumulators != stack_accumulators )
+        FT_FREE( accumulators );
+      error = FT_THROW( Invalid_Table );
+      goto Cleanup;
+    }
+
+    total_deltas = region_count * num_deltas;
+
+    if ( total_deltas <= VARC_STACK_DELTA_COUNT * 16 )
+      all_deltas = stack_all_deltas;
+    else
+    {
+      if ( FT_NEW_ARRAY( all_deltas, total_deltas ) )
+      {
+        if ( accumulators != stack_accumulators )
+          FT_FREE( accumulators );
+        error = FT_THROW( Out_Of_Memory );
+        goto Cleanup;
+      }
+    }
+
+    error = tt_varc_read_tuple_deltas( tuple_data, tuple_data + tuple_size,
+                                       total_deltas, all_deltas,
+                                       &bytes_consumed );
+    if ( error )
+    {
+      if ( all_deltas != stack_all_deltas )
+        FT_FREE( all_deltas );
+      if ( accumulators != stack_accumulators )
+        FT_FREE( accumulators );
+      goto Cleanup;
+    }
+
+    region_indices_ptr = mvd_data + 3;
+
+    for ( region_idx = 0; region_idx < region_count; region_idx++ )
+    {
+      FT_UInt16  region_index;
+      FT_Fixed   region_scalar;
+
+      FT_UInt  k;
+
+      if ( region_indices_ptr + 2 > table_limit )
+        break;
+
+      region_index        = ( (FT_UInt16)region_indices_ptr[0] << 8 ) |
+                            region_indices_ptr[1];
+      region_indices_ptr += 2;
+
+      if ( regions_data && current_coords )
+      {
+
+        FT_Byte*  region_list_start = regions_data - 4;
+        FT_Byte*  region_offset_ptr;
+
+        if ( region_index < region_list_count                              &&
+             region_index < (FT_ULong)( regions_limit - regions_data ) / 4 )
+        {
+          FT_UInt32  region_offset;
+
+          region_offset_ptr = regions_data + region_index * 4;
+          region_offset = ( (FT_UInt32)region_offset_ptr[0] << 24 ) |
+                          ( (FT_UInt32)region_offset_ptr[1] << 16 ) |
+                          ( (FT_UInt32)region_offset_ptr[2] << 8  ) |
+                            (FT_UInt32)region_offset_ptr[3];
+
+          if ( region_offset <
+                 (FT_UInt32)( regions_limit - region_list_start ) )
+            region_scalar =
+              tt_varc_evaluate_region( region_list_start + region_offset,
+                                       regions_limit,
+                                       current_coords,
+                                       num_coords );
+          else
+            region_scalar = 0;
+        }
+        else
+          region_scalar = 0;
+      }
+      else
+      {
+
+        region_scalar = ( region_idx == 0 ) ? 0x10000 : 0;
+      }
+
+      if ( region_scalar != 0 )
+      {
+        FT_UInt  base_offset = region_idx * num_deltas;
+
+        for ( k = 0; k < num_deltas; k++ )
+        {
+
+          FT_Int32  region_delta = all_deltas[base_offset + k];
+
+#ifdef FT_INT64
+          FT_Int64  product = (FT_Int64)region_delta * region_scalar;
+
+          accumulators[k] += product;
+#else
+
+          if ( (FT_UInt32)region_delta + 0x8000U <= 0xFFFFU )
+          {
+
+            FT_Int32  product = region_delta * region_scalar;
+
+            accumulators[k].lo += (FT_UInt32)product;
+            if ( accumulators[k].lo < (FT_UInt32)product )
+              accumulators[k].hi += 1;
+            if ( product < 0 )
+              accumulators[k].hi -= 1;
+          }
+          else
+          {
+
+            FT_UInt32  a = (FT_UInt32)ULABS( region_delta );
+            FT_UInt32  b = (FT_UInt32)ULABS( region_scalar );
+
+            FT_UInt32  a_lo = a & 0xFFFF;
+            FT_UInt32  a_hi = a >> 16;
+            FT_UInt32  b_lo = b & 0xFFFF;
+            FT_UInt32  b_hi = b >> 16;
+
+            FT_UInt32  mid = ( a_lo * b_hi ) + ( a_hi * b_lo );
+            FT_UInt32  lo  = a_lo * b_lo;
+            FT_UInt32  hi  = a_hi * b_hi;
+
+            hi += ( mid >> 16 ) +
+                  ( ( ( lo >> 16 ) + ( mid & 0xFFFF ) ) >> 16 );
+            lo += ( mid << 16 );
+
+            if ( ( region_delta < 0 ) != ( region_scalar < 0 ) )
+            {
+              lo = ~lo + 1;
+              hi = ~hi + !lo;
+            }
+
+            accumulators[k].lo += lo;
+            if ( accumulators[k].lo < lo )
+              accumulators[k].hi += 1;
+            accumulators[k].hi += hi;
+          }
+#endif
+        }
+      }
+    }
+
+    if ( all_deltas != stack_all_deltas )
+      FT_FREE( all_deltas );
+
+    {
+      FT_Int   right_shift = 16 - shift;
+      FT_Long  rounding    = right_shift > 0 ? ( 1L << ( right_shift - 1 ) )
+                                             : 0;
+
+      for ( i = 0; i < num_deltas; i++ )
+      {
+#ifdef FT_INT64
+        if ( condition_defaults )
+          deltas[i] = FT_BOOL( accumulators[i] > 0 );
+        else
+          deltas[i] =
+            (FT_Long)( ( accumulators[i] + rounding ) >> right_shift );
+#else
+
+        FT_UInt32  hi = accumulators[i].hi;
+        FT_UInt32  lo = accumulators[i].lo;
+
+        if ( condition_defaults )
+        {
+          deltas[i] = FT_BOOL( !( hi & 0x80000000U ) && ( hi || lo ) );
+          continue;
+        }
+
+        lo += (FT_UInt32)rounding;
+        if ( lo < (FT_UInt32)rounding )
+          hi += 1;
+
+        if ( right_shift == 0 )
+          deltas[i] = (FT_Long)(FT_Int32)lo;
+        else
+          deltas[i] = (FT_Long)(FT_Int32)( ( hi << ( 16 + shift ) ) |
+                                           ( lo >> right_shift )    );
+#endif
+      }
+    }
+
+    if ( accumulators != stack_accumulators )
+      FT_FREE( accumulators );
+
+    error = FT_Err_Ok;
+
+  Cleanup:
+    return error;
+
+#else
+
+    FT_UNUSED( face );
+    FT_UNUSED( varc );
+    FT_UNUSED( var_index );
+    FT_UNUSED( num_deltas );
+    FT_UNUSED( deltas );
+    FT_UNUSED( shift );
+    FT_UNUSED( current_coords );
+    FT_UNUSED( num_coords );
+    FT_UNUSED( condition_defaults );
+
+    return FT_THROW( Unimplemented_Feature );
+
+#endif
+  }
+
+  static FT_Byte*
+  tt_varc_get_condition( TT_Varc    varc,
+                         FT_UInt32  cond_index,
+                         FT_Byte*   table_limit )
+  {
+    FT_Byte*   cl = varc->condition_list;
+    FT_UInt32  count;
+    FT_Byte*   p;
+    FT_UInt32  off;
+
+    if ( !cl || cl + 4 > table_limit )
+      return NULL;
+
+    count = ( (FT_UInt32)cl[0] << 24 ) |
+            ( (FT_UInt32)cl[1] << 16 ) |
+            ( (FT_UInt32)cl[2] << 8  ) |
+              (FT_UInt32)cl[3];
+    if ( cond_index >= count )
+      return NULL;
+
+    if ( cond_index > (FT_UInt32)( ( table_limit - cl - 4 ) / 4 ) )
+      return NULL;
+
+    p = cl + 4 + cond_index * 4;
+    if ( p + 4 > table_limit )
+      return NULL;
+
+    off = ( (FT_UInt32)p[0] << 24 ) |
+          ( (FT_UInt32)p[1] << 16 ) |
+          ( (FT_UInt32)p[2] << 8  ) |
+            (FT_UInt32)p[3];
+
+    if ( off >= (FT_UInt32)( table_limit - cl ) )
+      return NULL;
+
+    return cl + off;
+  }
+
+  static FT_Bool
+  tt_varc_eval_condition( TT_Face    face,
+                          TT_Varc    varc,
+                          FT_Byte*   cond,
+                          FT_Byte*   table_limit,
+                          FT_Fixed*  coords,
+                          FT_UInt    num_coords,
+                          FT_UInt    depth )
+  {
+    FT_UInt  format;
+
+    if ( cond == varc->condition_list )
+      return TRUE;
+
+    if ( !cond                             ||
+         depth > TT_VARC_MAX_NESTING_LEVEL ||
+         cond + 2 > table_limit            )
+      return FALSE;
+
+    format = ( (FT_UInt)cond[0] << 8 ) | cond[1];
+
+    switch ( format )
+    {
+    case 1:
+      {
+        FT_UInt   axis_index;
+        FT_Short  min_val, max_val;
+        FT_Fixed  coord;
+
+        if ( cond + 8 > table_limit )
+          return FALSE;
+
+        axis_index = ( (FT_UInt)cond[2] << 8 ) | cond[3];
+
+        min_val = (FT_Short)( ( (FT_UShort)cond[4] << 8 ) |
+                                (FT_UShort)cond[5]        );
+        max_val = (FT_Short)( ( (FT_UShort)cond[6] << 8 ) |
+                                (FT_UShort)cond[7]        );
+
+        coord = ( coords && axis_index < num_coords ) ? coords[axis_index]
+                                                      : 0;
+
+        return FT_BOOL( coord >= ( (FT_Fixed)min_val * 4 ) &&
+                        coord <= ( (FT_Fixed)max_val * 4 ) );
+      }
+
+    case 2:
+      {
+        FT_Short   default_value;
+        FT_UInt32  var_idx;
+        FT_Long    positive;
+
+        if ( cond + 8 > table_limit )
+          return FALSE;
+
+        default_value = (FT_Short)( ( (FT_UShort)cond[2] << 8 ) |
+                                      (FT_UShort)cond[3]        );
+
+        var_idx = ( (FT_UInt32)cond[4] << 24 ) |
+                  ( (FT_UInt32)cond[5] << 16 ) |
+                  ( (FT_UInt32)cond[6] << 8  ) |
+                    (FT_UInt32)cond[7];
+
+        positive = FT_BOOL( default_value > 0 );
+        if ( var_idx != 0xFFFFFFFFUL )
+          (void)tt_varc_get_item_deltas( face, varc, var_idx, 1,
+                                         &positive, 0,
+                                         coords, num_coords,
+                                         &default_value );
+
+        return FT_BOOL( positive );
+      }
+
+    case 3:
+    case 4:
+      {
+        FT_UInt   count, i;
+        FT_Byte*  p;
+        FT_Bool   is_and = FT_BOOL( format == 3 );
+
+        if ( cond + 3 > table_limit )
+          return FALSE;
+
+        count = cond[2];
+        p     = cond + 3;
+
+        if ( p + (FT_Offset)count * 3 > table_limit )
+          return FALSE;
+
+        for ( i = 0; i < count; i++ )
+        {
+          FT_UInt32  sub_off = ( (FT_UInt32)p[0] << 16 ) |
+                               ( (FT_UInt32)p[1] << 8  ) |
+                                 (FT_UInt32)p[2];
+          FT_Bool    r;
+
+          p += 3;
+          r = sub_off == 0 ? TRUE
+                           : tt_varc_eval_condition( face, varc,
+                                                     cond + sub_off,
+                                                     table_limit,
+                                                     coords, num_coords,
+                                                     depth + 1 );
+
+          if ( is_and && !r )
+            return FALSE;
+          if ( !is_and && r )
+            return TRUE;
+        }
+
+        return is_and;
+      }
+
+    case 5:
+      {
+        FT_UInt32  sub_off;
+
+        if ( cond + 5 > table_limit )
+          return FALSE;
+
+        sub_off = ( (FT_UInt32)cond[2] << 16 ) |
+                  ( (FT_UInt32)cond[3] << 8  ) |
+                    (FT_UInt32)cond[4];
+
+        if ( sub_off == 0 )
+          return FALSE;
+
+        return FT_BOOL( !tt_varc_eval_condition( face, varc, cond + sub_off,
+                                                 table_limit, coords,
+                                                 num_coords, depth + 1 ) );
+      }
+
+    default:
+
+      return FALSE;
+    }
+  }
+
+  static FT_Error
+  tt_varc_get_axis_indices( TT_Varc   varc,
+                            FT_UInt   axis_indices_index,
+                            FT_UInt   num_indices,
+                            FT_UInt*  indices )
+  {
+    FT_Error  error;
+
+    FT_Byte*  table_limit = (FT_Byte*)varc->table + varc->table_size;
+    FT_Byte*  tuple_data;
+    FT_UInt   tuple_size;
+    FT_Byte*  tuple_limit;
+
+    FT_Byte*  p;
+    FT_UInt   i, j;
+
+    if ( !varc || !varc->axis_indices_list || !indices )
+      return FT_THROW( Invalid_Argument );
+
+    error = tt_varc_read_cff2_index_entry( varc->axis_indices_list,
+                                           table_limit,
+                                           axis_indices_index,
+                                           &tuple_data, &tuple_size );
+    if ( error )
+      return error;
+
+    tuple_limit = tuple_data + tuple_size;
+    p           = tuple_data;
+
+    i = 0;
+    while ( i < num_indices && p < tuple_limit )
+    {
+      FT_Byte  control;
+      FT_UInt  cnt;
+
+      control = *p++;
+      cnt     = ( control & 0x3F ) + 1;
+
+      if ( cnt > num_indices - i )
+        cnt = num_indices - i;
+
+      if ( ( control & 0xC0 ) == 0xC0 )
+      {
+
+        if ( p + 4 * cnt > tuple_limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt && i < num_indices; j++, i++ )
+        {
+          indices[i] = ( (FT_UInt)p[0] << 24 ) |
+                       ( (FT_UInt)p[1] << 16 ) |
+                       ( (FT_UInt)p[2] << 8  ) |
+                         (FT_UInt)p[3];
+          p += 4;
+        }
+      }
+      else if ( control & 0x80 )
+      {
+
+        for ( j = 0; j < cnt && i < num_indices; j++, i++ )
+          indices[i] = 0;
+      }
+      else if ( control & 0x40 )
+      {
+
+        if ( p + 2 * cnt > tuple_limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt && i < num_indices; j++, i++ )
+        {
+          indices[i] = ( (FT_UInt)p[0] << 8 ) |
+                         (FT_UInt)p[1];
+          p += 2;
+        }
+      }
+      else
+      {
+
+        if ( p + cnt > tuple_limit )
+          return FT_THROW( Invalid_Table );
+
+        for ( j = 0; j < cnt && i < num_indices; j++, i++ )
+          indices[i] = *p++;
+      }
+    }
+
+    if ( i < num_indices )
+      return FT_THROW( Invalid_Table );
+
+    return FT_Err_Ok;
+  }
+
+  static void
+  tt_varc_apply_axis_deltas( TT_Face           face,
+                             TT_Varc           varc,
+                             TT_VarcComponent  component,
+                             FT_Fixed*         current_coords,
+                             FT_UInt           num_coords )
+  {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Error   error;
+    FT_Memory  memory = face->root.memory;
+
+    FT_Long   stack_deltas[VARC_STACK_DELTA_COUNT];
+    FT_Long*  deltas = NULL;
+
+    FT_UInt  i;
+
+    if ( !varc->multi_var_store_loaded || component->num_axis_values == 0 )
+      return;
+
+    if ( component->num_axis_values <= VARC_STACK_DELTA_COUNT )
+      deltas = stack_deltas;
+    else
+    {
+      if ( FT_NEW_ARRAY( deltas, component->num_axis_values ) )
+        return;
+    }
+
+    error = tt_varc_get_item_deltas( face, varc,
+                                     component->axis_values_var_index,
+                                     component->num_axis_values,
+                                     deltas, 2,
+                                     current_coords,
+                                     num_coords, NULL );
+    if ( !error )
+    {
+      for ( i = 0; i < component->num_axis_values; i++ )
+        component->axis_values[i] += deltas[i];
+    }
+#ifdef FT_DEBUG_LEVEL_TRACE
+    else
+      FT_TRACE2(( "tt_varc_apply_axis_deltas: variation index"
+                  " 0x%08lx failed (error 0x%x)\n",
+                  (FT_ULong)component->axis_values_var_index, error ));
+#endif
+
+    if ( deltas != stack_deltas )
+      FT_FREE( deltas );
+
+#else
+
+    FT_UNUSED( face );
+    FT_UNUSED( varc );
+    FT_UNUSED( component );
+    FT_UNUSED( current_coords );
+    FT_UNUSED( num_coords );
+
+#endif
+  }
+
+  static void
+  tt_varc_apply_transform_deltas( TT_Face           face,
+                                  TT_Varc           varc,
+                                  TT_VarcComponent  component,
+                                  FT_Fixed*         current_coords,
+                                  FT_UInt           num_coords )
+  {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    FT_Error   error;
+    FT_Memory  memory = face->root.memory;
+
+    FT_Long   stack_deltas[VARC_STACK_DELTA_COUNT];
+    FT_Long*  deltas      = NULL;
+    FT_UInt   num_deltas  = 0;
+    FT_UInt   delta_index = 0;
+
+    if ( !varc->multi_var_store_loaded )
+      return;
+
+    if ( component->flags & VARC_HAVE_TRANSLATE_X ) num_deltas++;
+    if ( component->flags & VARC_HAVE_TRANSLATE_Y ) num_deltas++;
+    if ( component->flags & VARC_HAVE_ROTATION )    num_deltas++;
+    if ( component->flags & VARC_HAVE_SCALE_X )     num_deltas++;
+    if ( component->flags & VARC_HAVE_SCALE_Y )     num_deltas++;
+    if ( component->flags & VARC_HAVE_SKEW_X )      num_deltas++;
+    if ( component->flags & VARC_HAVE_SKEW_Y )      num_deltas++;
+    if ( component->flags & VARC_HAVE_TCENTER_X )   num_deltas++;
+    if ( component->flags & VARC_HAVE_TCENTER_Y )   num_deltas++;
+
+    if ( num_deltas == 0 )
+      return;
+
+    if ( num_deltas <= VARC_STACK_DELTA_COUNT )
+      deltas = stack_deltas;
+    else
+    {
+      if ( FT_NEW_ARRAY( deltas, num_deltas ) )
+        return;
+    }
+
+    error = tt_varc_get_item_deltas( face, varc,
+                                     component->transform_var_index,
+                                     num_deltas,
+                                     deltas, 4,
+                                     current_coords,
+                                     num_coords, NULL );
+    if ( !error )
+    {
+
+      delta_index = 0;
+
+      if ( component->flags & VARC_HAVE_TRANSLATE_X )
+      {
+
+        component->translate_x += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_TRANSLATE_Y )
+      {
+
+        component->translate_y += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_ROTATION )
+      {
+
+        component->rotation += deltas[delta_index];
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_SCALE_X )
+      {
+
+        component->scale_x += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_SCALE_Y )
+      {
+
+        component->scale_y += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_SKEW_X )
+      {
+
+        component->skew_x += deltas[delta_index];
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_SKEW_Y )
+      {
+
+        component->skew_y += deltas[delta_index];
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_TCENTER_X )
+      {
+
+        component->tcenter_x += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( component->flags & VARC_HAVE_TCENTER_Y )
+      {
+
+        component->tcenter_y += deltas[delta_index] * 4;
+        delta_index++;
+      }
+
+      if ( ( component->flags & VARC_HAVE_SCALE_X )  &&
+           !( component->flags & VARC_HAVE_SCALE_Y ) )
+        component->scale_y = component->scale_x;
+    }
+#ifdef FT_DEBUG_LEVEL_TRACE
+    else
+      FT_TRACE2(( "tt_varc_apply_transform_deltas: variation index"
+                  " 0x%08lx failed (error 0x%x)\n",
+                  (FT_ULong)component->transform_var_index, error ));
+#endif
+
+    if ( deltas != stack_deltas )
+      FT_FREE( deltas );
+
+#else
+
+    FT_UNUSED( face );
+    FT_UNUSED( varc );
+    FT_UNUSED( component );
+    FT_UNUSED( current_coords );
+    FT_UNUSED( num_coords );
+
+#endif
+  }
+
+  static void
+  tt_varc_build_transform( TT_VarcComponent  component,
+                           FT_Matrix*        matrix,
+                           FT_Vector*        offset )
+  {
+    FT_Fixed  scale_x  = component->scale_x;
+    FT_Fixed  scale_y  = component->scale_y;
+    FT_Fixed  skew_x   = component->skew_x;
+    FT_Fixed  skew_y   = component->skew_y;
+    FT_Fixed  rotation = component->rotation;
+
+    if ( rotation != 0 )
+    {
+      FT_Angle   angle;
+      FT_Vector  v;
+
+      angle = FT_MulFix( rotation, FT_ANGLE_PI );
+
+      FT_Vector_Unit( &v, angle );
+
+      matrix->xx =  v.x;
+      matrix->xy = -v.y;
+      matrix->yx =  v.y;
+      matrix->yy =  v.x;
+    }
+    else
+    {
+      matrix->xx = 0x10000;
+      matrix->xy = 0;
+      matrix->yx = 0;
+      matrix->yy = 0x10000;
+    }
+
+    if ( scale_x != 0x10000 || scale_y != 0x10000 )
+    {
+      matrix->xx = FT_MulFix( matrix->xx, scale_x );
+      matrix->yx = FT_MulFix( matrix->yx, scale_x );
+      matrix->xy = FT_MulFix( matrix->xy, scale_y );
+      matrix->yy = FT_MulFix( matrix->yy, scale_y );
+    }
+
+    if ( skew_x != 0 || skew_y != 0 )
+    {
+      FT_Matrix  skew_matrix;
+      FT_Fixed   tan_x, tan_y;
+
+      tan_x = skew_x ? FT_Tan( FT_MulFix( skew_x, FT_ANGLE_PI ) ) : 0;
+      tan_y = skew_y ? FT_Tan( FT_MulFix( skew_y, FT_ANGLE_PI ) ) : 0;
+
+      skew_matrix.xx =  0x10000;
+      skew_matrix.xy = -tan_x;
+      skew_matrix.yx =  tan_y;
+      skew_matrix.yy =  0x10000;
+
+      FT_Matrix_Multiply( matrix, &skew_matrix );
+      *matrix = skew_matrix;
+    }
+
+    offset->x = component->translate_x;
+    offset->y = component->translate_y;
+
+    if ( component->tcenter_x != 0 || component->tcenter_y != 0 )
+    {
+      FT_Vector  center;
+
+      center.x = component->tcenter_x;
+      center.y = component->tcenter_y;
+
+      offset->x += center.x - FT_MulFix( matrix->xx, center.x ) -
+                              FT_MulFix( matrix->xy, center.y );
+      offset->y += center.y - FT_MulFix( matrix->yx, center.x ) -
+                              FT_MulFix( matrix->yy, center.y );
+    }
+  }
+
+  static FT_Error
+  tt_varc_context_push( TT_VarcContext  context,
+                        FT_UInt         glyph_index )
+  {
+    FT_UInt  i;
+
+    if ( context->recursion_depth >= TT_VARC_MAX_NESTING_LEVEL )
+    {
+      FT_TRACE2(( "tt_varc_context_push: nesting limit reached"
+                  " for glyph %u\n",
+                  glyph_index ));
+      return FT_THROW( Invalid_Table );
+    }
+
+    for ( i = 0; i < context->recursion_depth; i++ )
+    {
+      if ( context->visited_glyphs[i] == glyph_index )
+      {
+        FT_TRACE2(( "tt_varc_context_push: cycle detected at glyph %u\n",
+                    glyph_index ));
+        return FT_THROW( Invalid_Table );
+      }
+    }
+
+    context->visited_glyphs[context->recursion_depth] = glyph_index;
+    context->recursion_depth++;
+
+    return FT_Err_Ok;
+  }
+
+  static void
+  tt_varc_context_pop( TT_VarcContext  context )
+  {
+    if ( context->recursion_depth > 0 )
+      context->recursion_depth--;
+  }
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_face_load_varc( FT_Face    ftface,
+                     FT_Stream  stream )
+  {
+    TT_Face    face   = (TT_Face)ftface;
+    FT_Memory  memory = face->root.memory;
+    FT_Error   error;
+
+    FT_Byte*   table = NULL;
+    FT_ULong   table_size;
+    TT_Varc    varc  = NULL;
+    FT_Byte*   p;
+
+    face->varc_loading_components = FALSE;
+    face->varc_context            = NULL;
+
+    FT_TRACE2(( "VARC " ));
+
+    error = face->goto_table( face, TTAG_VARC, stream, &table_size );
+    if ( error )
+    {
+      FT_TRACE2(( "is missing\n" ));
+      goto Exit;
+    }
+    if ( table_size < 24 )
+    {
+      FT_TRACE2(( "is too short\n" ));
+      goto Exit;
+    }
+
+    if ( FT_FRAME_EXTRACT( table_size, table ) )
+    {
+      FT_TRACE2(( "could not be read\n" ));
+      goto Exit;
+    }
+
+    if ( FT_NEW( varc ) )
+    {
+      FT_TRACE2(( "could not be loaded\n" ));
+      goto Fail;
+    }
+
+    varc->table      = table;
+    varc->table_size = table_size;
+
+    p = table;
+
+    varc->version_major = ( p[0] << 8 ) | p[1];
+    varc->version_minor = ( p[2] << 8 ) | p[3];
+    p += 4;
+
+    if ( varc->version_major != 1 || varc->version_minor != 0 )
+    {
+      FT_TRACE2(( "has unsupported version %u.%u\n",
+                  varc->version_major, varc->version_minor ));
+      error = FT_THROW( Invalid_Table );
+      goto Fail;
+    }
+
+    varc->coverage_offset = ( (FT_ULong)p[0] << 24 ) |
+                            ( (FT_ULong)p[1] << 16 ) |
+                            ( (FT_ULong)p[2] << 8  ) |
+                              (FT_ULong)p[3];
+    p += 4;
+
+    varc->multi_var_store_offset = ( (FT_ULong)p[0] << 24 ) |
+                                   ( (FT_ULong)p[1] << 16 ) |
+                                   ( (FT_ULong)p[2] << 8  ) |
+                                     (FT_ULong)p[3];
+    p += 4;
+
+    varc->condition_list_offset = ( (FT_ULong)p[0] << 24 ) |
+                                  ( (FT_ULong)p[1] << 16 ) |
+                                  ( (FT_ULong)p[2] << 8  ) |
+                                    (FT_ULong)p[3];
+    p += 4;
+
+    varc->axis_indices_list_offset = ( (FT_ULong)p[0] << 24 ) |
+                                     ( (FT_ULong)p[1] << 16 ) |
+                                     ( (FT_ULong)p[2] << 8  ) |
+                                       (FT_ULong)p[3];
+    p += 4;
+
+    varc->var_composite_glyphs_offset = ( (FT_ULong)p[0] << 24 ) |
+                                        ( (FT_ULong)p[1] << 16 ) |
+                                        ( (FT_ULong)p[2] << 8  ) |
+                                          (FT_ULong)p[3];
+
+    if ( varc->coverage_offset >= table_size             ||
+         varc->var_composite_glyphs_offset >= table_size )
+    {
+      FT_TRACE2(( "has invalid offsets\n" ));
+      error = FT_THROW( Invalid_Table );
+      goto Fail;
+    }
+
+    varc->coverage             = table + varc->coverage_offset;
+    varc->var_composite_glyphs = table + varc->var_composite_glyphs_offset;
+
+    if ( varc->condition_list_offset > 0          &&
+         varc->condition_list_offset < table_size )
+      varc->condition_list = table + varc->condition_list_offset;
+    else
+      varc->condition_list = NULL;
+
+    if ( varc->axis_indices_list_offset > 0          &&
+         varc->axis_indices_list_offset < table_size )
+      varc->axis_indices_list = table + varc->axis_indices_list_offset;
+    else
+      varc->axis_indices_list = NULL;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+    varc->multi_var_store_loaded = FALSE;
+    varc->multi_var_store        = NULL;
+
+    if ( varc->multi_var_store_offset > 0          &&
+         varc->multi_var_store_offset < table_size )
+    {
+
+      varc->multi_var_store        = table + varc->multi_var_store_offset;
+      varc->multi_var_store_loaded = TRUE;
+
+    }
+
+#endif
+
+    face->varc = varc;
+
+    FT_TRACE2(( "loaded\n" ));
+    FT_TRACE4(( "  version %u.%u, %lu bytes\n",
+                varc->version_major,
+                varc->version_minor,
+                varc->table_size ));
+    FT_TRACE4(( "  offsets: coverage %lu, variation store %lu,\n",
+                varc->coverage_offset,
+                varc->multi_var_store_offset ));
+    FT_TRACE4(( "           conditions %lu, axis indices %lu, glyphs %lu\n",
+                varc->condition_list_offset,
+                varc->axis_indices_list_offset,
+                varc->var_composite_glyphs_offset ));
+    goto Exit;
+
+  Fail:
+    FT_FREE( varc );
+    FT_FRAME_RELEASE( table );
+
+  Exit:
+    return error;
+  }
+
+  FT_LOCAL_DEF( void )
+  tt_face_free_varc( FT_Face  ftface )
+  {
+    TT_Face    face   = (TT_Face)ftface;
+    FT_Memory  memory = face->root.memory;
+    FT_Stream  stream = face->root.stream;
+    TT_Varc    varc   = (TT_Varc)face->varc;
+
+    if ( varc )
+    {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+      varc->multi_var_store        = NULL;
+      varc->multi_var_store_loaded = FALSE;
+#endif
+
+      FT_FRAME_RELEASE( varc->table );
+      FT_FREE( varc );
+      face->varc = NULL;
+    }
+  }
+
+  FT_LOCAL_DEF( FT_Bool )
+  tt_face_has_varc_glyph( FT_Face  ftface,
+                          FT_UInt  glyph_index )
+  {
+    TT_Face  face = (TT_Face)ftface;
+    TT_Varc  varc = (TT_Varc)face->varc;
+    FT_Int   coverage_idx;
+
+    if ( !varc )
+      return FALSE;
+
+    coverage_idx = tt_varc_get_coverage( varc, glyph_index );
+    return coverage_idx >= 0;
+  }
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+  static void
+  tt_varc_set_normalized_coords( TT_Face    face,
+                                 FT_Fixed*  coords,
+                                 FT_UInt    num_coords )
+  {
+    GX_Blend  blend = face->blend;
+    FT_UInt   i;
+
+    if ( !blend || !blend->normalizedcoords )
+      return;
+
+    if ( num_coords > blend->num_axis )
+      num_coords = blend->num_axis;
+
+    FT_MEM_COPY( blend->normalizedcoords,
+                 coords,
+                 num_coords * sizeof ( FT_Fixed ) );
+
+    for ( i = num_coords; i < blend->num_axis; i++ )
+      blend->normalizedcoords[i] = 0;
+
+    face->doblend = FALSE;
+    for ( i = 0; i < blend->num_axis; i++ )
+    {
+      if ( blend->normalizedcoords[i] )
+      {
+        face->doblend = TRUE;
+        break;
+      }
+    }
+
+    if ( face->doblend )
+      face->root.face_flags |= FT_FACE_FLAG_VARIATION;
+    else
+      face->root.face_flags &= ~FT_FACE_FLAG_VARIATION;
+
+    for ( i = 0; i < blend->tuplecount; i++ )
+      blend->tuplescalars[i] = (FT_Fixed)-0x20000L;
+  }
+
+#endif
+
+  FT_LOCAL_DEF( FT_Error )
+  tt_face_load_varc_glyph( FT_Face       ftface,
+                           FT_GlyphSlot  glyph_slot,
+                           FT_UInt       glyph_index,
+                           FT_Int32      load_flags )
+  {
+    TT_Face    face   = (TT_Face)ftface;
+    FT_Memory  memory = face->root.memory;
+    FT_Error   error;
+
+    TT_Varc   varc = (TT_Varc)face->varc;
+    FT_Byte*  record_data;
+    FT_UInt   record_size;
+
+    FT_Byte*  p = NULL;
+    FT_Byte*  limit;
+
+    TT_VarcContext  context;
+    FT_Bool         context_owner = FALSE;
+
+    TT_GlyphSlot    slot = (TT_GlyphSlot)glyph_slot;
+    FT_GlyphLoader  gloader;
+
+    FT_Fixed*  parent_coords = NULL;
+    FT_UInt    num_coords    = 0;
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+    FT_Bool    static_axes   = FALSE;
+#endif
+
+    FT_Fixed  stack_new_coords[VARC_STACK_COORD_COUNT];
+    FT_UInt   stack_axis_indices[VARC_STACK_INDICES_COUNT];
+    FT_Fixed  stack_axis_values[VARC_STACK_AXIS_COUNT];
+
+    FT_Matrix  saved_transform_matrix;
+    FT_Vector  saved_transform_delta;
+    FT_UInt    saved_transform_flags;
+
+    if ( !varc )
+      return FT_THROW( Invalid_Table );
+
+    context = (TT_VarcContext)face->varc_context;
+    if ( !context )
+    {
+
+      if ( FT_NEW( context ) )
+        return error;
+
+      FT_ZERO( context );
+      face->varc_context = context;
+      context_owner = TRUE;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+      {
+        FT_MM_Var*  master;
+
+        error = FT_Get_MM_Var( (FT_Face)face, &master );
+        if ( !error && master )
+        {
+          if ( master->num_axis > 0 )
+            context->num_font_coords = master->num_axis;
+          FT_Done_MM_Var( face->root.driver->root.library,
+                          master );
+        }
+        else if ( error                                     &&
+                  !FT_HAS_MULTIPLE_MASTERS( (FT_Face)face ) )
+        {
+          if ( !face->blend )
+            (void)tt_var_init_gvar( (FT_Face)face );
+
+          if ( face->blend && !face->blend->mmvar )
+          {
+            (void)tt_get_var_blend( (FT_Face)face,
+                                    &context->num_font_coords,
+                                    NULL,
+                                    NULL,
+                                    NULL );
+            static_axes = TRUE;
+          }
+        }
+        error = FT_Err_Ok;
+      }
+
+      if ( context->num_font_coords > 0 )
+      {
+        if ( !FT_NEW_ARRAY( context->font_coords,
+                            context->num_font_coords ) )
+        {
+          if ( static_axes )
+            FT_MEM_COPY( context->font_coords,
+                         face->blend->normalizedcoords,
+                         context->num_font_coords * sizeof ( FT_Fixed ) );
+          else
+            error = FT_Get_Var_Blend_Coordinates(
+                      (FT_Face)face,
+                      context->num_font_coords,
+                      context->font_coords );
+
+          if ( error )
+          {
+            FT_FREE( context->font_coords );
+            context->num_font_coords = 0;
+          }
+          else
+          {
+            FT_Generic  saved_autohint = face->root.autohint;
+
+            context->current_coords     = context->font_coords;
+            context->num_current_coords = context->num_font_coords;
+
+            if ( !static_axes )
+            {
+
+              face->root.autohint.data      = NULL;
+              face->root.autohint.finalizer = NULL;
+
+              FT_Set_Var_Blend_Coordinates( (FT_Face)face,
+                                             context->num_font_coords,
+                                             context->font_coords );
+
+              face->root.autohint = saved_autohint;
+            }
+          }
+        }
+      }
+
+#endif
+    }
+
+    saved_transform_matrix = face->root.internal->transform_matrix;
+    saved_transform_delta  = face->root.internal->transform_delta;
+    saved_transform_flags  = face->root.internal->transform_flags;
+
+    parent_coords = context->current_coords;
+    num_coords    = context->num_current_coords;
+
+    error = tt_varc_context_push( context, glyph_index );
+    if ( error )
+    {
+      if ( context_owner )
+        face->varc_context = NULL;
+      return error;
+    }
+
+    error = tt_varc_get_glyph_record( varc, glyph_index,
+                                      &record_data, &record_size );
+    if ( error )
+      goto Cleanup;
+
+    p     = record_data;
+    limit = record_data + record_size;
+
+    FT_TRACE4(( "VARC glyph %u: nesting level %u, %u-byte record\n",
+                glyph_index, context->recursion_depth, record_size ));
+
+    {
+      FT_GlyphSlot  temp_glyph;
+
+      error = FT_New_GlyphSlot( (FT_Face)face, &temp_glyph );
+      if ( error )
+        goto Cleanup;
+    }
+
+    gloader = slot->internal->loader;
+    FT_GlyphLoader_Rewind( gloader );
+
+    while ( p < limit )
+    {
+      TT_VarcComponentRec  component;
+      FT_GlyphSlot         component_slot;
+
+      FT_Matrix  matrix;
+      FT_Vector  offset;
+      FT_Matrix  composed_matrix;
+      FT_Vector  composed_delta;
+
+      FT_Matrix  saved_parent_matrix;
+      FT_Vector  saved_parent_delta;
+      FT_Bool    saved_has_parent;
+
+      FT_Fixed*  new_coords;
+      FT_Bool    new_coords_on_heap;
+      FT_Bool    has_axis_override;
+
+      error = tt_varc_parse_component( face, varc,
+                                       &p, limit,
+                                       &component,
+                                       stack_axis_values,
+                                       VARC_STACK_AXIS_COUNT );
+      if ( error )
+      {
+
+        FT_TRACE2(( "tt_face_load_varc_glyph: malformed component"
+                    " in glyph %u (error 0x%x)\n",
+                    glyph_index, error ));
+        break;
+
+      }
+
+      FT_TRACE5(( "  component glyph %u, flags 0x%08lx\n",
+                  component.gid, (FT_ULong)component.flags ));
+
+      if ( component.flags & VARC_HAVE_CONDITION )
+      {
+        FT_Byte*  table_limit = (FT_Byte*)varc->table + varc->table_size;
+        FT_Byte*  cond        =
+                    tt_varc_get_condition( varc,
+                                           component.condition_index,
+                                           table_limit );
+
+#ifdef FT_DEBUG_LEVEL_TRACE
+        if ( !cond )
+          FT_TRACE2(( "  component glyph %u has invalid condition %lu;"
+                      " ignoring condition\n",
+                      component.gid,
+                      (FT_ULong)component.condition_index ));
+#endif
+        if ( cond                                                    &&
+             !tt_varc_eval_condition( face, varc, cond, table_limit,
+                                      parent_coords, num_coords, 0 ) )
+        {
+          FT_TRACE5(( "    condition %lu is false; skipping component\n",
+                      (FT_ULong)component.condition_index ));
+          tt_varc_free_component( face, &component );
+          continue;
+        }
+#ifdef FT_DEBUG_LEVEL_TRACE
+        else
+          FT_TRACE6(( "    condition %lu is true\n",
+                      (FT_ULong)component.condition_index ));
+#endif
+      }
+
+      if ( component.flags & VARC_AXES_HAVE_VARIATION )
+        tt_varc_apply_axis_deltas( face, varc, &component,
+                                   parent_coords, num_coords );
+
+      if ( component.flags & VARC_TRANSFORM_HAS_VARIATION )
+        tt_varc_apply_transform_deltas( face, varc, &component,
+                                        parent_coords, num_coords );
+
+      tt_varc_build_transform( &component, &matrix, &offset );
+
+      new_coords         = NULL;
+      new_coords_on_heap = FALSE;
+      has_axis_override  = FALSE;
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+      if ( ( ( component.num_axis_values > 0 && component.axis_values ) ||
+             ( component.flags & VARC_RESET_UNSPECIFIED_AXES )          ) &&
+           num_coords > 0                                                 &&
+           parent_coords                                                  )
+      {
+
+        if ( num_coords <= VARC_STACK_COORD_COUNT )
+          new_coords = stack_new_coords;
+        else
+        {
+          if ( FT_NEW_ARRAY( new_coords, num_coords ) )
+            goto Skip_Axis_Override;
+          new_coords_on_heap = TRUE;
+        }
+
+        if ( component.flags & VARC_RESET_UNSPECIFIED_AXES )
+        {
+
+          FT_UInt  j;
+          FT_UInt  ncopy = context->num_font_coords < num_coords
+                             ? context->num_font_coords : num_coords;
+
+          if ( context->font_coords )
+            FT_MEM_COPY( new_coords, context->font_coords,
+                         ncopy * sizeof ( FT_Fixed ) );
+          else
+            ncopy = 0;
+
+          for ( j = ncopy; j < num_coords; j++ )
+            new_coords[j] = 0;
+        }
+        else
+        {
+
+          FT_MEM_COPY( new_coords, parent_coords,
+                       num_coords * sizeof ( FT_Fixed ) );
+        }
+
+        if ( component.flags & VARC_HAVE_AXES &&
+             varc->axis_indices_list          )
+        {
+          FT_UInt*  axis_indices = NULL;
+          FT_UInt   j;
+
+          if ( component.num_axis_values <= VARC_STACK_INDICES_COUNT )
+            axis_indices = stack_axis_indices;
+          else
+          {
+            if ( FT_NEW_ARRAY( axis_indices, component.num_axis_values ) )
+            {
+              if ( new_coords_on_heap )
+                FT_FREE( new_coords );
+              new_coords = NULL;
+              goto Skip_Axis_Override;
+            }
+          }
+
+          error = tt_varc_get_axis_indices( varc,
+                                            component.axis_indices_index,
+                                            component.num_axis_values,
+                                            axis_indices );
+          if ( error )
+          {
+            FT_TRACE2(( "  component glyph %u has invalid axis indices"
+                        " (error 0x%x)\n",
+                        component.gid, error ));
+            if ( axis_indices != stack_axis_indices )
+              FT_FREE( axis_indices );
+            if ( new_coords_on_heap )
+              FT_FREE( new_coords );
+            new_coords = NULL;
+            goto Skip_Axis_Override;
+          }
+
+          for ( j = 0; j < component.num_axis_values; j++ )
+          {
+            FT_UInt   axis_idx = axis_indices[j];
+            FT_Fixed  v        = component.axis_values[j];
+
+            if ( axis_idx < num_coords )
+            {
+
+              if ( v >= 0 )
+                v = ( v + 2 ) & ~(FT_Fixed)3;
+              else
+                v = NEG_LONG( ( NEG_LONG( v ) + 2 ) & ~(FT_Fixed)3 );
+
+              new_coords[axis_idx] = v;
+              FT_TRACE7(( "    axis %u: %.5f\n",
+                          axis_idx, (double)v / 65536 ));
+            }
+#ifdef FT_DEBUG_LEVEL_TRACE
+            else
+              FT_TRACE2(( "  component glyph %u has out-of-range axis %u\n",
+                          component.gid, axis_idx ));
+#endif
+          }
+
+          if ( axis_indices != stack_axis_indices )
+            FT_FREE( axis_indices );
+        }
+
+        tt_varc_set_normalized_coords( face, new_coords, num_coords );
+        has_axis_override = TRUE;
+      }
+
+    Skip_Axis_Override:
+
+#endif
+
+      saved_parent_matrix = context->parent_matrix;
+      saved_parent_delta  = context->parent_delta;
+      saved_has_parent    = context->has_parent_transform;
+
+      if ( context->has_parent_transform )
+      {
+
+        composed_matrix = matrix;
+        FT_Matrix_Multiply( &context->parent_matrix, &composed_matrix );
+
+        composed_delta.x = FT_MulFix( offset.x, context->parent_matrix.xx ) +
+                           FT_MulFix( offset.y, context->parent_matrix.xy ) +
+                           context->parent_delta.x;
+        composed_delta.y = FT_MulFix( offset.x, context->parent_matrix.yx ) +
+                           FT_MulFix( offset.y, context->parent_matrix.yy ) +
+                           context->parent_delta.y;
+      }
+      else
+      {
+
+        composed_matrix = matrix;
+        composed_delta  = offset;
+      }
+
+      context->parent_matrix        = composed_matrix;
+      context->parent_delta         = composed_delta;
+      context->has_parent_transform = TRUE;
+
+      FT_TRACE7(( "    matrix: [ %.5f %.5f; %.5f %.5f ]\n",
+                  (double)composed_matrix.xx / 65536,
+                  (double)composed_matrix.xy / 65536,
+                  (double)composed_matrix.yx / 65536,
+                  (double)composed_matrix.yy / 65536 ));
+      FT_TRACE7(( "    offset: (%.5f, %.5f)\n",
+                  (double)composed_delta.x / 64,
+                  (double)composed_delta.y / 64 ));
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+      if ( has_axis_override )
+      {
+        context->current_coords     = new_coords;
+        context->num_current_coords = num_coords;
+      }
+#endif
+
+      {
+        FT_Face_Internal  internal = face->root.internal;
+
+        internal->transform_matrix = composed_matrix;
+        internal->transform_flags  = 0;
+
+        if ( ( composed_matrix.xy | composed_matrix.yx ) ||
+             composed_matrix.xx != 0x10000L              ||
+             composed_matrix.yy != 0x10000L              )
+          internal->transform_flags |= 1;
+
+        if ( load_flags & FT_LOAD_NO_SCALE )
+        {
+
+          internal->transform_delta.x = ( composed_delta.x + 32 ) >> 6;
+          internal->transform_delta.y = ( composed_delta.y + 32 ) >> 6;
+        }
+        else
+        {
+          FT_Size  size = face->root.size;
+
+          if ( size )
+          {
+            FT_Fixed  x_scale = size->metrics.x_scale;
+            FT_Fixed  y_scale = size->metrics.y_scale;
+
+#ifdef FT_INT64
+            internal->transform_delta.x =
+              (FT_Pos)( ( (FT_Int64)composed_delta.x * x_scale +
+                          0x200000L ) >> 22 );
+            internal->transform_delta.y =
+              (FT_Pos)( ( (FT_Int64)composed_delta.y * y_scale +
+                          0x200000L ) >> 22 );
+#else
+            internal->transform_delta.x =
+              FT_MulDiv( composed_delta.x, x_scale, 0x400000L );
+            internal->transform_delta.y =
+              FT_MulDiv( composed_delta.y, y_scale, 0x400000L );
+#endif
+          }
+          else
+          {
+            internal->transform_delta.x = ( composed_delta.x + 32 ) >> 6;
+            internal->transform_delta.y = ( composed_delta.y + 32 ) >> 6;
+          }
+        }
+
+        if ( internal->transform_delta.x | internal->transform_delta.y )
+          internal->transform_flags |= 2;
+      }
+
+      {
+        FT_Int32  component_load_flags =
+                    ( load_flags & ~(FT_Int32)FT_LOAD_IGNORE_TRANSFORM ) |
+                    FT_LOAD_NO_HINTING;
+
+        error = FT_Load_Glyph( (FT_Face)face, component.gid,
+                                component_load_flags );
+      }
+
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+      if ( has_axis_override )
+      {
+        tt_varc_set_normalized_coords( face, parent_coords, num_coords );
+
+        context->current_coords     = parent_coords;
+        context->num_current_coords = num_coords;
+
+        if ( new_coords_on_heap )
+          FT_FREE( new_coords );
+      }
+#endif
+
+      context->parent_matrix        = saved_parent_matrix;
+      context->parent_delta         = saved_parent_delta;
+      context->has_parent_transform = saved_has_parent;
+
+      component_slot = face->root.glyph;
+
+      if ( error )
+      {
+        FT_TRACE2(( "  component glyph %u failed (error 0x%x); skipped\n",
+                    component.gid, error ));
+        tt_varc_free_component( face, &component );
+        continue;
+      }
+
+      if ( component_slot->outline.n_points > 0 )
+      {
+        FT_Outline*  src = &component_slot->outline;
+        FT_Outline*  cur = &gloader->current.outline;
+
+        error = FT_GLYPHLOADER_CHECK_POINTS( gloader,
+                                             src->n_points,
+                                             src->n_contours );
+        if ( error )
+        {
+          tt_varc_free_component( face, &component );
+          goto Cleanup;
+        }
+
+        FT_ARRAY_COPY( cur->points, src->points, src->n_points );
+        FT_ARRAY_COPY( cur->tags, src->tags, src->n_points );
+        FT_ARRAY_COPY( cur->contours, src->contours, src->n_contours );
+
+        cur->n_points   = src->n_points;
+        cur->n_contours = src->n_contours;
+
+        FT_GlyphLoader_Add( gloader );
+
+        FT_TRACE5(( "    appended %d points in %d contours\n",
+                    src->n_points, src->n_contours ));
+      }
+
+      tt_varc_free_component( face, &component );
+    }
+
+    {
+      FT_Outline*  base = &gloader->base.outline;
+
+      if ( base->n_points > 0 )
+      {
+        slot->outline = *base;
+        slot->format  = FT_GLYPH_FORMAT_OUTLINE;
+      }
+
+      FT_TRACE4(( "VARC glyph %u: %d points in %d contours\n",
+                  glyph_index, base->n_points, base->n_contours ));
+    }
+
+    error = FT_Err_Ok;
+
+  Cleanup:
+
+    if ( face->root.glyph != glyph_slot )
+      FT_Done_GlyphSlot( face->root.glyph );
+
+    tt_varc_context_pop( context );
+
+    if ( context_owner )
+    {
+#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
+
+      if ( context->font_coords )
+        tt_varc_set_normalized_coords( face,
+                                       context->font_coords,
+                                       context->num_font_coords );
+#endif
+      if ( context->font_coords )
+        FT_FREE( context->font_coords );
+      FT_FREE( context );
+      face->varc_context = NULL;
+    }
+
+    if ( context_owner )
+    {
+      face->root.internal->transform_matrix = saved_transform_matrix;
+      face->root.internal->transform_delta  = saved_transform_delta;
+      face->root.internal->transform_flags  = saved_transform_flags;
+    }
+    else
+    {
+      face->root.internal->transform_matrix.xx = 0x10000L;
+      face->root.internal->transform_matrix.xy = 0;
+      face->root.internal->transform_matrix.yx = 0;
+      face->root.internal->transform_matrix.yy = 0x10000L;
+      face->root.internal->transform_delta.x   = 0;
+      face->root.internal->transform_delta.y   = 0;
+      face->root.internal->transform_flags     = 0;
+    }
+
+#ifdef FT_DEBUG_LEVEL_TRACE
+    if ( error )
+      FT_TRACE2(( "tt_face_load_varc_glyph: glyph %u failed"
+                  " (error 0x%x)\n",
+                  glyph_index, error ));
+#endif
+
+    return error;
+  }
+
+#endif
 
 #define FT_MAKE_OPTION_SINGLE_OBJECT
 
@@ -144181,7 +150307,7 @@ FT_END_HEADER
     PS_Blend  blend  = t1face->blend;
 
     FT_Fixed  axiscoords[4];
-    FT_UInt   i, nc;
+    FT_UInt   i;
 
     if ( !blend )
       return FT_THROW( Invalid_Argument );
@@ -144190,19 +150316,18 @@ FT_END_HEADER
                       axiscoords,
                       blend->num_axis );
 
-    nc = num_coords;
     if ( num_coords > blend->num_axis )
     {
       FT_TRACE2(( "T1_Get_Var_Design:"
                   " only using first %u of %u coordinates\n",
                   blend->num_axis, num_coords ));
-      nc = blend->num_axis;
+
+      FT_ARRAY_ZERO( coords + blend->num_axis, num_coords - blend->num_axis );
+      num_coords = blend->num_axis;
     }
 
-    for ( i = 0; i < nc; i++ )
+    for ( i = 0; i < num_coords; i++ )
       coords[i] = mm_axis_unmap( &blend->design_map[i], axiscoords[i] );
-    for ( ; i < num_coords; i++ )
-      coords[i] = 0;
 
     return FT_Err_Ok;
   }
@@ -147179,26 +153304,30 @@ FT_END_HEADER
     if ( parser->in_pfb )
     {
 
-      FT_ULong   start_pos = FT_STREAM_POS();
       FT_UShort  tag;
+      FT_Byte*   priv_dict = NULL;
+      FT_ULong   priv_len  = 0;
 
-      parser->private_len = 0;
       for (;;)
       {
         error = read_pfb_tag( stream, &tag, &size );
         if ( error )
-          goto Fail;
-
-        if ( tag != 0x8002U )
           break;
 
-        parser->private_len += size;
+        if ( tag != 0x8002U || size > stream->size - stream->pos )
+          break;
 
-        if ( FT_STREAM_SKIP( size ) )
-          goto Fail;
+        if ( FT_QREALLOC( priv_dict, priv_len, priv_len + size ) ||
+             FT_STREAM_READ( priv_dict + priv_len, size )        )
+          break;
+
+        priv_len += size;
       }
 
-      if ( parser->private_len == 0 )
+      parser->private_dict = priv_dict;
+      parser->private_len  = priv_len;
+
+      if ( priv_len == 0 )
       {
         FT_ERROR(( "T1_Get_Private_Dict:"
                    " invalid private dictionary section\n" ));
@@ -147206,26 +153335,7 @@ FT_END_HEADER
         goto Fail;
       }
 
-      if ( FT_STREAM_SEEK( start_pos )                            ||
-           FT_QALLOC( parser->private_dict, parser->private_len ) )
-        goto Fail;
-
-      parser->private_len = 0;
-      for (;;)
-      {
-        error = read_pfb_tag( stream, &tag, &size );
-        if ( error || tag != 0x8002U )
-        {
-          error = FT_Err_Ok;
-          break;
-        }
-
-        if ( FT_STREAM_READ( parser->private_dict + parser->private_len,
-                             size ) )
-          goto Fail;
-
-        parser->private_len += size;
-      }
+      error = FT_Err_Ok;
     }
     else
     {
@@ -147235,11 +153345,8 @@ FT_END_HEADER
       FT_Pointer  pos_lf;
       FT_Bool     test_cr;
 
-      parser->root.cursor = parser->base_dict;
-      parser->root.limit  = parser->base_dict + parser->base_len;
-
-      cur   = parser->root.cursor;
-      limit = parser->root.limit;
+      parser->root.cursor = cur;
+      parser->root.limit  = limit;
 
       while ( cur < limit )
       {

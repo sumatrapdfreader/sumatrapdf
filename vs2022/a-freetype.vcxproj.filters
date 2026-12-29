@@ -282,6 +282,9 @@
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svttglyf.h">
       <Filter>include\freetype\internal\services</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svvarc.h">
+      <Filter>include\freetype\internal\services</Filter>
+    </ClInclude>
     <ClInclude Include="..\ext\a-freetype\include\freetype\internal\services\svwinfnt.h">
       <Filter>include\freetype\internal\services</Filter>
     </ClInclude>
