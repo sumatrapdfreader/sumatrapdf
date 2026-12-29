@@ -40,6 +40,9 @@ typedef struct {
 
 	/// Compressed size of a chunk (excluding headers); this is also used
 	/// to indicate the end of buf[] in SEQ_LZMA_COPY.
+	///
+	/// If encoding uncompressed chunks, in SEQ_UNCOMPRESSED_COPY this
+	/// is the size of the second chunk (excluding the header).
 	size_t compressed_size;
 
 	/// Read position in buf[]
@@ -207,6 +210,20 @@ lzma2_encode(void *coder_ptr, lzma_mf *restrict mf,
 			assert(coder->uncompressed_size
 					<= LZMA2_UNCOMPRESSED_MAX);
 			mf->read_ahead = 0;
+
+			// If two chunks are needed, store the size of
+			// the second chunk in coder->compressed_size.
+			if (coder->uncompressed_size > LZMA2_CHUNK_MAX) {
+				coder->compressed_size
+						= coder->uncompressed_size
+						- LZMA2_CHUNK_MAX;
+				assert(coder->compressed_size
+						< LZMA2_CHUNK_MAX);
+				coder->uncompressed_size = LZMA2_CHUNK_MAX;
+			} else {
+				coder->compressed_size = 0;
+			}
+
 			lzma2_header_uncompressed(coder);
 			coder->need_state_reset = true;
 			coder->sequence = SEQ_UNCOMPRESSED_HEADER;
@@ -247,11 +264,25 @@ lzma2_encode(void *coder_ptr, lzma_mf *restrict mf,
 	case SEQ_UNCOMPRESSED_COPY:
 		// Copy the uncompressed data as is from the dictionary
 		// to the output buffer.
-		mf_read(mf, out, out_pos, out_size, &coder->uncompressed_size);
+		//
+		// NOTE: Here coder->compressed_size is the size of the second
+		// uncompressed chunk or zero.
+		mf_read(mf, out, out_pos, out_size, coder->compressed_size,
+				&coder->uncompressed_size);
 		if (coder->uncompressed_size != 0)
 			return LZMA_OK;
 
-		coder->sequence = SEQ_INIT;
+		if (coder->compressed_size > 0) {
+			// Create a second uncompressed chunk whose size is
+			// in coder->compressed_size.
+			coder->uncompressed_size = coder->compressed_size;
+			coder->compressed_size = 0;
+			lzma2_header_uncompressed(coder);
+			coder->sequence = SEQ_UNCOMPRESSED_HEADER;
+		} else {
+			coder->sequence = SEQ_INIT;
+		}
+
 		break;
 	}
 
@@ -342,11 +373,15 @@ lzma2_encoder_init(lzma_lz_encoder *lz, const lzma_allocator *allocator,
 	// Make sure that we will always have enough history available in
 	// case we need to use uncompressed chunks. They are used when the
 	// compressed size of a chunk is not smaller than the uncompressed
-	// size, so we need to have at least LZMA2_COMPRESSED_MAX bytes
-	// history available.
-	if (lz_options->before_size + lz_options->dict_size < LZMA2_CHUNK_MAX)
-		lz_options->before_size
-				= LZMA2_CHUNK_MAX - lz_options->dict_size;
+	// size. The encoder may read ahead at most lz_options->after_size
+	// bytes, so we need LZMA2_CHUNK_MAX + lz_options->after_size bytes
+	// of history in the worst case (move_window() might be called in
+	// the middle of the encoding of an uncompressed chunk).
+	if (lz_options->before_size + lz_options->dict_size
+			< LZMA2_CHUNK_MAX + lz_options->after_size)
+		lz_options->before_size = LZMA2_CHUNK_MAX
+				+ lz_options->after_size
+				- lz_options->dict_size;
 
 	return LZMA_OK;
 }

@@ -152,8 +152,12 @@ alone_decode(void *coder_ptr, const lzma_allocator *allocator,
 			}
 		};
 
-		return_if_error(lzma_next_filter_init(&coder->next,
-				allocator, filters));
+		const lzma_ret ret = lzma_next_filter_init(&coder->next,
+				allocator, filters);
+		if (ret != LZMA_OK) {
+			lzma_next_end(&coder->next, allocator);
+			return ret;
+		}
 
 		coder->sequence = SEQ_CODE;
 		break;
@@ -221,6 +225,14 @@ lzma_alone_decoder_init(lzma_next_coder *next, const lzma_allocator *allocator,
 		next->end = &alone_decoder_end;
 		next->memconfig = &alone_decoder_memconfig;
 		coder->next = LZMA_NEXT_CODER_INIT;
+		coder->memusage = LZMA_MEMUSAGE_BASE;
+	}
+
+	// On reinitialization, free the cached memory if its memory usage
+	// exceeds the new memlimit.
+	if (coder->memusage > memlimit) {
+		lzma_next_end(&coder->next, allocator);
+		coder->memusage = LZMA_MEMUSAGE_BASE;
 	}
 
 	coder->sequence = SEQ_PROPERTIES;
@@ -231,7 +243,6 @@ lzma_alone_decoder_init(lzma_next_coder *next, const lzma_allocator *allocator,
 	coder->options.preset_dict_size = 0;
 	coder->uncompressed_size = 0;
 	coder->memlimit = my_max(1, memlimit);
-	coder->memusage = LZMA_MEMUSAGE_BASE;
 
 	return LZMA_OK;
 }

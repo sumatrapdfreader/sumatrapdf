@@ -237,8 +237,12 @@ lzip_decode(void *coder_ptr, const lzma_allocator *allocator,
 			}
 		};
 
-		return_if_error(lzma_next_filter_init(&coder->lzma_decoder,
-				allocator, filters));
+		const lzma_ret ret = lzma_next_filter_init(
+				&coder->lzma_decoder, allocator, filters);
+		if (ret != LZMA_OK) {
+			lzma_next_end(&coder->lzma_decoder, allocator);
+			return ret;
+		}
 
 		coder->crc32 = 0;
 		coder->sequence = SEQ_LZMA_STREAM;
@@ -387,11 +391,18 @@ lzma_lzip_decoder_init(
 		next->memconfig = &lzip_decoder_memconfig;
 
 		coder->lzma_decoder = LZMA_NEXT_CODER_INIT;
+		coder->memusage = LZMA_MEMUSAGE_BASE;
+	}
+
+	// On reinitialization, free the cached memory if its memory usage
+	// exceeds the new memlimit.
+	if (coder->memusage > memlimit) {
+		lzma_next_end(&coder->lzma_decoder, allocator);
+		coder->memusage = LZMA_MEMUSAGE_BASE;
 	}
 
 	coder->sequence = SEQ_ID_STRING;
 	coder->memlimit = my_max(1, memlimit);
-	coder->memusage = LZMA_MEMUSAGE_BASE;
 	coder->tell_any_check = (flags & LZMA_TELL_ANY_CHECK) != 0;
 	coder->ignore_check = (flags & LZMA_IGNORE_CHECK) != 0;
 	coder->concatenated = (flags & LZMA_CONCATENATED) != 0;

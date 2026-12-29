@@ -49,6 +49,10 @@ typedef struct worker_thread_s worker_thread;
 struct worker_thread_s {
 	worker_state state;
 
+	/// The worker sets this to true if an error occurs.
+	/// See worker_error().
+	bool error_occurred;
+
 	/// Input buffer of coder->block_size bytes. The main thread will
 	/// put new input into this and update in_size accordingly. Once
 	/// no more input is coming, state will be set to THR_FINISH.
@@ -178,6 +182,9 @@ struct lzma_stream_coder_s {
 	/// are created only when actually needed.
 	worker_thread *threads_free;
 
+	/// Number of threads in threads_free.
+	uint32_t threads_free_count;
+
 	/// The most recent worker thread to which the main thread writes
 	/// the new input from the application.
 	worker_thread *thr;
@@ -204,11 +211,27 @@ worker_error(worker_thread *thr, lzma_ret ret)
 	assert(ret != LZMA_OK);
 	assert(ret != LZMA_STREAM_END);
 
+	// Pass the error code to the main thread.
+	// Don't replace an earlier error code though.
 	mythread_sync(thr->coder->mutex) {
 		if (thr->coder->thread_error == LZMA_OK)
 			thr->coder->thread_error = ret;
 
 		mythread_cond_signal(&thr->coder->cond);
+	}
+
+	mythread_sync(thr->mutex) {
+		// This flag matters only if the error occurred in the
+		// most recently started worker to which the main thread
+		// is still passing more input data.
+		thr->error_occurred = true;
+
+		// Wait until the main thread tells us to stop or exit.
+		// This isn't strictly necessary, but it's less confusing
+		// that we don't put ourselves to the stack of free threads
+		// until the error has been handled in the main thread.
+		while (thr->state < THR_STOP)
+			mythread_cond_wait(&thr->cond, &thr->mutex);
 	}
 
 	return;
@@ -368,41 +391,31 @@ worker_start(void *thr_ptr)
 	while (true) {
 		// Wait for work.
 		mythread_sync(thr->mutex) {
-			while (true) {
-				// The thread is already idle so if we are
-				// requested to stop, just set the state.
-				if (thr->state == THR_STOP) {
-					thr->state = THR_IDLE;
-					mythread_cond_signal(&thr->cond);
-				}
-
-				state = thr->state;
-				if (state != THR_IDLE)
-					break;
-
+			// NOTE: On THR_STOP, we need to return this
+			// worker to the stack of free threads; we
+			// cannot just set state = THR_IDLE here.
+			while (thr->state == THR_IDLE)
 				mythread_cond_wait(&thr->cond, &thr->mutex);
-			}
+
+			state = thr->state;
 		}
 
 		size_t out_pos = 0;
-
-		assert(state != THR_IDLE);
-		assert(state != THR_STOP);
-
 		if (state <= THR_FINISH)
 			state = worker_encode(thr, &out_pos, state);
+
+		assert(state != THR_IDLE);
+		assert(state != THR_RUN);
 
 		if (state == THR_EXIT)
 			break;
 
 		// Mark the thread as idle unless the main thread has
-		// told us to exit. Signal is needed for the case
-		// where the main thread is waiting for the threads to stop.
+		// told us to exit. This is the only place where
+		// a worker thread modifies thr->state.
 		mythread_sync(thr->mutex) {
-			if (thr->state != THR_EXIT) {
+			if (thr->state != THR_EXIT)
 				thr->state = THR_IDLE;
-				mythread_cond_signal(&thr->cond);
-			}
 		}
 
 		mythread_sync(thr->coder->mutex) {
@@ -423,6 +436,7 @@ worker_start(void *thr_ptr)
 			// Return this thread to the stack of free threads.
 			thr->next = thr->coder->threads_free;
 			thr->coder->threads_free = thr;
+			thr->coder->threads_free_count++;
 
 			mythread_cond_signal(&thr->coder->cond);
 		}
@@ -447,21 +461,23 @@ threads_stop(lzma_stream_coder *coder, bool wait_for_threads)
 	// Tell the threads to stop.
 	for (uint32_t i = 0; i < coder->threads_initialized; ++i) {
 		mythread_sync(coder->threads[i].mutex) {
-			coder->threads[i].state = THR_STOP;
-			mythread_cond_signal(&coder->threads[i].cond);
+			// Only set THR_STOP if the thread isn't idle because
+			// only non-idle threads need to be returned to the
+			// stack of free threads (coder->threads_free).
+			if (coder->threads[i].state != THR_IDLE) {
+				coder->threads[i].state = THR_STOP;
+				mythread_cond_signal(&coder->threads[i].cond);
+			}
 		}
 	}
 
 	if (!wait_for_threads)
 		return;
 
-	// Wait for the threads to settle in the idle state.
-	for (uint32_t i = 0; i < coder->threads_initialized; ++i) {
-		mythread_sync(coder->threads[i].mutex) {
-			while (coder->threads[i].state != THR_IDLE)
-				mythread_cond_wait(&coder->threads[i].cond,
-						&coder->threads[i].mutex);
-		}
+	// Wait until all threads are in the stack of free threads.
+	mythread_sync(coder->mutex) {
+		while (coder->threads_free_count < coder->threads_initialized)
+			mythread_cond_wait(&coder->cond, &coder->mutex);
 	}
 
 	return;
@@ -561,6 +577,7 @@ get_thread(lzma_stream_coder *coder, const lzma_allocator *allocator)
 		if (coder->threads_free != NULL) {
 			coder->thr = coder->threads_free;
 			coder->threads_free = coder->threads_free->next;
+			coder->threads_free_count--;
 		}
 	}
 
@@ -577,6 +594,7 @@ get_thread(lzma_stream_coder *coder, const lzma_allocator *allocator)
 	// in the main thread.
 	mythread_sync(coder->thr->mutex) {
 		coder->thr->state = THR_RUN;
+		coder->thr->error_occurred = false;
 		coder->thr->in_size = 0;
 		coder->thr->outbuf = lzma_outq_get_buf(&coder->outq, NULL);
 
@@ -626,7 +644,7 @@ stream_encode_in(lzma_stream_coder *coder, const lzma_allocator *allocator,
 		bool block_error = false;
 
 		mythread_sync(coder->thr->mutex) {
-			if (coder->thr->state == THR_IDLE) {
+			if (coder->thr->error_occurred) {
 				// Something has gone wrong with the Block
 				// encoder. It has set coder->thread_error
 				// which we will read a few lines later.
@@ -650,6 +668,8 @@ stream_encode_in(lzma_stream_coder *coder, const lzma_allocator *allocator,
 				ret = coder->thread_error;
 			}
 
+			assert(ret != LZMA_OK);
+			assert(ret != LZMA_STREAM_END);
 			return ret;
 		}
 
@@ -1066,30 +1086,28 @@ stream_encoder_mt_init(lzma_next_coder *next, const lzma_allocator *allocator,
 		if (coder == NULL)
 			return LZMA_MEM_ERROR;
 
-		next->coder = coder;
-
 		// For the mutex and condition variable initializations
 		// the error handling has to be done here because
 		// stream_encoder_mt_end() doesn't know if they have
 		// already been initialized or not.
 		if (mythread_mutex_init(&coder->mutex)) {
 			lzma_free(coder, allocator);
-			next->coder = NULL;
 			return LZMA_MEM_ERROR;
 		}
 
 		if (mythread_cond_init(&coder->cond)) {
 			mythread_mutex_destroy(&coder->mutex);
 			lzma_free(coder, allocator);
-			next->coder = NULL;
 			return LZMA_MEM_ERROR;
 		}
 
+		next->coder = coder;
 		next->code = &stream_encode_mt;
 		next->end = &stream_encoder_mt_end;
 		next->get_progress = &get_progress;
 		next->update = &stream_encoder_mt_update;
 
+		coder->block_size = 0;
 		coder->filters[0].id = LZMA_VLI_UNKNOWN;
 		coder->filters_cache[0].id = LZMA_VLI_UNKNOWN;
 		coder->index_encoder = LZMA_NEXT_CODER_INIT;
@@ -1100,16 +1118,20 @@ stream_encoder_mt_init(lzma_next_coder *next, const lzma_allocator *allocator,
 		coder->threads_initialized = 0;
 	}
 
-	// Basic initializations
-	coder->sequence = SEQ_STREAM_HEADER;
-	coder->block_size = (size_t)(block_size);
-	coder->outbuf_alloc_size = (size_t)(outbuf_size_max);
-	coder->thread_error = LZMA_OK;
-	coder->thr = NULL;
-
-	// Allocate the thread-specific base structures.
+	// Allocate or reuse the thread-specific structures.
+	//
+	// NOTE: This must be done before all other (re)initializations
+	// because active worker threads access *coder.
+	//
+	// If the block size or the number of threads has changed,
+	// don't reuse the old threads:
+	//   - The size of worker_thread.in depends on coder->block_size.
+	//     See initialize_new_thread().
+	//   - coder->threads is allocated below. Its size depends on
+	//     options->threads.
 	assert(options->threads > 0);
-	if (coder->threads_max != options->threads) {
+	if (coder->block_size != (size_t)(block_size)
+			|| coder->threads_max != options->threads) {
 		threads_end(coder, allocator);
 
 		coder->threads = NULL;
@@ -1117,6 +1139,7 @@ stream_encoder_mt_init(lzma_next_coder *next, const lzma_allocator *allocator,
 
 		coder->threads_initialized = 0;
 		coder->threads_free = NULL;
+		coder->threads_free_count = 0;
 
 		coder->threads = lzma_alloc(
 				options->threads * sizeof(worker_thread),
@@ -1130,6 +1153,15 @@ stream_encoder_mt_init(lzma_next_coder *next, const lzma_allocator *allocator,
 		// threads to stop and wait until they have stopped.
 		threads_stop(coder, true);
 	}
+
+	// Basic initializations. These are done only after the old
+	// worker threads have stopped or exited because the workers
+	// read coder->block_size and write coder->thread_error.
+	coder->sequence = SEQ_STREAM_HEADER;
+	coder->block_size = (size_t)(block_size);
+	coder->outbuf_alloc_size = (size_t)(outbuf_size_max);
+	coder->thread_error = LZMA_OK;
+	coder->thr = NULL;
 
 	// Output queue
 	return_if_error(lzma_outq_init(&coder->outq, allocator,

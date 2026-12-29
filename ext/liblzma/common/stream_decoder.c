@@ -441,10 +441,17 @@ lzma_stream_decoder_init(
 
 		coder->block_decoder = LZMA_NEXT_CODER_INIT;
 		coder->index_hash = NULL;
+		coder->memusage = LZMA_MEMUSAGE_BASE;
+	}
+
+	// On reinitialization, free the cached memory if its memory usage
+	// exceeds the new memlimit.
+	if (coder->memusage > memlimit) {
+		lzma_next_end(&coder->block_decoder, allocator);
+		coder->memusage = LZMA_MEMUSAGE_BASE;
 	}
 
 	coder->memlimit = my_max(1, memlimit);
-	coder->memusage = LZMA_MEMUSAGE_BASE;
 	coder->tell_no_check = (flags & LZMA_TELL_NO_CHECK) != 0;
 	coder->tell_unsupported_check
 			= (flags & LZMA_TELL_UNSUPPORTED_CHECK) != 0;

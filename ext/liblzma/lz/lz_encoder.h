@@ -301,15 +301,15 @@ mf_skip(lzma_mf *mf, uint32_t amount)
 /// to out[]. This is needed by LZMA2 to encode uncompressed chunks.
 static inline void
 mf_read(lzma_mf *mf, uint8_t *out, size_t *out_pos, size_t out_size,
-		size_t *left)
+		size_t back, size_t *left)
 {
 	const size_t out_avail = out_size - *out_pos;
 	const size_t copy_size = my_min(out_avail, *left);
 
 	assert(mf->read_ahead == 0);
-	assert(mf->read_pos >= *left);
+	assert(mf->read_pos >= back + *left);
 
-	memcpy(out + *out_pos, mf->buffer + mf->read_pos - *left,
+	memcpy(out + *out_pos, mf->buffer + mf->read_pos - back - *left,
 			copy_size);
 
 	*out_pos += copy_size;
