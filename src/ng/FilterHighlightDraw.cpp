@@ -75,9 +75,9 @@ gp::El* FilterHighlightText(gp::Ctx* cx, Str text, const StrVec& filterWords, gp
     Vec<u8> marks;
     MarkFilterHighlights(text, filterWords, marks);
     gp::El* row = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->MinW(0);
-    // in a right-to-left UI the pieces go right-to-left only if the text does
-    bool reversed = gp::LayoutIsRtl(cx->app) && GuessTextDirection(text) != TextDirection::Rtl;
-    Vec<gp::El*> spans;
+    // Shape the whole label together. Splitting it into flex children at
+    // matches breaks bidi runs, e.g. searching for "150" in "150%" (#6785).
+    Vec<gp::TextHighlight> runs;
     int n = len(text);
     int i = 0;
     while (i < n) {
@@ -92,20 +92,22 @@ gp::El* FilterHighlightText(gp::Ctx* cx, Str text, const StrVec& filterWords, gp
             }
             j++;
         }
-        gp::El* span = gp::TextEl(cx->a, GpuiDup(cx->a, Str(text.s + i, j - i)))->Font(fontSize)->Fg(fg);
-        if (bold) {
-            span->Bold();
+        if (bold || hl) {
+            gp::TextHighlight run{};
+            run.lo = i;
+            run.hi = j;
+            if (bold) {
+                run.style.weight = gp::FontWeight::Bold;
+            }
+            if (hl) {
+                run.style.background = ToGpui(IsCurrentThemeDefault() ? kColYellow : kFilterMatchBg);
+                run.style.hasColor = true;
+                run.style.color = ToGpui(kColBlack);
+            }
+            VecAppend(runs, run);
         }
-        if (hl) {
-            // default theme uses the same yellow as orig's filter underlay
-            Color bg = IsCurrentThemeDefault() ? kColYellow : kFilterMatchBg;
-            span->Bg(ToGpui(bg))->Fg(ToGpui(kColBlack));
-        }
-        VecAppend(spans, span);
         i = j;
     }
-    for (int k = 0; k < len(spans); k++) {
-        row->Child(spans[reversed ? len(spans) - 1 - k : k]);
-    }
+    row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))->Font(fontSize)->Fg(fg)->Highlights(runs.els, len(runs)));
     return row;
 }

@@ -21,6 +21,9 @@ void Destroy();
 
 } // namespace trans
 
+// For display only, after formatting. Keep the original text for edits and searches.
+TempStr RtlPercentagesTemp(Str text);
+
 // Gives each title without an access key ("&X") a key no other title uses
 // (#6705). english has the untranslated titles, in the same order.
 void AddMissingAccessKeys(StrVec& titles, const StrVec& english);

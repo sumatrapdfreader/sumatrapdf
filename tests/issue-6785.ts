@@ -8,15 +8,19 @@ import { buildChm } from "./issue-2737-make.ts";
 import { cmdId, makePdf, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import {
   findCanvas,
+  isFilterMatchTint,
   killAndWait,
   launchControlled,
   ngInput,
   ngKey,
+  paletteSetText,
+  paletteState,
   pressKey,
   sendCommand,
   sendCommandSync,
   waitForContextMenu,
   waitFindOpen,
+  waitForPalette,
 } from "./win-automation.ts";
 import {
   captureWindowDCRegionPixels,
@@ -196,6 +200,50 @@ async function checkSwitch(from: string, to: string) {
       await checkScrollbar(app, lang === "ar");
       if (!USE_NG) checkPageAlignment(app, lang === "ar");
     }
+  } finally {
+    await close(app);
+  }
+}
+
+// Compare the painted matches. In "150%" the percent sign extends the
+// highlight to the right of "150", even inside an Arabic command name.
+async function checkZoomPercentage() {
+  const pdf = tmpPath("issue-6785-zoom.pdf");
+  writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
+  const app = await open("ar", pdf, "Theme = Light");
+  try {
+    sendCommand(app.frame, cmdId("CmdCommandPalette"));
+    const handles = await waitForPalette(app.client, app.frame);
+    assert(handles.palette, "missing Command Palette");
+    const match = async (query: string, widerThan: number) => {
+      await paletteSetText(app.client, handles, query);
+      await pollUntil(
+        () => paletteState(app.client),
+        (s) => s.cmd === cmdId("CmdZoom150") && s.queryLen === query.length,
+      );
+      return pollUntil(
+        () => {
+          const shot = captureWindowPixels(handles.palette);
+          let left = Infinity;
+          let right = -1;
+          if (shot) {
+            const { data, w } = shot;
+            for (let i = 0; i < data.length; i += 4) {
+              if (!isFilterMatchTint(data[i + 2]!, data[i + 1]!, data[i]!)) continue;
+              const x = (i / 4) % w;
+              left = Math.min(left, x);
+              right = Math.max(right, x);
+            }
+          }
+          return { left, right };
+        },
+        (r) => r.right - r.left > widerThan,
+        { error: () => `missing zoom highlight for ${query}` },
+      );
+    };
+    const digits = await match(">150", 0);
+    const full = await match(">150%", digits.right - digits.left);
+    assert(Math.abs(full.left - digits.left) <= 1 && full.right > digits.right, "percent sign precedes 150");
   } finally {
     await close(app);
   }
@@ -515,6 +563,7 @@ async function checkChm(from: string, to: string) {
 }
 
 export async function testit(): Promise<void> {
+  await checkZoomPercentage();
   await checkSwitch("ar", "en");
   await checkSwitch("en", "ar");
   await checkDialog("en");

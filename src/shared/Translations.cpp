@@ -331,6 +331,51 @@ void Destroy() {
 
 } // namespace trans
 
+static bool IsPercentDigit(int c) {
+    return (c >= '0' && c <= '9') || (c >= 0x660 && c <= 0x669) || (c >= 0x6f0 && c <= 0x6f9);
+}
+
+// After Arabic text the bidi algorithm can put the percent sign before
+// the digits (#6785). Embed just the number and its suffix left-to-right.
+// As in PageRangeHintTemp, Windows text renderers can ignore LRI/PDI.
+TempStr RtlPercentagesTemp(Str text) {
+    if (!trans::IsCurrLangRtl() || (!str::Contains(text, StrL("%")) && !str::Contains(text, StrL("\u066A")))) {
+        return text;
+    }
+    str::Builder out;
+    int start = 0;
+    int number = -1;
+    for (int i = 0; i < len(text);) {
+        int pos = i;
+        int c = Utf8CodepointNext(text, i);
+        if (IsPercentDigit(c)) {
+            if (number < 0) {
+                number = pos;
+            }
+            continue;
+        }
+        if (number < 0) {
+            continue;
+        }
+        if ((c == '.' || c == ',' || c == 0x66b) && IsPercentDigit(Utf8CodepointAtByte(text, i))) {
+            continue;
+        }
+        if (c == '%' || c == 0x66a) {
+            out.Append(Str(text.s + start, number - start));
+            out.Append(StrL("\u202A"));
+            out.Append(Str(text.s + number, i - number));
+            out.Append(StrL("\u202C"));
+            start = i;
+        }
+        number = -1;
+    }
+    if (start == 0) {
+        return text;
+    }
+    out.Append(Str(text.s + start, len(text) - start));
+    return ToStrTemp(out);
+}
+
 #if IS_DEBUG
 // translations.txt keeps C escapes; unescaped they must equal the compiled Tr() literal
 bool Translations_UnitTestLocale() {
@@ -426,6 +471,17 @@ bool Translations_UnitTestLookup() {
         AtomicPtrSet(&gCurrentCatalog, i % 2 ? de : fr);
     }
     ok = JoinThread(&thread, -1) && passed && ok;
+    Str percents = StrL("2x3 150% (12.5%) ١٥٠% ۱۲٫۵٪.");
+    ok = ok && str::Eq(RtlPercentagesTemp(percents), percents);
+    Str embedded = StrL("2x3 \u202A150%\u202C (\u202A12.5%\u202C) \u202A١٥٠%\u202C \u202A۱۲٫۵٪\u202C.");
+    for (Str lang : {StrL("ar"), StrL("fa"), StrL("ku"), StrL("he")}) {
+        auto* rtl = ParseTranslationsTxt(d, FindLangIdx(lang));
+        AtomicPtrSet(&gCurrentCatalog, rtl);
+        ok = ok && str::Eq(RtlPercentagesTemp(percents), embedded);
+        ok = ok && str::Eq(RtlPercentagesTemp(StrL("%date %user 2x3")), StrL("%date %user 2x3"));
+        AtomicPtrSet(&gCurrentCatalog, saved);
+        delete rtl;
+    }
     return ok;
 }
 

@@ -1000,7 +1000,7 @@ void CompareCommand(MainWindow* win, int cmdId) {
             c->opacity += cmdId == CmdDecreaseOverlayOpacity ? -10 : 10;
             c->overlay = true;
             c->ClearPreview();
-            CompareMessage(win, fmt(Tr("Overlay opacity: %d%%").s, c->opacity));
+            CompareMessage(win, RtlPercentagesTemp(fmt(Tr("Overlay opacity: %d%%").s, c->opacity)));
             break;
         case CmdSaveOverlay:
             PromptSaveOverlay(win);

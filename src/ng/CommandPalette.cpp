@@ -1552,6 +1552,9 @@ static gp::El* PaletteRow(void* user, gp::Ctx* cx, int i) {
     Color colMuted = ThemeWindowTextDisabledColor();
     ItemDataCP* data = wnd->items.AtData(i);
     Str itemText = wnd->items[i];
+    if (data->cmdId) {
+        itemText = RtlPercentagesTemp(itemText);
+    }
     // the list's own inset, then the row's; the selection stays inside the inset
     gp::El* row = gp::Div(cx->a)
                       ->FlexRowDir(cx->app)

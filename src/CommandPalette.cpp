@@ -1751,6 +1751,9 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     bool prevMirrored = hwndRtl ? gfx->SetMirrored(false) : false;
 
     Str itemText = m->Item(ev->itemIndex);
+    if (data->cmdId) {
+        itemText = RtlPercentagesTemp(itemText);
+    }
 
     TempStr rightStr = PaletteRightColumnTemp(data);
     PlatformFont* rightFont = PaletteFont(kPaletteMetaFontPx);

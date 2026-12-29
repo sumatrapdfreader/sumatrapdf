@@ -355,8 +355,8 @@ void PdfSizeLines(const PdfSizeBreakdown& sizes, StrVec& lines) {
     }
     lines.Append(fmt("%s   %s", Tr("Original file"), FormatFileSizeTransTemp(sizes.total)));
     auto line = [&](Str label, i64 bytes) {
-        lines.Append(
-            fmt("%s   %s   (%.1f%%)", label, FormatFileSizeShortTransTemp(bytes), 100.0 * bytes / sizes.total));
+        TempStr s = fmt("%s   %s   (%.1f%%)", label, FormatFileSizeShortTransTemp(bytes), 100.0 * bytes / sizes.total);
+        lines.Append(RtlPercentagesTemp(s));
     };
     line(Tr("Images"), sizes.images);
     line(Tr("Embedded fonts"), sizes.fonts);
@@ -1902,7 +1902,7 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
     if (cmd == CmdPdfPoster) {
         posterEngine = engine;
         engine->AddRef();
-        Add(posterSize, Tr("Grid or scale"), StrL("2x2"), Tr("Columns x rows or 150%"));
+        Add(posterSize, Tr("Grid or scale"), StrL("2x2"), RtlPercentagesTemp(Tr("Columns x rows or 150%")));
         Add(overlap, Tr("Overlap"), StrL("18"), StrL("pt"));
         Add(margin, Tr("Margin"), StrL("24"), StrL("pt"));
         Add(marks, Tr("Guides"));
@@ -2428,7 +2428,7 @@ Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save
             if (!LayoutPoints(spec, sheet.posterScale) || sheet.posterScale <= 0) return Tr("Invalid scale.");
             sheet.posterScale /= 100;
         } else if (str::IsNull(str::Parse(spec, "%dx%d%$", &sheet.columns, &sheet.rows))) {
-            return Tr("Enter a grid like 2x3 or a scale like 150%.");
+            return RtlPercentagesTemp(Tr("Enter a grid like 2x3 or a scale like 150%."));
         }
         PdfPosterGrid grid;
         auto page = posterEngine->PageMediabox(selected[0]);
@@ -2437,6 +2437,7 @@ Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save
         }
         preview = fmt(Tr("Page %d: %d x %d sheets at %.1f%%").s, selected[0], grid.columns, grid.rows,
                       (double)grid.scale * 100);
+        preview = RtlPercentagesTemp(preview);
         if (encrypted) preview = fmt("%s   %s", preview, Tr("The new PDF will be unencrypted."));
         if (save) {
             save->cells = selected;

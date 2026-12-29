@@ -145,7 +145,7 @@ void TrimWnd::UpdateSummary() {
         s = fmt(Tr("Cutting %d%% from the top and %d%% from the bottom of every page").s,
                 (int)(trimTop * 100.0f + 0.5f), (int)(trimBottom * 100.0f + 0.5f));
     }
-    summary->SetText(s);
+    summary->SetText(RtlPercentagesTemp(s));
 }
 
 void TrimWnd::SetBands(float top, float bottom) {

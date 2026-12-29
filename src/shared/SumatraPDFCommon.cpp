@@ -417,7 +417,7 @@ bool ToolbarAtBottom() {
 TempStr BuildZoomString(float zoomLevel) {
     TempStr zoomLevelStr = ZoomLevelStr(zoomLevel);
     Str zoomStr = Tr("Zoom");
-    return fmt("%s: %s", zoomStr, zoomLevelStr);
+    return RtlPercentagesTemp(fmt("%s: %s", zoomStr, zoomLevelStr));
 }
 
 // Show the visible images of the current row in reading order. In Step
@@ -464,7 +464,7 @@ void UpdatePageInfoHelper(MainWindow* win, NotificationWnd* wnd, int pageNo) {
     }
     // of the whole document, also for a chaptered ebook
     int percentRead = (pageNo * 100) / std::max(nPages, 1);
-    pageInfo = fmt("%s (%d%%)", pageInfo, percentRead);
+    pageInfo = RtlPercentagesTemp(fmt("%s (%d%%)", pageInfo, percentRead));
     if (win->IsFullScreenOrPresentation()) {
         TempStr fileName = path::GetBaseNameTemp(ctrl->GetFilePath());
         pageInfo = str::JoinTemp(fileName, StrL(kPageInfoSep), pageInfo);
@@ -721,13 +721,14 @@ static TempStr PageInfoBarRightTemp(MainWindow* win) {
         Location loc = ctrl->LocationFromPageNo(pageNo);
         AppendBarPart(out, fmt(Tr("Chapter %d / %d").s, loc.chapter, ctrl->ChapterCount()));
         AppendBarPart(out, fmt(Tr("Page %d / %d").s, loc.page, ctrl->ChapterPageCount(loc.chapter)));
-        AppendBarPart(out, fmt("%d%%", percentRead));
+        AppendBarPart(out, RtlPercentagesTemp(fmt("%d%%", percentRead)));
     } else {
         TempStr label = ctrl->HasPageLabels() ? ctrl->GetPageLabelTemp(pageNo) : TempStr{};
         if (len(label) > 0 && !str::Eq(label, fmt("%d", pageNo))) {
-            AppendBarPart(out, fmt(Tr("Page %s (%d / %d, %d%%)").s, label, pageNo, nPages, percentRead));
+            AppendBarPart(out,
+                          RtlPercentagesTemp(fmt(Tr("Page %s (%d / %d, %d%%)").s, label, pageNo, nPages, percentRead)));
         } else {
-            AppendBarPart(out, fmt(Tr("Page %d / %d (%d%%)").s, pageNo, nPages, percentRead));
+            AppendBarPart(out, RtlPercentagesTemp(fmt(Tr("Page %d / %d (%d%%)").s, pageNo, nPages, percentRead)));
         }
     }
 
@@ -2583,7 +2584,7 @@ void ShowTrimScanProgress(MainWindow* win, int done, int total) {
         return;
     }
     int perc = CalcPerc(done, total);
-    TempStr msg = fmt(Tr("Finding page margins (%d%%)").s, perc);
+    TempStr msg = RtlPercentagesTemp(fmt(Tr("Finding page margins (%d%%)").s, perc));
     if (!wnd) {
         NotificationCreateArgs args;
         args.groupId = kNotifTrimScan;

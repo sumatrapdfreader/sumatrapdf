@@ -307,7 +307,9 @@ static gp::El* SummaryEl(gp::Ctx* cx) {
         s = fmt(Tr("Cutting %d%% from the top and %d%% from the bottom of every page").s,
                 (int)(gTrim.trimTop * 100.0f + 0.5f), (int)(gTrim.trimBottom * 100.0f + 0.5f));
     }
-    return gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(kToolDlgTextFontPx)->Fg(ToGpui(ThemeWindowTextColor()));
+    return gp::TextEl(cx->a, GpuiDup(cx->a, RtlPercentagesTemp(s)))
+        ->Font(kToolDlgTextFontPx)
+        ->Fg(ToGpui(ThemeWindowTextColor()));
 }
 
 static gp::El* TrimDialogBuild(MainWindow* win, gp::Ctx* cx) {
