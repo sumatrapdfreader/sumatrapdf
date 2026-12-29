@@ -740,7 +740,8 @@ workspace "SumatraPDF"
       defines { "ARCH_X86_32=0", "ARCH_X86_64=1", "HAVE_ASM=1" }
     filter {}
     disablewarnings { "4057", "4090", "4100", "4152", "4200", "4201", "4244", "4245", "4389", "4456", "4457", "4701", "4703", "4706", "4819", "4996", "5287" }
-    includedirs { "ext/dav1d/include/compat/msvc", "ext/dav1d", "ext/dav1d/include" }
+    includedirs { "ext/dav1d", "ext/dav1d/include" }
+    buildoptions { "/std:c11", "/experimental:c11atomics" }
     filter { 'files:**.asm', 'platforms:x64 or x64_asan' }
       buildmessage '%{file.relpath}'
       buildoutputs { '%{cfg.objdir}/%{file.basename}_asm.obj' }

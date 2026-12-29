@@ -111,7 +111,6 @@ static int picture_alloc(Dav1dContext *const c,
                          Dav1dSequenceHeader *const seq_hdr, Dav1dRef *const seq_hdr_ref,
                          Dav1dFrameHeader *const frame_hdr, Dav1dRef *const frame_hdr_ref,
                          const int bpc,
-                         const Dav1dDataProps *const props,
                          Dav1dPicAllocator *const p_allocator,
                          void **const extra_ptr)
 {
@@ -189,20 +188,13 @@ int dav1d_thread_picture_alloc(Dav1dContext *const c, Dav1dFrameContext *const f
     const int res = picture_alloc(c, &p->p, f->frame_hdr->width[1], f->frame_hdr->height,
                                   f->seq_hdr, f->seq_hdr_ref,
                                   f->frame_hdr, f->frame_hdr_ref,
-                                  bpc, &f->tile[0].data.m, &c->allocator,
-                                  (void **) &p->progress);
+                                  bpc, &c->allocator, (void **) &p->progress);
     if (res) return res;
-
-    // Don't clear these flags from c->frame_flags if the frame is not going to be output.
-    // This way they will be added to the next visible frame too.
-    const int flags_mask = ((f->frame_hdr->show_frame || c->output_invisible_frames) &&
-                            c->max_spatial_id == f->frame_hdr->spatial_id)
-                           ? 0 : (PICTURE_FLAG_NEW_SEQUENCE | PICTURE_FLAG_NEW_OP_PARAMS_INFO);
-    p->flags = c->frame_flags;
-    c->frame_flags &= flags_mask;
 
     p->visible = f->frame_hdr->show_frame;
     p->showable = f->frame_hdr->showable_frame;
+    p->highest_layer = f->frame_hdr->spatial_id >= c->max_spatial_id;
+    p->temporal_unit = c->temporal_unit;
 
     if (p->visible) {
         // Only add HDR10+ and T35 metadata when show frame flag is enabled
@@ -233,8 +225,7 @@ int dav1d_picture_alloc_copy(Dav1dContext *const c, Dav1dPicture *const dst, con
     const int res = picture_alloc(c, dst, w, src->p.h,
                                   src->seq_hdr, src->seq_hdr_ref,
                                   src->frame_hdr, src->frame_hdr_ref,
-                                  src->p.bpc, &src->m, &pic_ctx->allocator,
-                                  NULL);
+                                  src->p.bpc, &pic_ctx->allocator, NULL);
     if (res) return res;
 
     dav1d_picture_copy_props(dst, src->content_light, src->content_light_ref,
@@ -281,8 +272,9 @@ void dav1d_thread_picture_ref(Dav1dThreadPicture *const dst,
     dav1d_picture_ref(&dst->p, &src->p);
     dst->visible = src->visible;
     dst->showable = src->showable;
+    dst->highest_layer = src->highest_layer;
     dst->progress = src->progress;
-    dst->flags = src->flags;
+    dst->temporal_unit = src->temporal_unit;
 }
 
 void dav1d_thread_picture_move_ref(Dav1dThreadPicture *const dst,
@@ -291,8 +283,9 @@ void dav1d_thread_picture_move_ref(Dav1dThreadPicture *const dst,
     dav1d_picture_move_ref(&dst->p, &src->p);
     dst->visible = src->visible;
     dst->showable = src->showable;
+    dst->highest_layer = src->highest_layer;
     dst->progress = src->progress;
-    dst->flags = src->flags;
+    dst->temporal_unit = src->temporal_unit;
     memset(src, 0, sizeof(*src));
 }
 
@@ -317,17 +310,4 @@ void dav1d_thread_picture_unref(Dav1dThreadPicture *const p) {
     dav1d_picture_unref_internal(&p->p);
 
     p->progress = NULL;
-}
-
-enum Dav1dEventFlags dav1d_picture_get_event_flags(const Dav1dThreadPicture *const p) {
-    if (!p->flags)
-        return 0;
-
-    enum Dav1dEventFlags flags = 0;
-    if (p->flags & PICTURE_FLAG_NEW_SEQUENCE)
-       flags |= DAV1D_EVENT_FLAG_NEW_SEQUENCE;
-    if (p->flags & PICTURE_FLAG_NEW_OP_PARAMS_INFO)
-       flags |= DAV1D_EVENT_FLAG_NEW_OP_PARAMS_INFO;
-
-    return flags;
 }

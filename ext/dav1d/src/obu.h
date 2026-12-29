@@ -32,5 +32,6 @@
 #include "src/internal.h"
 
 ptrdiff_t dav1d_parse_obus(Dav1dContext *c, Dav1dData *in);
+void dav1d_reset_frame(Dav1dContext *c);
 
 #endif /* DAV1D_SRC_OBU_H */

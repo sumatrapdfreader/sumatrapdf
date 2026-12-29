@@ -299,11 +299,21 @@ DAV1D_API int dav1d_get_event_flags(Dav1dContext *c, enum Dav1dEventFlags *flags
  * for the last decoding error reported to the user, i.e. a negative return
  * value (not EAGAIN) from dav1d_send_data() or dav1d_get_picture().
  *
+ * Errors can be reported after further data has been sent to the decoder,
+ * e.g. with frame threading, so the metadata may belong to an earlier data
+ * packet than the most recently sent one.
+ *
  * @param   c Input decoder instance.
- * @param out Output Dav1dDataProps. On success, the caller assumes ownership of
- *            the returned reference.
+ * @param out Output Dav1dDataProps. Any reference already held by *out is
+ *            released first, so it must either be zero-initialized or contain
+ *            props owned by the caller. On success, the caller assumes
+ *            ownership of the returned reference.
  *
  * @return 0 on success, or < 0 (a negative DAV1D_ERR code) on error.
+ *
+ * @note Calling this function clears the metadata stored in the decoder,
+ *       as does dav1d_flush(). If no metadata is stored, *out is set to
+ *       the default values.
  */
 DAV1D_API int dav1d_get_decode_error_data_props(Dav1dContext *c, Dav1dDataProps *out);
 

@@ -5768,7 +5768,7 @@ cglobal emu_edge_8bpc, 10, 13, 1, bw, bh, iw, ih, x, y, dst, dstride, src, sstri
     cmp          bottomextq, bhq
     cmovns       bottomextq, r3
     cmp             topextq, bhq
-    cmovg           topextq, r3
+    cmovns          topextq, r3
 
     ; right_ext = iclip(x + bw - iw, 0, bw - 1)
     lea           rightextq, [xq+bwq]

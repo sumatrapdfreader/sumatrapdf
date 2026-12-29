@@ -59,6 +59,13 @@ stages:
         - docker
         - amd64
 
+.msvc-amd64-common:
+    image: restricted-registry.videolan.org/dav1d-msvc-wine:20261128013742
+    stage: build
+    tags:
+        - docker
+        - amd64
+
 
 style-check:
     extends: .debian-amd64-common
@@ -85,6 +92,10 @@ style-check:
               fi;
               if echo "$msg" | head -1 | grep -q '\.$'; then
                   echo "Malformed commit message in $i, trailing period in subject line";
+                  exit 1;
+              fi;
+              if echo "$msg" | grep -qiE '^[a-z-]+-by:.*(claude|anthropic|openai|chatgpt|copilot|gemini|codex)|generated (with|by) .*(claude|chatgpt|copilot|gemini|codex)'; then
+                  echo "Commit message of $i advertises an LLM, which the VideoLAN AI policy does not allow";
                   exit 1;
               fi;
           done
@@ -627,6 +638,7 @@ test-debian-asan:
         - time meson test -v --setup=sanitizer --suite checkasm || exit_code=$((exit_code + $?))
         - time meson test -v --setup=sanitizer --suite testdata --test-args "--cpumask 0"    || exit_code=$((exit_code + $?))
         - time meson test -v --setup=sanitizer --suite testdata --test-args "--cpumask 0xff" || exit_code=$((exit_code + $?))
+        - time meson test -v --setup=sanitizer --suite oss-fuzz-asan --suite oss-fuzz-msan --suite oss-fuzz-ubsan || exit_code=$((exit_code + $?))
         - if [ $exit_code -ne 0 ]; then exit $exit_code; fi
 
 test-debian-msan:
@@ -820,6 +832,46 @@ test-debian-loongarch64:
                             --cross-file package/crossfiles/loongarch64-linux.meson
         - ninja -C build
         - cd build && time meson test -v --timeout-multiplier 10
+
+test-msvc:
+    extends:
+        - .msvc-amd64-common
+        - .test-common
+    needs: []
+    script:
+        - export PATH=$MSVC/bin/$ARCH:$PATH
+        - meson setup build --buildtype release
+                            -Dtestdata_tests=true
+                            -Dlogging=false
+                            -Dtrim_dsp=false
+                            --werror
+                            --cross-file /opt/crossfiles/$ARCH-msvc.meson
+        - ninja -C build
+        # For arm64, this only tests building - execution is skipped.
+        - cd build && time meson test -v
+    parallel:
+      matrix:
+        - ARCH: [ "x86", "x64", "arm64" ]
+
+test-clang-cl:
+    extends:
+        - .msvc-amd64-common
+        - .test-common
+    needs: []
+    script:
+        - BIN=$MSVC/bin/$ARCH . $MSVC/msvcenv-native.sh
+        - meson setup build --buildtype release
+                            -Dtestdata_tests=true
+                            -Dlogging=false
+                            -Dtrim_dsp=false
+                            --werror
+                            --cross-file /opt/crossfiles/$ARCH-clang-cl.meson
+        - ninja -C build
+        # For arm64, this only tests building - execution is skipped.
+        - cd build && time meson test -v
+    parallel:
+      matrix:
+        - ARCH: [ "x86", "x64", "arm64" ]
 
 .test-argon-script: &test-argon-script
         - meson setup build --buildtype release

@@ -1179,8 +1179,7 @@ export const targets: Target[] = [
       "ext/dav1d/src/sumatra_bitdepth_16_2.c",
       "ext/dav1d/src/x86/cpu.c",
     ],
-    // compat/msvc holds a stdatomic.h for cl.exe; gcc/clang have the real one
-    // and must not see the shim, so it is added per platform below
+    perSource: [{ glob: "ext/dav1d/**/*.c", flags: [], msvcFlags: ["/std:c11", "/experimental:c11atomics"] }],
     includes: ["ext/dav1d", "ext/dav1d/include"],
     strict: false,
     alwaysOptimize: true,
@@ -1202,7 +1201,6 @@ export const targets: Target[] = [
       win: {
         sources: ["ext/dav1d/src/win32/thread.c"],
         defines: ["ARCH_X86_32=0", "ARCH_X86_64=1", "HAVE_ASM=1"],
-        includes: ["ext/dav1d/include/compat/msvc"],
       },
       linux: hostArm64 ? { ...dav1dArmCpu, ...dav1dLinux } : dav1dLinux,
       ...(hostArm64 ? { mac: dav1dArmCpu } : {}),

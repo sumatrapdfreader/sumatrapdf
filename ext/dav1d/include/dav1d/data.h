@@ -104,7 +104,7 @@ DAV1D_API int dav1d_data_wrap_user_data(Dav1dData *data,
  *
  * The reference count for data->m.user_data will be decremented (if it has been
  * initialized with dav1d_data_wrap_user_data). The $data object will be memset
- * to 0.
+ * to 0, with data->m reset to its default values.
  *
  * @param data Input context.
  */

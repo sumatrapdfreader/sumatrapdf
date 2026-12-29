@@ -3764,7 +3764,7 @@ cglobal prep_8tap_16bpc, 0, 8, 0, tmp, src, ss, w, h, mx, my
 %if ARCH_X86_32
     %define             tmp  esp+16*8
 %if STACK_ALIGNMENT < 16
-    mov          [esp+4*61], tmpq
+    mov          [esp+4*57], tmpq
 %endif
     pshufd               m1, m0, q0000
     pshufd               m2, m0, q1111
@@ -3884,11 +3884,11 @@ cglobal prep_8tap_16bpc, 0, 8, 0, tmp, src, ss, w, h, mx, my
     sub                  hd, 2
     jg .hv_loop
 %if STACK_ALIGNMENT < 16
-    mov                tmpq, [esp+4*61]
+    mov                tmpq, [esp+4*57]
     add                  r5, 8
     add                tmpq, 8
     mov                srcq, r5
-    mov          [esp+4*61], tmpq
+    mov          [esp+4*57], tmpq
 %else
     mov                tmpq, tmpmp
     add                  r5, 8
@@ -9595,7 +9595,7 @@ cglobal emu_edge_16bpc, 10, 13, 1, bw, bh, iw, ih, x, \
     cmp       reg_bottomext, bhq
     cmovns    reg_bottomext, r3
     cmp             topextq, bhq
-    cmovg           topextq, r3
+    cmovns          topextq, r3
  %if ARCH_X86_32
     mov                 r4m, reg_bottomext
     ;

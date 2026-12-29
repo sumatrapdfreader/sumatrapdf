@@ -1738,7 +1738,7 @@ function pal_pred_16bpc_neon, export=1
         push            {r4-r5, lr}
         ldr             r4,  [sp, #12]
         ldr             r5,  [sp, #16]
-        vld1.16         {q14}, [r2, :128]
+        vld1.16         {q14}, [r2, :64]
         clz             lr,  r4
         adr             r12, L(pal_pred_tbl)
         sub             lr,  lr,  #25

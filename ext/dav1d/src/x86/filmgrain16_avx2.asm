@@ -43,7 +43,6 @@ gen_ar0_shift: times 4 db 128
                times 4 db 32
                times 4 db 16
 pd_16:                 dd 16
-pd_m65536:             dd -65536
 pb_1:          times 4 db 1
 grain_max:     times 2 dw  511
                times 2 dw 2047
@@ -851,7 +850,7 @@ INIT_YMM avx2
     RET
 %endmacro
 
-cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
+cglobal fgy_32x32xn_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling, \
                                       grain_lut, unused, sby, see
 %define base r11-grain_min
     lea             r11, [grain_min]
@@ -859,7 +858,7 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     mov             r9d, [fg_dataq+FGData.clip_to_restricted_range]
     mov             r7d, [fg_dataq+FGData.scaling_shift]
     mov            sbyd, sbym
-    vpbroadcastd     m8, r9m
+    vpbroadcastw     m8, r9m
     shr             r6d, 11  ; is_12bpc
     vpbroadcastd     m9, [base+grain_min+r6*4]
     shlx           r10d, r9d, r6d
@@ -908,34 +907,19 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     ; scaling[src]
     mova             m0, [srcq+ 0]
     mova             m1, [srcq+32]
-    pand             m4, m8, m0
-    psrld            m3, m0, 16
-    mova             m6, m9
-    vpgatherdd       m2, [scalingq+m4-0], m9
-    pand             m3, m8
-    mova             m9, m6
-    vpgatherdd       m4, [scalingq+m3-2], m6
-    pand             m5, m8, m1
-    mova             m6, m9
-    vpgatherdd       m3, [scalingq+m5-0], m9
-    pblendw          m4, m2, 0x55
-    psrld            m2, m1, 16
-    mova             m9, m6
-    pand             m2, m8
-    vpgatherdd       m5, [scalingq+m2-2], m6
-    pblendw          m5, m3, 0x55
+    call .scaling
 
     ; noise = round2(scaling[src] * grain, scaling_shift)
-    pmaddubsw        m4, m11
-    pmaddubsw        m5, m11
-    paddw            m4, m4
-    paddw            m5, m5
-    pmulhrsw         m4, [grain_lutq+offxyq*2]
-    pmulhrsw         m5, [grain_lutq+offxyq*2+32]
+    pmaddubsw        m2, m11
+    pmaddubsw        m3, m11
+    paddw            m2, m2
+    paddw            m3, m3
+    pmulhrsw         m2, [grain_lutq+offxyq*2]
+    pmulhrsw         m3, [grain_lutq+offxyq*2+32]
 
     ; dst = clip_pixel(src, noise)
-    paddw            m0, m4
-    paddw            m1, m5
+    paddw            m0, m2
+    paddw            m1, m3
     pmaxsw           m0, m12
     pmaxsw           m1, m12
     pminsw           m0, m13
@@ -983,46 +967,31 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     ; scaling[src]
     mova             m0, [srcq+ 0]
     mova             m1, [srcq+32]
-    pand             m4, m8, m0
-    psrld            m3, m0, 16
-    mova             m6, m9
-    vpgatherdd       m2, [scalingq+m4-0], m9
-    pand             m3, m8
-    mova             m9, m6
-    vpgatherdd       m4, [scalingq+m3-2], m6
-    pand             m5, m8, m1
-    mova             m6, m9
-    vpgatherdd       m3, [scalingq+m5-0], m9
-    pblendw          m4, m2, 0x55
-    psrld            m2, m1, 16
-    mova             m9, m6
-    pand             m2, m8
-    vpgatherdd       m5, [scalingq+m2-2], m6
-    pblendw          m5, m3, 0x55
+    call .scaling
 
     ; grain = grain_lut[offy+y][offx+x]
-    movu             m3, [grain_lutq+offxyq*2]
+    movu             m4, [grain_lutq+offxyq*2]
     movd            xm6, [grain_lutq+left_offxyq*2]
-    punpcklwd       xm6, xm3
+    punpcklwd       xm6, xm4
     pmaddwd         xm6, xm7
     paddd           xm6, xm14
     psrad           xm6, 5
     packssdw        xm6, xm6
     pmaxsw          xm6, xm9
     pminsw          xm6, xm10
-    vpblendd         m3, m6, 0x01
+    vpblendd         m4, m6, 0x01
 
     ; noise = round2(scaling[src] * grain, scaling_shift)
-    pmaddubsw        m4, m11
-    pmaddubsw        m5, m11
-    paddw            m4, m4
-    paddw            m5, m5
-    pmulhrsw         m4, m3
-    pmulhrsw         m5, [grain_lutq+offxyq*2+32]
+    pmaddubsw        m2, m11
+    pmaddubsw        m3, m11
+    paddw            m2, m2
+    paddw            m3, m3
+    pmulhrsw         m2, m4
+    pmulhrsw         m3, [grain_lutq+offxyq*2+32]
 
     ; dst = clip_pixel(src, noise)
-    paddw            m0, m4
-    paddw            m1, m5
+    paddw            m0, m2
+    paddw            m1, m3
     pmaxsw           m0, m12
     pmaxsw           m1, m12
     pminsw           m0, m13
@@ -1098,22 +1067,7 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     ; scaling[src]
     mova             m0, [srcq+ 0]
     mova             m1, [srcq+32]
-    pand             m4, m8, m0
-    psrld            m3, m0, 16
-    mova             m6, m9
-    vpgatherdd       m2, [scalingq+m4-0], m9
-    pand             m3, m8
-    mova             m9, m6
-    vpgatherdd       m4, [scalingq+m3-2], m6
-    pand             m5, m8, m1
-    mova             m6, m9
-    vpgatherdd       m3, [scalingq+m5-0], m9
-    pblendw          m2, m4, 0xaa
-    psrld            m4, m1, 16
-    mova             m9, m6
-    pand             m4, m8
-    vpgatherdd       m5, [scalingq+m4-2], m6
-    pblendw          m3, m5, 0xaa
+    call .scaling
 
     ; grain = grain_lut[offy+y][offx+x]
     movu             m6, [grain_lutq+offxyq*2]
@@ -1196,8 +1150,8 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     xor             r7d, r6d
     rorx           seed, r7d, 1             ; updated (cur_seed << 16) | top_seed
 
-    DEFINE_ARGS dst, src, stride, fg_data, w, scaling, grain_lut, \
-                offx, offy, see, src_bak, left_offxy, top_offxy, topleft_offxy
+    DEFINE_ARGS dst, src, stride, topleft_offxy, w, scaling, grain_lut, \
+                offx, offy, see, src_bak, left_offxy, top_offxy
 
     lea  topleft_offxyd, [top_offxyq+32]
     lea     left_offxyd, [offyq+32]
@@ -1209,8 +1163,8 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     ; offxy=offy*stride+offx, (cur_offxy << 16) | top_offxy
     lea           offyd, [offyq+offxq*2+0x10001*747+32*82]
 
-    DEFINE_ARGS dst, src, stride, fg_data, w, scaling, grain_lut, \
-                h, offxy, see, src_bak, left_offxy, top_offxy, topleft_offxy
+    DEFINE_ARGS dst, src, stride, topleft_offxy, w, scaling, grain_lut, \
+                h, offxy, see, src_bak, left_offxy, top_offxy
 
     mov      grain_lutq, grain_lutmp
     mov              hd, hm
@@ -1220,22 +1174,7 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     ; scaling[src]
     mova             m0, [srcq+ 0]
     mova             m1, [srcq+32]
-    pand             m4, m8, m0
-    psrld            m3, m0, 16
-    mova             m6, m9
-    vpgatherdd       m2, [scalingq+m4-0], m9
-    pand             m3, m8
-    mova             m9, m6
-    vpgatherdd       m4, [scalingq+m3-2], m6
-    pand             m5, m8, m1
-    mova             m6, m9
-    vpgatherdd       m3, [scalingq+m5-0], m9
-    pblendw          m2, m4, 0xaa
-    psrld            m4, m1, 16
-    mova             m9, m6
-    pand             m4, m8
-    vpgatherdd       m5, [scalingq+m4-2], m6
-    pblendw          m3, m5, 0xaa
+    call .scaling
 
     ; grain = grain_lut[offy+y][offx+x]
     movu             m7, [grain_lutq+offxyq*2]
@@ -1317,6 +1256,20 @@ cglobal fgy_32x32xn_16bpc, 6, 14, 16, dst, src, stride, fg_data, w, scaling, \
     jl .loop_x_hv_overlap
 .end:
     RET
+; scaling[src] for the 32 pixels in m0 and m1, as words in m2 and m3,
+; using the scalar loads of VPGATHERBW
+.scaling:
+    pand             m4, m8, m0
+    pand             m5, m8, m1
+    vextracti128    xm6, m4, 1
+    VPGATHERBW      xm2, xm4, scalingq, r13, r14
+    VPGATHERBW      xm4, xm6, scalingq, r13, r14
+    vextracti128    xm6, m5, 1
+    VPGATHERBW      xm3, xm5, scalingq, r13, r14
+    VPGATHERBW      xm5, xm6, scalingq, r13, r14
+    vinserti128      m2, xm4, 1
+    vinserti128      m3, xm5, 1
+    ret
 
 %macro FGUV_FN 3 ; name, ss_hor, ss_ver
 cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling, \
@@ -1340,6 +1293,10 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
     vpbroadcastd    m13, [base+fg_max+r6*4]
     test           sbyd, sbyd
     setnz           r7b
+    or             r10d, -1
+    cmp byte [fg_dataq+FGData.overlap_flag], 0
+    cmovnz         r10d, sbyd
+    mov             r8m, r10d               ; sby, or -1 without overlap
     cmp byte [fg_dataq+FGData.chroma_scaling_from_luma], 0
     jne .csfl
 
@@ -1453,20 +1410,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
 %endif
 
     ; scaling[luma_src]
-    vpbroadcastd     m7, [pd_m65536]
-    pandn            m4, m7, m2
-    mova             m6, m7
-    vpgatherdd       m5, [scalingq+m4-0], m7
-    psrld            m2, 16
-    mova             m7, m6
-    vpgatherdd       m4, [scalingq+m2-2], m6
-    pblendw          m4, m5, 0x55
-    pandn            m5, m7, m3
-    mova             m6, m7
-    vpgatherdd       m2, [scalingq+m5-0], m7
-    psrld            m3, 16
-    vpgatherdd       m5, [scalingq+m3-2], m6
-    pblendw          m5, m2, 0x55
+    call m(fguv_32x32xn_i420_16bpc).scaling
 
     ; noise = round2(scaling[luma_src] * grain, scaling_shift)
     pmaddubsw        m4, m11
@@ -1523,9 +1467,8 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
     lea            srcq, [srcq+wq*2]
     lea            dstq, [dstq+wq*2]
     lea           lumaq, [lumaq+wq*(2<<%2)]
-    cmp byte [fg_dataq+FGData.overlap_flag], 0
-    je %%loop_x
-    cmp       dword r8m, 0 ; sby
+    cmp       dword r8m, 0
+    jl %%loop_x
     jne %%loop_x_hv_overlap
 
     ; horizontal overlap (without vertical overlap)
@@ -1598,20 +1541,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
 %endif
 
     ; scaling[luma_src]
-    vpbroadcastd     m7, [pd_m65536]
-    pandn            m4, m7, m2
-    mova             m6, m7
-    vpgatherdd       m5, [scalingq+m4-0], m7
-    psrld            m2, 16
-    mova             m7, m6
-    vpgatherdd       m4, [scalingq+m2-2], m6
-    pblendw          m4, m5, 0x55
-    pandn            m5, m7, m3
-    mova             m6, m7
-    vpgatherdd       m2, [scalingq+m5-0], m7
-    psrld            m3, 16
-    vpgatherdd       m5, [scalingq+m3-2], m6
-    pblendw          m5, m2, 0x55
+    call m(fguv_32x32xn_i420_16bpc).scaling
 
     ; grain = grain_lut[offy+y][offx+x]
     movu             m2, [grain_lutq+offxyq*2]
@@ -1813,20 +1743,7 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
 %endif
 
     ; scaling[luma_src]
-    vpbroadcastd     m7, [pd_m65536]
-    pandn            m4, m7, m2
-    mova             m6, m7
-    vpgatherdd       m5, [scalingq+m4-0], m7
-    psrld            m2, 16
-    mova             m7, m6
-    vpgatherdd       m4, [scalingq+m2-2], m6
-    pblendw          m4, m5, 0x55
-    pandn            m5, m7, m3
-    mova             m6, m7
-    vpgatherdd       m2, [scalingq+m5-0], m7
-    psrld            m3, 16
-    vpgatherdd       m5, [scalingq+m3-2], m6
-    pblendw          m5, m2, 0x55
+    call m(fguv_32x32xn_i420_16bpc).scaling
 
     ; grain = grain_lut[offy+y][offx+x]
     movu             m6, [grain_lutq+offxyq*2]
@@ -2027,21 +1944,10 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
     pand             m3, m10, [lumaq+32]
 %endif
 
+    mov           r13mp, r12
     ; scaling[luma_src]
-    vpbroadcastd     m7, [pd_m65536]
-    pandn            m4, m7, m2
-    mova             m6, m7
-    vpgatherdd       m5, [scalingq+m4-0], m7
-    psrld            m2, 16
-    mova             m7, m6
-    vpgatherdd       m4, [scalingq+m2-2], m6
-    pblendw          m4, m5, 0x55
-    pandn            m5, m7, m3
-    mova             m6, m7
-    vpgatherdd       m2, [scalingq+m5-0], m7
-    psrld            m3, 16
-    vpgatherdd       m5, [scalingq+m3-2], m6
-    pblendw          m5, m2, 0x55
+    call m(fguv_32x32xn_i420_16bpc).scaling
+    mov             r12, r13mp
 
     ; grain = grain_lut[offy+y][offx+x]
     movu             m0, [grain_lutq+offxyq*2]
@@ -2217,6 +2123,18 @@ cglobal fguv_32x32xn_i%1_16bpc, 6, 15, 16, dst, src, stride, fg_data, w, scaling
     %%FGUV_32x32xN_LOOP 0, %2, %3
 .end:
     RET
+%ifidn %1, 420
+.scaling:
+    vextracti128    xm6, m2, 1
+    vextracti128    xm7, m3, 1
+    VPGATHERBW      xm4, xm2, scalingq, r12, r3
+    VPGATHERBW      xm2, xm6, scalingq, r12, r3
+    VPGATHERBW      xm5, xm3, scalingq, r12, r3
+    VPGATHERBW      xm3, xm7, scalingq, r12, r3
+    vinserti128      m4, xm2, 1
+    vinserti128      m5, xm3, 1
+    ret
+%endif
 %endmacro
 
 GEN_GRAIN_UV_FN 420, 1, 1

@@ -197,7 +197,7 @@ void bitfn(dav1d_apply_grain_row)(const Dav1dFilmGrainDSPContext *const dsp,
         pixel *ptr = luma_src;
         for (int y = 0; y < bh; y++) {
             ptr[out->p.w] = ptr[out->p.w - 1];
-            ptr += PXSTRIDE(in->stride[0]) << ss_y;
+            ptr += PXSTRIDE(in->stride[0]) * ((ptrdiff_t)1 << ss_y);
         }
     }
 

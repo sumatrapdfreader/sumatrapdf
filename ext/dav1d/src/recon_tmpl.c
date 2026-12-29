@@ -46,6 +46,10 @@
 #include "src/tables.h"
 #include "src/wedge.h"
 
+/* With frame threading, the palette of a block is stored
+ * after the two 32-bit words of its block record. */
+#define frame_thread_pal(ts, p) ((pixel (*)[8]) &(ts)->frame_thread[p].b[2])
+
 static inline unsigned read_golomb(MsacContext *const msac) {
     int len = 0;
     unsigned val = 1;
@@ -313,7 +317,7 @@ static inline unsigned get_lo_ctx(const uint8_t *const levels,
         mag += levels[0 * stride + 2];
         *hi_mag = mag;
         mag += levels[0 * stride + 3] + levels[0 * stride + 4];
-        offset = 26 + (y > 1 ? 10 : y * 5);
+        offset = y > 1 ? 10 : y * 5;
     }
     return offset + (mag > 512 ? 4 : (mag + 64) >> 7);
 }
@@ -330,7 +334,9 @@ static int decode_coefs(Dav1dTaskContext *const t,
     const Dav1dFrameContext *const f = t->f;
     const int lossless = f->frame_hdr->segmentation.lossless[b->seg_id];
     const TxfmInfo *const t_dim = &dav1d_txfm_dimensions[tx];
+    const int tx_ctx = t_dim->ctx * 2 + chroma;
     const int dbg = DEBUG_BLOCK_INFO && plane && 0;
+    assert(!chroma || t_dim->max < TX_64X64);
 
     if (dbg)
         printf("Start: r=%d\n", ts->msac.rng);
@@ -406,6 +412,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     const int tx2dszctx = slw + slh;
     const enum TxClass tx_class = dav1d_tx_type_class[*txtp];
     const int is_1d = tx_class != TX_CLASS_2D;
+    assert(!is_1d || t_dim->max < TX_32X32);
     switch (tx2dszctx) {
 #define case_sz(sz, bin, ns, is_1d) \
     case sz: { \
@@ -428,7 +435,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     if (eob > 1) {
         const int eob_bin = eob - 2;
         uint16_t *const eob_hi_bit_cdf =
-            ts->cdf.coef.eob_hi_bit[t_dim->ctx][chroma][eob_bin];
+            ts->cdf.coef.eob_hi_bit[tx_ctx][eob_bin];
         const int eob_hi_bit = dav1d_msac_decode_bool_adapt(&ts->msac, eob_hi_bit_cdf);
         if (dbg)
             printf("Post-eob_hi_bit[%d][%d][%d][%d]: r=%d\n",
@@ -440,12 +447,11 @@ static int decode_coefs(Dav1dTaskContext *const t,
     assert(eob >= 0);
 
     // base tokens
-    uint16_t (*const eob_cdf)[4] = ts->cdf.coef.eob_base_tok[t_dim->ctx][chroma];
+    uint16_t (*const eob_cdf)[4] = ts->cdf.coef.eob_base_tok[tx_ctx];
     uint16_t (*const hi_cdf)[4] = ts->cdf.coef.br_tok[imin(t_dim->ctx, 3)][chroma];
     unsigned rc, dc_tok;
 
     if (eob) {
-        uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok[t_dim->ctx][chroma];
         uint8_t *const levels = t->scratch.levels; // bits 0-5: tok, 6-7: lo_tok
 
         /* eob */
@@ -548,6 +554,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
         const uint16_t *scan;
         switch (tx_class) {
         case TX_CLASS_2D: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_2d[tx_ctx];
             const unsigned nonsquare_tx = tx >= RTX_4X8;
             const uint8_t (*const lo_ctx_offsets)[5] =
                 dav1d_lo_ctx_offsets[nonsquare_tx + (tx & nonsquare_tx)];
@@ -559,6 +566,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
             DECODE_COEFS_CLASS(TX_CLASS_2D);
         }
         case TX_CLASS_H: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_1d[tx_ctx];
             const uint8_t (*const lo_ctx_offsets)[5] = NULL;
             const ptrdiff_t stride = 16;
             const unsigned shift = slh + 2, shift2 = 0;
@@ -567,6 +575,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
             DECODE_COEFS_CLASS(TX_CLASS_H);
         }
         case TX_CLASS_V: {
+            uint16_t (*const lo_cdf)[4] = ts->cdf.coef.base_tok_1d[tx_ctx];
             const uint8_t (*const lo_ctx_offsets)[5] = NULL;
             const ptrdiff_t stride = 16;
             const unsigned shift = slw + 2, shift2 = slh + 2;
@@ -607,7 +616,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
     }
 
     const int dc_sign_ctx = get_dc_sign_ctx(tx, a, l);
-    uint16_t *const dc_sign_cdf = ts->cdf.coef.dc_sign[chroma][dc_sign_ctx];
+    uint16_t *const dc_sign_cdf = ts->cdf.m.dc_sign[chroma][dc_sign_ctx];
     const int dc_sign = dav1d_msac_decode_bool_adapt(&ts->msac, dc_sign_cdf);
     if (dbg)
         printf("Post-dc_sign[%d][%d][%d]: r=%d\n",
@@ -634,7 +643,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
         cul_level = dc_tok;
         dc_dq >>= dq_shift;
         dc_dq = umin(dc_dq, cf_max + dc_sign);
-        cf[0] = (coef) (dc_sign ? -dc_dq : dc_dq);
+        cf[0] = (coef) apply_sign_bool(dc_dq, dc_sign);
 
         if (rc) ac_qm: {
             const unsigned ac_dq = dq_tbl[1];
@@ -662,7 +671,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
                 cul_level += tok;
                 dq >>= dq_shift;
                 dq_sat = umin(dq, cf_max + sign);
-                cf[rc] = (coef) (sign ? -dq_sat : dq_sat);
+                cf[rc] = (coef) apply_sign_bool(dq_sat, sign);
 
                 rc = rc_tok & 0x3ff;
             } while (rc);
@@ -683,7 +692,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
             assert(dc_dq <= cf_max);
         }
         cul_level = dc_tok;
-        cf[0] = (coef) (dc_sign ? -dc_dq : dc_dq);
+        cf[0] = (coef) apply_sign_bool(dc_dq, dc_sign);
 
         if (rc) ac_noqm: {
             const unsigned ac_dq = dq_tbl[1];
@@ -715,7 +724,7 @@ static int decode_coefs(Dav1dTaskContext *const t,
                     assert(dq <= cf_max);
                 }
                 cul_level += tok;
-                cf[rc] = (coef) (sign ? -dq : dq);
+                cf[rc] = (coef) apply_sign_bool(dq, sign);
 
                 rc = rc_tok & 0x3ff; // next non-zero rc, zero if eob
             } while (rc);
@@ -964,16 +973,19 @@ static int mc(Dav1dTaskContext *const t,
             w = f->bw * 4 >> ss_hor;
             h = f->bh * 4 >> ss_ver;
         }
-        if (dx < !!mx * 3 || dy < !!my * 3 ||
-            dx + bw4 * h_mul + !!mx * 4 > w ||
-            dy + bh4 * v_mul + !!my * 4 > h)
+        const int pre = filter_2d == FILTER_2D_BILINEAR ? 0 : 3;
+        const int post = pre + 1;
+        if (dx < !!mx * pre || dy < !!my * pre ||
+            dx + bw4 * h_mul + !!mx * post > w ||
+            dy + bh4 * v_mul + !!my * post > h)
         {
             pixel *const emu_edge_buf = bitfn(t->scratch.emu_edge);
-            f->dsp->mc.emu_edge(bw4 * h_mul + !!mx * 7, bh4 * v_mul + !!my * 7,
-                                w, h, dx - !!mx * 3, dy - !!my * 3,
+            f->dsp->mc.emu_edge(bw4 * h_mul + !!mx * (pre + post),
+                                bh4 * v_mul + !!my * (pre + post),
+                                w, h, dx - !!mx * pre, dy - !!my * pre,
                                 emu_edge_buf, 192 * sizeof(pixel),
                                 refp->p.data[pl], ref_stride);
-            ref = &emu_edge_buf[192 * !!my * 3 + !!mx * 3];
+            ref = &emu_edge_buf[192 * !!my * pre + !!mx * pre];
             ref_stride = 192 * sizeof(pixel);
         } else {
             ref = ((pixel *) refp->p.data[pl]) + PXSTRIDE(ref_stride) * dy + dx;
@@ -1217,8 +1229,7 @@ void bytefn(dav1d_recon_b_intra)(Dav1dTaskContext *const t, const enum BlockSize
                     pal_idx = t->scratch.pal_idx_y;
                 }
                 const pixel *const pal = t->frame_thread.pass ?
-                    f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                                        ((t->bx >> 1) + (t->by & 1))][0] :
+                    frame_thread_pal(ts, t->frame_thread.pass & 1)[0] :
                     bytefn(t->scratch.pal)[0];
                 f->dsp->ipred.pal_pred(dst, f->cur.stride[0], pal,
                                        pal_idx, bw4 * 4, bh4 * 4);
@@ -1398,8 +1409,7 @@ void bytefn(dav1d_recon_b_intra)(Dav1dTaskContext *const t, const enum BlockSize
                 if (t->frame_thread.pass) {
                     const int p = t->frame_thread.pass & 1;
                     assert(ts->frame_thread[p].pal_idx);
-                    pal = f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                                              ((t->bx >> 1) + (t->by & 1))];
+                    pal = frame_thread_pal(ts, p);
                     pal_idx = ts->frame_thread[p].pal_idx;
                     ts->frame_thread[p].pal_idx += cbw4 * cbh4 * 8;
                 } else {
@@ -1582,7 +1592,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
         4 * ((t->bx >> ss_hor) + (t->by >> ss_ver) * PXSTRIDE(f->cur.stride[1]));
     if (IS_KEY_OR_INTRA(f->frame_hdr)) {
         // intrabc
-        assert(!f->frame_hdr->super_res.enabled);
+        assert(f->frame_hdr->width[0] == f->frame_hdr->width[1]);
         res = mc(t, dst, NULL, f->cur.stride[0], bw4, bh4, t->bx, t->by, 0,
                  b->mv[0], &f->sr_cur, 0 /* unused */, FILTER_2D_BILINEAR);
         if (res) return res;
@@ -1664,9 +1674,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              bw4, bh4, t->bx - 1, t->by - 1, 1 + pl,
                              r[-1][t->bx - 1].mv.mv[0],
                              &f->refp[r[-1][t->bx - 1].ref.ref[0] - 1],
-                             r[-1][t->bx - 1].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? t->tl_4x4_filter :
-                                 f->frame_thread.b[((t->by - 1) * f->b4_stride) + t->bx - 1].filter2d);
+                             r[-1][t->bx - 1].ref.ref[0] - 1, t->tl_4x4_filter);
                     if (res) return res;
                 }
                 v_off = 2 * PXSTRIDE(f->cur.stride[1]);
@@ -1680,9 +1688,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              f->cur.stride[1], bw4, bh4, t->bx - 1,
                              t->by, 1 + pl, r[0][t->bx - 1].mv.mv[0],
                              &f->refp[r[0][t->bx - 1].ref.ref[0] - 1],
-                             r[0][t->bx - 1].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? left_filter_2d :
-                                 f->frame_thread.b[(t->by * f->b4_stride) + t->bx - 1].filter2d);
+                             r[0][t->bx - 1].ref.ref[0] - 1, left_filter_2d);
                     if (res) return res;
                 }
                 h_off = 2;
@@ -1695,9 +1701,7 @@ int bytefn(dav1d_recon_b_inter)(Dav1dTaskContext *const t, const enum BlockSize 
                              f->cur.stride[1], bw4, bh4, t->bx, t->by - 1,
                              1 + pl, r[-1][t->bx].mv.mv[0],
                              &f->refp[r[-1][t->bx].ref.ref[0] - 1],
-                             r[-1][t->bx].ref.ref[0] - 1,
-                             t->frame_thread.pass != 2 ? top_filter_2d :
-                                 f->frame_thread.b[((t->by - 1) * f->b4_stride) + t->bx].filter2d);
+                             r[-1][t->bx].ref.ref[0] - 1, top_filter_2d);
                     if (res) return res;
                 }
                 v_off = 2 * PXSTRIDE(f->cur.stride[1]);
@@ -2016,7 +2020,7 @@ void bytefn(dav1d_filter_sbrow_deblock_rows)(Dav1dFrameContext *const f, const i
     {
         bytefn(dav1d_loopfilter_sbrow_rows)(f, p, mask, sby);
     }
-    if (f->seq_hdr->cdef || f->lf.restore_planes) {
+    if (f->lf.cdef_planes || f->lf.restore_planes) {
         // Store loop filtered pixels required by CDEF / LR
         bytefn(dav1d_copy_lpf)(f, p, sby);
     }
@@ -2024,7 +2028,6 @@ void bytefn(dav1d_filter_sbrow_deblock_rows)(Dav1dFrameContext *const f, const i
 
 void bytefn(dav1d_filter_sbrow_cdef)(Dav1dTaskContext *const tc, const int sby) {
     const Dav1dFrameContext *const f = tc->f;
-    if (!(f->c->inloop_filters & DAV1D_INLOOPFILTER_CDEF)) return;
     const int sbsz = f->sb_step;
     const int y = sby * sbsz * 4;
     const int ss_ver = f->cur.p.layout == DAV1D_PIXEL_LAYOUT_I420;
@@ -2100,7 +2103,7 @@ void bytefn(dav1d_filter_sbrow_lr)(Dav1dFrameContext *const f, const int sby) {
 void bytefn(dav1d_filter_sbrow)(Dav1dFrameContext *const f, const int sby) {
     bytefn(dav1d_filter_sbrow_deblock_cols)(f, sby);
     bytefn(dav1d_filter_sbrow_deblock_rows)(f, sby);
-    if (f->seq_hdr->cdef)
+    if (f->lf.cdef_planes)
         bytefn(dav1d_filter_sbrow_cdef)(f->c->tc, sby);
     if (f->frame_hdr->width[0] != f->frame_hdr->width[1])
         bytefn(dav1d_filter_sbrow_resize)(f, sby);
@@ -2139,11 +2142,8 @@ void bytefn(dav1d_copy_pal_block_y)(Dav1dTaskContext *const t,
                                     const int bw4, const int bh4)
 
 {
-    const Dav1dFrameContext *const f = t->f;
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][0] :
-        bytefn(t->scratch.pal)[0];
+        frame_thread_pal(t->ts, 1)[0] : bytefn(t->scratch.pal)[0];
     for (int x = 0; x < bw4; x++)
         memcpy(bytefn(t->al_pal)[0][bx4 + x][0], pal, 8 * sizeof(pixel));
     for (int y = 0; y < bh4; y++)
@@ -2155,11 +2155,8 @@ void bytefn(dav1d_copy_pal_block_uv)(Dav1dTaskContext *const t,
                                      const int bw4, const int bh4)
 
 {
-    const Dav1dFrameContext *const f = t->f;
     const pixel (*const pal)[8] = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))] :
-        bytefn(t->scratch.pal);
+        frame_thread_pal(t->ts, 1) : bytefn(t->scratch.pal);
     // see aomedia bug 2183 for why we use luma coordinates here
     for (int pl = 1; pl <= 2; pl++) {
         for (int x = 0; x < bw4; x++)
@@ -2226,9 +2223,7 @@ void bytefn(dav1d_read_pal_plane)(Dav1dTaskContext *const t, Av1Block *const b,
 
     // parse new entries
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][pl] :
-        bytefn(t->scratch.pal)[pl];
+        frame_thread_pal(ts, 1)[pl] : bytefn(t->scratch.pal)[pl];
     if (i < pal_sz) {
         const int bpc = BITDEPTH == 8 ? 8 : f->cur.p.bpc;
         int prev = pal[i++] = dav1d_msac_decode_bools(&ts->msac, bpc);
@@ -2284,9 +2279,7 @@ void bytefn(dav1d_read_pal_uv)(Dav1dTaskContext *const t, Av1Block *const b,
     Dav1dTileState *const ts = t->ts;
     const Dav1dFrameContext *const f = t->f;
     pixel *const pal = t->frame_thread.pass ?
-        f->frame_thread.pal[((t->by >> 1) + (t->bx & 1)) * (f->b4_stride >> 1) +
-                            ((t->bx >> 1) + (t->by & 1))][2] :
-        bytefn(t->scratch.pal)[2];
+        frame_thread_pal(ts, 1)[2] : bytefn(t->scratch.pal)[2];
     const int bpc = BITDEPTH == 8 ? 8 : f->cur.p.bpc;
     if (dav1d_msac_decode_bool_equi(&ts->msac)) {
         const int bits = bpc - 4 + dav1d_msac_decode_bools(&ts->msac, 2);
@@ -2294,7 +2287,10 @@ void bytefn(dav1d_read_pal_uv)(Dav1dTaskContext *const t, Av1Block *const b,
         const int max = (1 << bpc) - 1;
         for (int i = 1; i < b->pal_sz[1]; i++) {
             int delta = dav1d_msac_decode_bools(&ts->msac, bits);
-            if (delta && dav1d_msac_decode_bool_equi(&ts->msac)) delta = -delta;
+            if (delta) {
+                const int sign = dav1d_msac_decode_bool_equi(&ts->msac);
+                delta = apply_sign_bool(delta, sign);
+            }
             prev = pal[i] = (prev + delta) & max;
         }
     } else {

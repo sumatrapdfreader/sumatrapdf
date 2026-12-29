@@ -3969,7 +3969,7 @@ cglobal pal_pred_16bpc, 4, 5, 6, dst, stride, pal, idx, w, h
 %if ARCH_X86_32
     %define              hd  r2d
 %endif
-    mova                 m4, [palq]
+    movu                 m4, [palq]
     LEA                  r2, pal_pred_16bpc_ssse3_table
     tzcnt                wd, wm
     pshufb               m4, [base+pal_pred_shuf]

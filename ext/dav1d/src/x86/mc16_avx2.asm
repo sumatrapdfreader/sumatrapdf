@@ -610,8 +610,10 @@ INIT_YMM avx2
     jg .hv_w2_loop
     RET
 .hv_w4:
-    pmullw              xm0, xm4, [srcq+ssq*0-8]
-    pmullw              xm1, xm5, [srcq+ssq*0-6]
+    movddup             xm0, [srcq+ssq*0+0]
+    movddup             xm1, [srcq+ssq*0+2]
+    pmullw              xm0, xm4
+    pmullw              xm1, xm5
     paddw               xm0, xm3
     paddw               xm0, xm1
     psrlw               xm0, 2
@@ -6522,7 +6524,7 @@ cglobal emu_edge_16bpc, 10, 13, 1, bw, bh, iw, ih, x, y, dst, dstride, src, sstr
     cmp          bottomextq, bhq
     cmovns       bottomextq, r3
     cmp             topextq, bhq
-    cmovg           topextq, r3
+    cmovns          topextq, r3
 
     ; right_ext = iclip(x + bw - iw, 0, bw - 1)
     lea           rightextq, [xq+bwq]

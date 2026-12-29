@@ -1,3 +1,40 @@
+Changes for 1.6.0 'Concorde':
+-----------------------------
+
+1.6.0 is a release of dav1d, focused on threading and maintenance:
+ - Rework the task scheduler to be mostly lock-free: explicit memory ordering
+   for progress tracking, a lock-free pending-task stack, and removal of the
+   per-frame mutex
+ - Reduce spurious thread wakeups, only signaling other threads when work is
+   actually available
+ - Improve frame threading throughput by creating loop filter masks in the
+   reconstruction pass, and reduce cross-frame waits and false sharing
+ - Fix rare task scheduling flaws that could stall or deadlock decoding
+ - Significant reduction in memory usage of frame threading block data,
+   loop filter levels and CDFs
+ - Skip CDEF work and synchronization on frames that don't use it
+ - Skip loop filter work on empty edge masks
+ - Optimize refmvs and palette color resolution
+ - AArch64: optimize film grain, and high bitdepth ipred_filter, MC and warp
+ - x86: optimize inter mask edges computation and AVX2 film grain, and avoid
+   store-to-load forwarding stalls in msac assembly
+ - Report event flags with the picture that is returned
+ - Fix the output of spatial layers, notably without temporal delimiters
+ - Report all decoding errors, with the correct data props, including for
+   frames missing tile data or showing a frame that failed to decode
+ - Fix a stack corruption crash in high bitdepth MC on x86-32 with unaligned
+   stacks (notably Windows)
+ - Fix out-of-bounds accesses with negative strides, in x86 emu_edge, and
+   when film grain is applied between pictures with different strides
+ - Fix a user data leak when sending empty data, and a missing clip in
+   x86-32 10bpc IDCT
+ - Reject frame dimensions exceeding the sequence header maximums, and tile
+   groups ending beyond the number of tiles
+ - Use the C11 atomics provided by MSVC
+ - CLI: add --help, improve the usage text, stricter argument parsing, and
+   better error messages in the failure paths
+
+
 Changes for 1.5.5 'Sonic':
 --------------------------
 

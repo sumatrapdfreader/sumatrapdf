@@ -720,8 +720,10 @@ cglobal put_bilin_16bpc, 4, 8, 13, dst, ds, src, ss, w, h, mxy
     jg .hv_w2_loop
     RET
 .hv_w4:
-    pmullw             xmm0, xm4, [srcq+ssq*0-8]
-    pmullw             xmm1, xm5, [srcq+ssq*0-6]
+    movddup            xmm0, [srcq+ssq*0+0]
+    movddup            xmm1, [srcq+ssq*0+2]
+    pmullw             xmm0, xm4
+    pmullw             xmm1, xm5
     paddw              xmm0, xm6
     paddw              xmm0, xmm1
     psrlw              xmm0, 2

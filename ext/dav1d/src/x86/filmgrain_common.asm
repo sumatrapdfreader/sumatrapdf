@@ -44,3 +44,23 @@ struc FGData
 endstruc
 
 cextern gaussian_sequence
+
+%macro VPGATHERBW 5 ; dst, src, base, tmp_gpr[x2]
+    pxor             %1, %1
+%assign %%idx 0
+%rep 4
+    movd        %5 %+ d, %2
+%if %%idx == 0
+    pshuflw          %2, %2, q3232
+%elif %%idx == 2
+    punpckhqdq       %2, %2
+%elif %%idx == 4
+    psrlq            %2, 32
+%endif
+    movzx       %4 %+ d, %5 %+ w
+    shr         %5 %+ d, 16
+    pinsrb           %1, [%3+%4], %%idx*2
+    pinsrb           %1, [%3+%5], %%idx*2+2
+%assign %%idx %%idx+2
+%endrep
+%endmacro

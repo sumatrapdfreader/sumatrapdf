@@ -46,8 +46,8 @@ static void backup_lpf(const Dav1dFrameContext *const f,
                        const int h, const int ss_hor, const int lr_backup)
 {
     const int cdef_backup = !lr_backup;
-    const int dst_w = f->frame_hdr->super_res.enabled ?
-                      (f->frame_hdr->width[1] + ss_hor) >> ss_hor : src_w;
+    const int resize = f->frame_hdr->width[0] != f->frame_hdr->width[1];
+    const int dst_w = resize ? (f->frame_hdr->width[1] + ss_hor) >> ss_hor : src_w;
 
     // The first stripe of the frame is shorter by 8 luma pixel rows.
     int stripe_h = ((64 << (cdef_backup & sb128)) - 8 * !row) >> ss_ver;
@@ -70,7 +70,7 @@ static void backup_lpf(const Dav1dFrameContext *const f,
         dst += 4 * PXSTRIDE(dst_stride);
     }
 
-    if (lr_backup && (f->frame_hdr->width[0] != f->frame_hdr->width[1])) {
+    if (lr_backup && resize) {
         while (row + stripe_h <= row_h) {
             const int n_lines = 4 - (row + stripe_h + 1 == h);
             f->dsp->mc.resize(dst, dst_stride, src, src_stride,
@@ -118,8 +118,9 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
 
     // TODO Also check block level restore type to reduce copying.
     const int restore_planes = f->lf.restore_planes;
+    const int cdef_planes = have_tt ? f->lf.cdef_planes : 0;
 
-    if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_Y) {
+    if ((cdef_planes & 1) || (restore_planes & LR_RESTORE_Y)) {
         const int h = f->cur.p.h;
         const int w = f->bw << 2;
         const int row_h = imin((sby + 1) << (6 + f->seq_hdr->sb128), h - 1);
@@ -128,14 +129,14 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
             backup_lpf(f, dst[0], lr_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
                        0, f->seq_hdr->sb128, y_stripe, row_h, w, h, 0, 1);
-        if (have_tt && resize) {
+        if (resize && (cdef_planes & 1)) {
             const ptrdiff_t cdef_off_y = sby * 4 * PXSTRIDE(src_stride[0]);
             backup_lpf(f, f->lf.cdef_lpf_line[0] + cdef_off_y, src_stride[0],
                        src[0] - offset * PXSTRIDE(src_stride[0]), src_stride[0],
                        0, f->seq_hdr->sb128, y_stripe, row_h, w, h, 0, 0);
         }
     }
-    if ((f->seq_hdr->cdef || restore_planes & (LR_RESTORE_U | LR_RESTORE_V)) &&
+    if (((cdef_planes & 2) || (restore_planes & (LR_RESTORE_U | LR_RESTORE_V))) &&
         f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400)
     {
         const int ss_ver = f->sr_cur.p.p.layout == DAV1D_PIXEL_LAYOUT_I420;
@@ -146,25 +147,25 @@ void bytefn(dav1d_copy_lpf)(Dav1dFrameContext *const f,
         const int offset_uv = offset >> ss_ver;
         const int y_stripe = (sby << ((6 - ss_ver) + f->seq_hdr->sb128)) - offset_uv;
         const ptrdiff_t cdef_off_uv = sby * 4 * PXSTRIDE(src_stride[1]);
-        if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_U) {
+        if ((cdef_planes & 2) || (restore_planes & LR_RESTORE_U)) {
             if (restore_planes & LR_RESTORE_U || !resize)
                 backup_lpf(f, dst[1], lr_stride[1],
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize)
+            if (resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[1] + cdef_off_uv, src_stride[1],
                            src[1] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 0);
         }
-        if (f->seq_hdr->cdef || restore_planes & LR_RESTORE_V) {
+        if ((cdef_planes & 2) || (restore_planes & LR_RESTORE_V)) {
             if (restore_planes & LR_RESTORE_V || !resize)
                 backup_lpf(f, dst[2], lr_stride[1],
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
                            row_h, w, h, ss_hor, 1);
-            if (have_tt && resize)
+            if (resize && (cdef_planes & 2))
                 backup_lpf(f, f->lf.cdef_lpf_line[2] + cdef_off_uv, src_stride[1],
                            src[2] - offset_uv * PXSTRIDE(src_stride[1]),
                            src_stride[1], ss_ver, f->seq_hdr->sb128, y_stripe,
@@ -203,6 +204,7 @@ static inline void filter_plane_cols_y(const Dav1dFrameContext *const f,
             hmask[1] = mask[x][1][1];
             hmask[2] = mask[x][2][1];
         }
+        if (!(hmask[0] | hmask[1] | hmask[2])) continue;
         hmask[3] = 0;
         loop_filter_sb(&dst[x * 4], ls, hmask, &lvl[x], b4_stride,
                        &f->lf.lim_lut, endy4 - starty4 HIGHBD_CALL_SUFFIX);
@@ -234,6 +236,7 @@ static inline void filter_plane_rows_y(const Dav1dFrameContext *const f,
             mask[y][2][0] | ((unsigned) mask[y][2][1] << 16),
             0,
         };
+        if (!(vmask[0] | vmask[1] | vmask[2])) continue;
         loop_filter_sb(dst, ls, vmask, (const uint8_t(*)[2]) &lvl[0][1],
                        b4_stride, &f->lf.lim_lut, w HIGHBD_CALL_SUFFIX);
     }
@@ -267,6 +270,7 @@ static inline void filter_plane_cols_uv(const Dav1dFrameContext *const f,
             hmask[0] = mask[x][0][1];
             hmask[1] = mask[x][1][1];
         }
+        if (!(hmask[0] | hmask[1])) continue;
         hmask[2] = 0;
         loop_filter_sb(&u[x * 4], ls, hmask, &lvl[x], b4_stride,
                        &f->lf.lim_lut, endy4 - starty4 HIGHBD_CALL_SUFFIX);
@@ -301,6 +305,7 @@ static inline void filter_plane_rows_uv(const Dav1dFrameContext *const f,
             mask[y][1][0] | ((unsigned) mask[y][1][1] << (16 >> ss_hor)),
             0,
         };
+        if (!(vmask[0] | vmask[1])) continue;
         loop_filter_sb(&u[off_l], ls, vmask, lvl, b4_stride,
                        &f->lf.lim_lut, w HIGHBD_CALL_SUFFIX);
         loop_filter_sb(&v[off_l], ls, vmask, (const uint8_t(*)[2]) &lvl[0][1],
@@ -325,6 +330,9 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
     const unsigned vmax = 1U << vmask, hmax = 1U << hmask;
     const unsigned endy4 = starty4 + imin(f->h4 - sby * sbsz, sbsz);
     const unsigned uv_endy4 = (endy4 + ss_ver) >> ss_ver;
+    const int has_lf_chroma =
+        f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v;
+    assert(!has_lf_chroma || f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400);
 
     // fix lpf strength at tile col boundaries
     const uint8_t *lpf_y = &f->lf.tx_lpf_right_edge[0][sby << sbl2];
@@ -347,7 +355,7 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
             y_hmask[imin(idx, lpf_y[y - starty4])][sidx] |= smask;
         }
 
-        if (f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400) {
+        if (has_lf_chroma) {
             uint16_t (*const uv_hmask)[2] = lflvl[x].filter_uv[0][cbx4];
             for (unsigned y = starty4 >> ss_ver, uv_mask = 1 << y; y < uv_endy4;
                  y++, uv_mask <<= 1)
@@ -367,9 +375,9 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
     // fix lpf strength at tile row boundaries
     if (start_of_tile_row) {
         const BlockContext *a;
-        for (x = 0, a = &f->a[f->sb128w * (start_of_tile_row - 1)];
-             x < f->sb128w; x++, a++)
-        {
+        const int tile_row = start_of_tile_row - 1 +
+            (f->lf.mask_pass == 2) * f->frame_hdr->tiling.rows;
+        for (x = 0, a = &f->a[f->sb128w * tile_row]; x < f->sb128w; x++, a++) {
             uint16_t (*const y_vmask)[2] = lflvl[x].filter_y[1][starty4];
             const unsigned w = imin(32, f->w4 - (x << 5));
             for (unsigned mask = 1, i = 0; i < w; mask <<= 1, i++) {
@@ -383,7 +391,7 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
                 y_vmask[imin(idx, a->tx_lpf_y[i])][sidx] |= smask;
             }
 
-            if (f->cur.p.layout != DAV1D_PIXEL_LAYOUT_I400) {
+            if (has_lf_chroma) {
                 const unsigned cw = (w + ss_hor) >> ss_hor;
                 uint16_t (*const uv_vmask)[2] = lflvl[x].filter_uv[1][starty4 >> ss_ver];
                 for (unsigned uv_mask = 1, i = 0; i < cw; uv_mask <<= 1, i++) {
@@ -408,15 +416,16 @@ void bytefn(dav1d_loopfilter_sbrow_cols)(const Dav1dFrameContext *const f,
                             imin(32, f->w4 - x * 32), starty4, endy4);
     }
 
-    if (!f->frame_hdr->loopfilter.level_u && !f->frame_hdr->loopfilter.level_v)
+    if (!has_lf_chroma)
         return;
 
     ptrdiff_t uv_off;
-    level_ptr = f->lf.level[1] + f->b4_stride * (sby * sbsz >> ss_ver);
+    const ptrdiff_t uv_b4_stride = f->b4_stride >> ss_hor;
+    level_ptr = f->lf.level[1] + uv_b4_stride * (sby * sbsz >> ss_ver);
     for (uv_off = 0, have_left = 0, x = 0; x < f->sb128w;
          x++, have_left = 1, uv_off += 128 >> ss_hor, level_ptr += 32 >> ss_hor)
     {
-        filter_plane_cols_uv(f, have_left, level_ptr, f->b4_stride,
+        filter_plane_cols_uv(f, have_left, level_ptr, uv_b4_stride,
                              lflvl[x].filter_uv[0],
                              &p[1][uv_off], &p[2][uv_off], f->cur.stride[1],
                              (imin(32, f->w4 - x * 32) + ss_hor) >> ss_hor,
@@ -447,15 +456,16 @@ void bytefn(dav1d_loopfilter_sbrow_rows)(const Dav1dFrameContext *const f,
                             imin(32, f->w4 - x * 32), starty4, endy4);
     }
 
-    if (!f->frame_hdr->loopfilter.level_u && !f->frame_hdr->loopfilter.level_v)
+    if (!(f->frame_hdr->loopfilter.level_u | f->frame_hdr->loopfilter.level_v))
         return;
 
     ptrdiff_t uv_off;
-    level_ptr = f->lf.level[1] + f->b4_stride * (sby * sbsz >> ss_ver);
+    const ptrdiff_t uv_b4_stride = f->b4_stride >> ss_hor;
+    level_ptr = f->lf.level[1] + uv_b4_stride * (sby * sbsz >> ss_ver);
     for (uv_off = 0, x = 0; x < f->sb128w;
          x++, uv_off += 128 >> ss_hor, level_ptr += 32 >> ss_hor)
     {
-        filter_plane_rows_uv(f, have_top, level_ptr, f->b4_stride,
+        filter_plane_rows_uv(f, have_top, level_ptr, uv_b4_stride,
                              lflvl[x].filter_uv[1],
                              &p[1][uv_off], &p[2][uv_off], f->cur.stride[1],
                              (imin(32, f->w4 - x * 32) + ss_hor) >> ss_hor,

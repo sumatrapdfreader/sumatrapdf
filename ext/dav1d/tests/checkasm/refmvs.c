@@ -73,7 +73,7 @@ static inline void gen_tmv(refmvs_temporal_block *const rb, const uint8_t *const
             const int min = get_min_mv_val(i);
             const int max = get_min_mv_val(i + 1);
             const int val = min + rnd() % (max - min);
-            rb->mv.x = iclip(val * ref2ref[rb->ref], -(1 << 15), (1 << 15) - 1);
+            rb->mv.x = iclip(val * ref2ref[rb->ref], -4095, 4095);
             break;
         }
     }
@@ -84,7 +84,7 @@ static inline void gen_tmv(refmvs_temporal_block *const rb, const uint8_t *const
             const int min = get_min_mv_val(i);
             const int max = get_min_mv_val(i + 1);
             const int val = min + rnd() % (max - min);
-            rb->mv.y = iclip(val * ref2ref[rb->ref], -(1 << 15), (1 << 15) - 1);
+            rb->mv.y = iclip(val * ref2ref[rb->ref], -4095, 4095);
             break;
         }
     }

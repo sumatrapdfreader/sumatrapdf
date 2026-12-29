@@ -109,6 +109,7 @@ struct Dav1dContext {
     Dav1dMemPool *frame_hdr_pool;
     Dav1dRef *frame_hdr_ref;
     Dav1dFrameHeader *frame_hdr;
+    Dav1dDataProps frame_hdr_props;
 
     Dav1dRef *content_light_ref;
     Dav1dContentLightLevel *content_light;
@@ -133,11 +134,14 @@ struct Dav1dContext {
     struct TaskThreadData {
         pthread_mutex_t lock;
         pthread_cond_t cond;
-        atomic_uint first;
+        unsigned first;
+        unsigned first_seq; // 31-bit decode order sequence number of the first frame
         unsigned cur;
         // This is used for delayed reset of the task cur pointer when
         // such operation is needed but the thread doesn't enter a critical
         // section (typically when executing the next sbrow task locklessly).
+        // It holds the sequence number of the oldest frame pending a reset,
+        // or UINT_MAX if there's none.
         // See src/thread_task.c:reset_task_cur().
         atomic_uint reset_task_cur;
         atomic_int cond_signaled;
@@ -191,9 +195,14 @@ struct Dav1dContext {
     enum Dav1dInloopFilterType inloop_filters;
     enum Dav1dDecodeFrameType decode_frame_type;
     int drain;
-    enum PictureFlags frame_flags;
     enum Dav1dEventFlags event_flags;
+    Dav1dRef *out_seq_hdr_ref; // sequence header of the last returned picture
+    unsigned temporal_unit;
+    int64_t tu_timestamp;
+    int tu_delimiter;
+    int tu_spatial_id; // lowest spatial_id that can follow in the temporal unit
     Dav1dDataProps cached_error_props;
+    Dav1dDataProps error_props;
     int cached_error;
 
     Dav1dLogger logger;
@@ -203,7 +212,6 @@ struct Dav1dContext {
 };
 
 struct Dav1dTask {
-    unsigned frame_idx;         // frame thread id
     enum TaskType type;         // task work
     int sby;                    // sbrow
 
@@ -214,7 +222,7 @@ struct Dav1dTask {
 };
 
 struct Dav1dFrameContext {
-    Dav1dRef *seq_hdr_ref;
+    ALIGN(Dav1dRef *seq_hdr_ref, 64);
     Dav1dSequenceHeader *seq_hdr;
     Dav1dRef *frame_hdr_ref;
     Dav1dFrameHeader *frame_hdr;
@@ -276,19 +284,17 @@ struct Dav1dFrameContext {
 
     struct {
         int next_tile_row[2 /* 0: reconstruction, 1: entropy */];
+        unsigned entropy_refs;
         atomic_int entropy_progress;
         atomic_int deblock_progress; // in sby units
         atomic_uint *frame_progress, *copy_lpf_progress;
-        // indexed using t->by * f->b4_stride + t->bx
-        Av1Block *b;
         int16_t *cbi; /* bits 0-4: txtp, bits 5-15: eob */
-        // indexed using (t->by >> 1) * (f->b4_stride >> 1) + (t->bx >> 1)
-        pixel (*pal)[3 /* plane */][8 /* idx */];
         // iterated over inside tile state
+        uint32_t /* Av1Block, palettes */ *b;
         uint8_t *pal_idx;
         coef *cf;
         int prog_sz;
-        int cbi_sz, pal_sz, pal_idx_sz, cf_sz;
+        int b_sz, cbi_sz, pal_idx_sz, cf_sz;
         // start offsets per tile
         unsigned *tile_start_off;
     } frame_thread;
@@ -298,10 +304,12 @@ struct Dav1dFrameContext {
         uint8_t (*level[2])[2];
         Av1Filter *mask;
         Av1Restoration *lr_mask;
-        int mask_sz /* w*h */, lr_mask_sz;
+        int mask_sz /* w*h */, lr_mask_sz, level_sz;
+        int mask_pass;
         int cdef_buf_plane_sz[2]; /* stride*sbh*4 */
         int cdef_buf_sbh;
         int lr_buf_plane_sz[2]; /* (stride*sbh*4) << sb128 if n_tc > 1, else stride*4 */
+        int lr_buf_lines;
         int re_sz /* h */;
         Av1FilterLUT lim_lut;
         ALIGN(uint8_t lvl[8 /* seg_id */][4 /* dir */][8 /* ref */][2 /* is_gmv */], 16);
@@ -317,32 +325,28 @@ struct Dav1dFrameContext {
         int start_of_tile_row_sz;
         int need_cdef_lpf_copy;
         pixel *p[3], *sr_p[3];
+        int cdef_planes; // bit 0: Y, bit 1: UV (matches enum Backup2x8Flags)
         int restore_planes; // enum LrRestorePlanes
     } lf;
 
     struct {
-        pthread_mutex_t lock;
         pthread_cond_t cond;
         struct TaskThreadData *ttd;
         struct Dav1dTask *tasks, *tile_tasks[2], init_task;
         int num_tasks, num_tile_tasks;
         atomic_int init_done;
-        atomic_int done[2];
+        int done[2];
         int retval;
-        int update_set; // whether we need to update CDF reference
         atomic_int error;
-        atomic_int task_counter;
-        struct Dav1dTask *task_head, *task_tail;
+        int task_counter;
+        struct Dav1dTask *taskq;
         // Points to the task directly before the cur pointer in the queue.
         // This cur pointer is theoretical here, we actually keep track of the
         // "prev_t" variable. This is needed to not loose the tasks in
         // [head;cur-1] when picking one for execution.
         struct Dav1dTask *task_cur_prev;
-        struct { // async task insertion
-            atomic_int merge;
-            pthread_mutex_t lock;
-            Dav1dTask *head, *tail;
-        } pending_tasks;
+        atomic_uintptr_t pending_tasks; // async task insertion
+        unsigned seq; // decode order sequence number, see first_seq
     } task_thread;
 
     // threading (refer to tc[] for per-thread things)
@@ -363,15 +367,18 @@ struct Dav1dTileState {
 
     // in sby units, TILE_ERROR after a decoding error
     atomic_int progress[2 /* 0: reconstruction, 1: entropy */];
-    struct {
-        uint8_t *pal_idx;
-        int16_t *cbi;
-        coef *cf;
-    } frame_thread[2 /* 0: reconstruction, 1: entropy */];
 
     // in fullpel units, [0] = Y, [1] = UV, used for progress requirements
     // each entry is one tile-sbrow; middle index is refidx
     int (*lowest_pixel)[7][2];
+
+    // one cache line per pass to avoid false sharing
+    struct {
+        ALIGN(uint8_t *pal_idx, 64);
+        uint32_t /* Av1Block, palettes */ *b;
+        int16_t *cbi;
+        coef *cf;
+    } frame_thread[2 /* 0: reconstruction, 1: entropy */];
 
     uint16_t dqmem[DAV1D_MAX_SEGMENTS][3 /* plane */][2 /* dc/ac */];
     const uint16_t (*dq)[3][2];
@@ -440,6 +447,7 @@ struct Dav1dTaskContext {
                 };
             };
         };
+        ALIGN(uint8_t txa[2 /* edge */][2 /* txsz, step */][32 /* y */][32 /* x */], 64);
     } scratch;
 
     Dav1dWarpedMotionParams warpmv;

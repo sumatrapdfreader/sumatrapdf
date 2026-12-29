@@ -45,13 +45,12 @@ static void add_spatial_candidate(refmvs_candidate *const mvstack, int *const cn
                                   int *const have_newmv_match,
                                   int *const have_refmv_match)
 {
-    if (b->mv.mv[0].n == INVALID_MV) return; // intra block, no intrabc
-
     if (ref.ref[1] == -1) {
         for (int n = 0; n < 2; n++) {
             if (b->ref.ref[n] == ref.ref[0]) {
                 const mv cand_mv = ((b->mf & 1) && gmv[0].n != INVALID_MV) ?
                                    gmv[0] : b->mv.mv[n];
+                if (cand_mv.n == INVALID_MV) return;
 
                 *have_refmv_match = 1;
                 *have_newmv_match |= b->mf >> 1;
@@ -237,6 +236,10 @@ static void add_temporal_candidate(const refmvs_frame *const rf,
     }
 }
 
+static inline mv mv_apply_sign_bool(const mv v, const int s) {
+    return (mv) { .y = apply_sign_bool(v.y, s), .x = apply_sign_bool(v.x, s) };
+}
+
 static void add_compound_extended_candidate(refmvs_candidate *const same,
                                             int *const same_count,
                                             const refmvs_block *const cand_b,
@@ -252,43 +255,30 @@ static void add_compound_extended_candidate(refmvs_candidate *const same,
 
         if (cand_ref <= 0) break;
 
-        mv cand_mv = cand_b->mv.mv[n];
+        const mv cand_mv = cand_b->mv.mv[n];
         if (cand_ref == ref.ref[0]) {
             if (same_count[0] < 2)
                 same[same_count[0]++].mv.mv[0] = cand_mv;
             if (diff_count[1] < 2) {
-                if (sign1 ^ sign_bias[cand_ref - 1]) {
-                    cand_mv.y = -cand_mv.y;
-                    cand_mv.x = -cand_mv.x;
-                }
-                diff[diff_count[1]++].mv.mv[1] = cand_mv;
+                diff[diff_count[1]++].mv.mv[1] =
+                    mv_apply_sign_bool(cand_mv, sign1 ^ sign_bias[cand_ref - 1]);
             }
         } else if (cand_ref == ref.ref[1]) {
             if (same_count[1] < 2)
                 same[same_count[1]++].mv.mv[1] = cand_mv;
             if (diff_count[0] < 2) {
-                if (sign0 ^ sign_bias[cand_ref - 1]) {
-                    cand_mv.y = -cand_mv.y;
-                    cand_mv.x = -cand_mv.x;
-                }
-                diff[diff_count[0]++].mv.mv[0] = cand_mv;
+                diff[diff_count[0]++].mv.mv[0] =
+                    mv_apply_sign_bool(cand_mv, sign0 ^ sign_bias[cand_ref - 1]);
             }
         } else {
-            mv i_cand_mv = (union mv) {
-                .x = -cand_mv.x,
-                .y = -cand_mv.y
-            };
-
             if (diff_count[0] < 2) {
                 diff[diff_count[0]++].mv.mv[0] =
-                    sign0 ^ sign_bias[cand_ref - 1] ?
-                    i_cand_mv : cand_mv;
+                    mv_apply_sign_bool(cand_mv, sign0 ^ sign_bias[cand_ref - 1]);
             }
 
             if (diff_count[1] < 2) {
                 diff[diff_count[1]++].mv.mv[1] =
-                    sign1 ^ sign_bias[cand_ref - 1] ?
-                    i_cand_mv : cand_mv;
+                    mv_apply_sign_bool(cand_mv, sign1 ^ sign_bias[cand_ref - 1]);
             }
         }
     }
@@ -308,11 +298,8 @@ static void add_single_extended_candidate(refmvs_candidate mvstack[8], int *cons
         // FIXME if scan_{row,col}() returned a mask for the nearest
         // edge, we could skip the appropriate ones here
 
-        mv cand_mv = cand_b->mv.mv[n];
-        if (sign ^ sign_bias[cand_ref - 1]) {
-            cand_mv.y = -cand_mv.y;
-            cand_mv.x = -cand_mv.x;
-        }
+        const mv cand_mv = mv_apply_sign_bool(cand_b->mv.mv[n],
+                                              sign ^ sign_bias[cand_ref - 1]);
 
         int m;
         const int last = *cnt;
@@ -346,6 +333,19 @@ static void add_single_extended_candidate(refmvs_candidate mvstack[8], int *cons
  * their respective position in the current frame.
  */
 
+static inline void sort_mvstack(refmvs_candidate *const mvstack, const int start, const int end)
+{
+    for (int i = start + 1; i < end; i++) {
+        if (mvstack[i].weight <= mvstack[i - 1].weight) continue;
+        const refmvs_candidate tmp = mvstack[i];
+        int j = i;
+        do {
+            mvstack[j] = mvstack[j - 1];
+        } while (--j > start && tmp.weight > mvstack[j - 1].weight);
+        mvstack[j] = tmp;
+    }
+}
+
 void dav1d_refmvs_find(const refmvs_tile *const rt,
                        refmvs_candidate mvstack[8], int *const cnt,
                        int *const ctx,
@@ -357,25 +357,19 @@ void dav1d_refmvs_find(const refmvs_tile *const rt,
     const uint8_t *const b_dim = dav1d_block_dimensions[bs];
     const int bw4 = b_dim[0], w4 = imin(imin(bw4, 16), rt->tile_col.end - bx4);
     const int bh4 = b_dim[1], h4 = imin(imin(bh4, 16), rt->tile_row.end - by4);
-    mv gmv[2], tgmv[2];
+    mv tgmv[2] = { { .n = 0 }, { .n = 0 } };
+    mv gmv[2] = { { .n = INVALID_MV }, { .n = INVALID_MV } };
 
     *cnt = 0;
     assert(ref.ref[0] >=  0 && ref.ref[0] <= 7 &&
            ref.ref[1] >= -1 && ref.ref[1] <= 7);
-    if (ref.ref[0] > 0) {
-        tgmv[0] = get_gmv_2d(&rf->frm_hdr->gmv[ref.ref[0] - 1],
-                             bx4, by4, bw4, bh4, rf->frm_hdr);
-        gmv[0] = rf->frm_hdr->gmv[ref.ref[0] - 1].type > DAV1D_WM_TYPE_TRANSLATION ?
-                 tgmv[0] : (mv) { .n = INVALID_MV };
-    } else {
-        tgmv[0] = (mv) { .n = 0 };
-        gmv[0] = (mv) { .n = INVALID_MV };
-    }
-    if (ref.ref[1] > 0) {
-        tgmv[1] = get_gmv_2d(&rf->frm_hdr->gmv[ref.ref[1] - 1],
-                             bx4, by4, bw4, bh4, rf->frm_hdr);
-        gmv[1] = rf->frm_hdr->gmv[ref.ref[1] - 1].type > DAV1D_WM_TYPE_TRANSLATION ?
-                 tgmv[1] : (mv) { .n = INVALID_MV };
+    for (int i = 0; i < 2; i++) {
+        if (ref.ref[i] <= 0) continue;
+        const Dav1dWarpedMotionParams *const wmp = &rf->frm_hdr->gmv[ref.ref[i] - 1];
+        if (wmp->type != DAV1D_WM_TYPE_IDENTITY) {
+            tgmv[i] = get_gmv_2d(wmp, bx4, by4, bw4, bh4, rf->frm_hdr);
+            if (wmp->type > DAV1D_WM_TYPE_TRANSLATION) gmv[i] = tgmv[i];
+        }
     }
 
     // top
@@ -527,30 +521,8 @@ void dav1d_refmvs_find(const refmvs_tile *const rt,
     }
 
     // sorting (nearest, then "secondary")
-    int len = nearest_cnt;
-    while (len) {
-        int last = 0;
-        for (int n = 1; n < len; n++) {
-            if (mvstack[n - 1].weight < mvstack[n].weight) {
-#define EXCHANGE(a, b) do { refmvs_candidate tmp = a; a = b; b = tmp; } while (0)
-                EXCHANGE(mvstack[n - 1], mvstack[n]);
-                last = n;
-            }
-        }
-        len = last;
-    }
-    len = *cnt;
-    while (len > nearest_cnt) {
-        int last = nearest_cnt;
-        for (int n = nearest_cnt + 1; n < len; n++) {
-            if (mvstack[n - 1].weight < mvstack[n].weight) {
-                EXCHANGE(mvstack[n - 1], mvstack[n]);
-#undef EXCHANGE
-                last = n;
-            }
-        }
-        len = last;
-    }
+    sort_mvstack(mvstack, 0, nearest_cnt);
+    sort_mvstack(mvstack, nearest_cnt, *cnt);
 
     if (ref.ref[1] > 0) {
         if (*cnt < 2) {

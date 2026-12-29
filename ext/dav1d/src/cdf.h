@@ -57,11 +57,12 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t restore_wiener[2], 4);
     ALIGN(uint16_t restore_sgrproj[2], 4);
     ALIGN(uint16_t txtp_inter3[4][2], 4);
-    ALIGN(uint16_t use_filter_intra[N_BS_SIZES][2], 4);
+    ALIGN(uint16_t use_filter_intra[N_BS_SIZES - BS_32x32][2], 4);
     ALIGN(uint16_t txpart[7][3][2], 4);
     ALIGN(uint16_t skip[3][2], 4);
     ALIGN(uint16_t pal_y[7][3][2], 4);
     ALIGN(uint16_t pal_uv[2][2], 4);
+    ALIGN(uint16_t dc_sign[2][3][2], 4);
 
     /* key/intra */
     ALIGN(uint16_t intrabc[2], 4);
@@ -71,8 +72,8 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t wedge_idx[9][16], 32);
     ALIGN(uint16_t comp_inter_mode[8][N_COMP_INTER_PRED_MODES], 16);
     ALIGN(uint16_t filter[2][8][DAV1D_N_SWITCHABLE_FILTERS + 1], 8);
-    ALIGN(uint16_t interintra_mode[4][4], 8);
-    ALIGN(uint16_t motion_mode[N_BS_SIZES][3 + 1], 8);
+    ALIGN(uint16_t interintra_mode[3][4], 8);
+    ALIGN(uint16_t motion_mode[BS_8x4][3 + 1], 8);
     ALIGN(uint16_t skip_mode[3][2], 4);
     ALIGN(uint16_t newmv_mode[6][2], 4);
     ALIGN(uint16_t globalmv_mode[2][2], 4);
@@ -89,9 +90,9 @@ typedef struct CdfModeContext {
     ALIGN(uint16_t comp_bwd_ref[2][3][2], 4);
     ALIGN(uint16_t comp_uni_ref[3][3][2], 4);
     ALIGN(uint16_t seg_pred[3][2], 4);
-    ALIGN(uint16_t interintra[7][2], 4);
+    ALIGN(uint16_t interintra[3][2], 4);
     ALIGN(uint16_t interintra_wedge[7][2], 4);
-    ALIGN(uint16_t obmc[N_BS_SIZES][2], 4);
+    ALIGN(uint16_t obmc[BS_8x4][2], 4);
 } CdfModeContext;
 
 typedef struct CdfCoefContext {
@@ -102,12 +103,12 @@ typedef struct CdfCoefContext {
     ALIGN(uint16_t eob_bin_256[2][2][9 + 7], 32);
     ALIGN(uint16_t eob_bin_512[2][10 + 6], 32);
     ALIGN(uint16_t eob_bin_1024[2][11 + 5], 32);
-    ALIGN(uint16_t eob_base_tok[N_TX_SIZES][2][4][4], 8);
-    ALIGN(uint16_t base_tok[N_TX_SIZES][2][41][4], 8);
+    ALIGN(uint16_t eob_base_tok[2 * N_TX_SIZES - 1][4][4], 8);
+    ALIGN(uint16_t base_tok_2d[2 * N_TX_SIZES - 1][26][4], 8);
+    ALIGN(uint16_t base_tok_1d[2 * TX_32X32][15][4], 8);
     ALIGN(uint16_t br_tok[4 /*5*/][2][21][4], 8);
-    ALIGN(uint16_t eob_hi_bit[N_TX_SIZES][2][9][2], 4);
+    ALIGN(uint16_t eob_hi_bit[2 * N_TX_SIZES - 1][9][2], 4);
     ALIGN(uint16_t skip[N_TX_SIZES][13][2], 4);
-    ALIGN(uint16_t dc_sign[2][3][2], 4);
 } CdfCoefContext;
 
 typedef struct CdfMvComponent {

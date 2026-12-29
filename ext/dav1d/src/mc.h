@@ -35,6 +35,10 @@
 
 #include "src/levels.h"
 
+// Horizontally, $src may be read at offsets [-3, w+4+pad) for 8-tap filters
+// and [0, w+1+pad) for bilinear if $mx is nonzero, otherwise [0, w+pad), where
+// pad is the 64 bytes that picture buffers are padded by. The same applies
+// vertically for $my and h, but without pad.
 #define decl_mc_fn(name) \
 void (name)(pixel *dst, ptrdiff_t dst_stride, \
             const pixel *src, ptrdiff_t src_stride, \
@@ -53,6 +57,7 @@ void (name)(pixel *dst, ptrdiff_t dst_stride, \
             const int16_t *abcd, int mx, int my HIGHBD_DECL_SUFFIX)
 typedef decl_warp8x8_fn(*warp8x8_fn);
 
+// $src may be read at the same offsets as in decl_mc_fn.
 #define decl_mct_fn(name) \
 void (name)(int16_t *tmp, const pixel *src, ptrdiff_t src_stride, \
             int w, int h, int mx, int my HIGHBD_DECL_SUFFIX)

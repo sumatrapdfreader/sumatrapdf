@@ -678,7 +678,7 @@ cfl_ac_c(int16_t *ac, const pixel *ypx, const ptrdiff_t stride,
         for (; x < width; x++)
             ac[x] = ac[x - 1];
         ac += width;
-        ypx += PXSTRIDE(stride) << ss_ver;
+        ypx += PXSTRIDE(stride) * ((ptrdiff_t)1 << ss_ver);
     }
     for (; y < height; y++) {
         memcpy(ac, &ac[-width], width * sizeof(*ac));

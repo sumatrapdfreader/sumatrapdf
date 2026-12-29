@@ -311,7 +311,7 @@ fguv_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
 
     assert(stride % (FG_BLOCK_SIZE * sizeof(pixel)) == 0);
     const ptrdiff_t pxstride = PXSTRIDE(stride);
-    const ptrdiff_t luma_pxstride = PXSTRIDE(luma_stride) << sy;
+    const ptrdiff_t luma_pxstride = PXSTRIDE(luma_stride) * ((ptrdiff_t)1 << sy);
 
     int offsets[2 /* col offset */][2 /* row offset */];
 

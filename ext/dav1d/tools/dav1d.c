@@ -230,6 +230,11 @@ int main(const int argc, char *const *const argv) {
     }
     for (unsigned i = 0; i <= cli_settings.skip; i++) {
         if ((res = input_read(in, &data)) < 0) {
+            if (cli_settings.skip)
+                fprintf(stderr, "Nothing to decode after skipping %u frame%s "
+                        "(only %u frame%s in input)\n",
+                        cli_settings.skip, cli_settings.skip == 1 ? "" : "s",
+                        i, i == 1 ? "" : "s");
             input_close(in);
             return EXIT_FAILURE;
         }
@@ -246,6 +251,9 @@ int main(const int argc, char *const *const argv) {
         while (dav1d_parse_sequence_header(&seq, data.data, data.sz)) {
             dav1d_data_unref(&data);
             if ((res = input_read(in, &data)) < 0) {
+                fprintf(stderr, "No sequence header found after skipping "
+                        "%u frame%s\n", cli_settings.skip,
+                        cli_settings.skip == 1 ? "" : "s");
                 input_close(in);
                 return EXIT_FAILURE;
             }
@@ -261,13 +269,23 @@ int main(const int argc, char *const *const argv) {
         total = cli_settings.limit;
 
     if ((res = dav1d_open(&c, &lib_settings))) {
+        fprintf(stderr, "Failed to open decoder: %s\n", strerror(DAV1D_ERR(res)));
         dav1d_data_unref(&data);
         input_close(in);
         return EXIT_FAILURE;
     }
 
-    if (cli_settings.frametimes)
+    if (cli_settings.frametimes) {
         frametimes = fopen(cli_settings.frametimes, "w");
+        if (!frametimes) {
+            fprintf(stderr, "Failed to open %s: %s\n",
+                    cli_settings.frametimes, strerror(errno));
+            dav1d_data_unref(&data);
+            input_close(in);
+            dav1d_close(&c);
+            return EXIT_FAILURE;
+        }
+    }
 
     if (cli_settings.realtime != REALTIME_CUSTOM) {
         if (fps[1] == 0) {
@@ -383,12 +401,17 @@ int main(const int argc, char *const *const argv) {
     if (out) {
         if (!cli_settings.quiet && istty)
             fprintf(stderr, "\n");
-        if (cli_settings.verify)
-            res |= output_verify(out, cli_settings.verify);
-        else
+        if (cli_settings.verify) {
+            if (output_verify(out, cli_settings.verify)) {
+                fprintf(stderr, "Verification failed: %s mismatch\n",
+                        cli_settings.muxer);
+                res = 1;
+            }
+        } else {
             output_close(out);
+        }
     } else {
-        fprintf(stderr, "No data decoded\n");
+        if (!res) fprintf(stderr, "No data decoded\n");
         res = 1;
     }
     dav1d_close(&c);
