@@ -2660,7 +2660,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
         }
     }
     if (find) {
-        int dx = std::min(DpiScale(360), std::max(0, win->frameRc.dx - columnDx) / 2);
+        int dx = std::min(DpiScale(kFindSidebarDx), std::max(0, win->frameRc.dx - columnDx) / 2);
         row->Child(gp::Div(cx->a)->FlexCol()->W((float)dx)->H(gp::kFill)->Shrink0()->Border(1, th.border)->Child(find));
     }
     gp::El* canvasCol = gp::Div(cx->a)->FlexCol()->Flex1()->MinW(0)->H(gp::kFill)->Child(canvas);
@@ -4276,7 +4276,7 @@ static Rect CanvasRcForFrame(MainWindow* win, int frameDx, int frameDy, bool men
     int bodyDx = frameDx - 2 * border - columnDx;
     bool sidebarOnRight = AppShellSidebarOnRight();
     int findDx = FindInSidebar(win) && IsFindWindowVisible(win)
-                     ? std::min(DpiScale(360), std::max(0, frameDx - columnDx) / 2)
+                     ? std::min(DpiScale(kFindSidebarDx), std::max(0, frameDx - columnDx) / 2)
                      : 0;
     int canvasX =
         findDx + border + (IsUIRtl() ? 0 : columnDx) + (sidebarOnRight ? 0 : sidebarDx) + (IsUIRtl() ? aiChatDx : 0);

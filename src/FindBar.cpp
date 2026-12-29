@@ -41,9 +41,16 @@
 #include "FindWindowCommon.h"
 
 // the bar's buttons, in order; btns[], the icons and these must line up
-constexpr int kFindBarBtnCmds[] = {
-    CmdFindPrev,    CmdFindNext,   CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
-    CmdFindReplace, CmdFindRedact, kFindBarPinCmdId,       kFindBarCloseCmdId};
+constexpr int kFindBarBtnCmds[] = {CmdFindPrev,
+                                   CmdFindNext,
+                                   CmdFindToggleMatchCase,
+                                   CmdFindToggleMatchWholeWord,
+                                   CmdFindToggleWildcards,
+                                   CmdFindReplace,
+                                   CmdFindRedact,
+                                   CmdFindSidebar,
+                                   kFindBarPinCmdId,
+                                   kFindBarCloseCmdId};
 constexpr int kFindBarBtnCount = dimof(kFindBarBtnCmds);
 
 // width of the "n / m" status slot, wide enough for the largest count it will
@@ -131,6 +138,8 @@ static TempStr FindBarButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Find and Replace"), cmd);
         case CmdFindRedact:
             return Tr("Find and Redact");
+        case CmdFindSidebar:
+            return AppendCmdAccel(Tr("Dock Find on Left"), cmd);
         case kFindBarPinCmdId:
             return Tr("Open in a window");
         case kFindBarCloseCmdId:
@@ -149,9 +158,9 @@ FindBarWnd::~FindBarWnd() {
 // the icons come from the shared cache, which renders them for the current
 // theme and size
 void FindBarWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {gIconChevronUp,      gIconChevronDown,    gIconMatchCase,
-                                  gIconMatchWholeWord, gIconWildcards,      gIconEditAnnotations,
-                                  gIconAnnotRedact,    gIconArrowsDiagonal, gIconClose};
+    static const char* icons[] = {
+        gIconChevronUp,       gIconChevronDown, gIconMatchCase, gIconMatchWholeWord, gIconWildcards,
+        gIconEditAnnotations, gIconAnnotRedact, gIconSidebar,   gIconArrowsDiagonal, gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -176,7 +185,7 @@ void FindBarWnd::CreateButtons() {
     const int* cmds = kFindBarBtnCmds;
     int pad = DpiScale(4);
     for (int i = 0; i < kFindBarBtnCount; i++) {
-        auto* b = new VirtIconButton();
+        auto* b = new FindIconButton();
         b->id = cmds[i];
         b->padding = Insets{pad, pad, pad, pad};
         b->SetTooltip(FindBarButtonTooltip(cmds[i]));
@@ -563,6 +572,7 @@ void FindBarWnd::OnCommand(WindowBase::CommandEvent* ev) {
             break;
         case CmdFindReplace:
         case CmdFindRedact:
+        case CmdFindSidebar:
             HwndPostCommand(win->hwndFrame, cmd);
             break;
         case kFindBarPinCmdId:

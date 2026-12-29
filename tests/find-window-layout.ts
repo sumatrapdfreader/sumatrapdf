@@ -2,12 +2,13 @@
 // hit count, so moving to the last result cannot resize the search combo box.
 import { writeFileSync } from "node:fs";
 import { ControlCommand, type ControlClient } from "./control.ts";
-import { runStandalone, tmpPath, USE_NG } from "./util.ts";
-import { killAndWait, launchControlled } from "./win-automation.ts";
+import { cmdId, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
 import {
   enumWindows,
   enumChildWindows,
   findChildWindow,
+  findVisibleChildWindow,
   getClassName,
   getParentWindow,
   getWindowPid,
@@ -183,6 +184,49 @@ async function keyFind(client: ControlClient, vk: number): Promise<void> {
   await toolReq(client, ["input", "find", "key", vk, 0, 0, 0]);
 }
 
+// Dock from the floating window with the query and page range still in place.
+// The docked input must keep its own row even when the hit count shrinks (#6805).
+async function checkDocked(client: ControlClient, frame: number): Promise<void> {
+  let width = 0;
+  for (const [term, count] of [
+    [query, hitCount],
+    ["absent", 0],
+  ] as const) {
+    if (term !== query) {
+      await client.request(ControlCommand.TestFindUiState, ["type:" + term]);
+    }
+    const deadline = Date.now() + 10000;
+    for (;;) {
+      const state = String((await client.request(ControlCommand.TestFindUiState, ["state"]))[1]);
+      if (
+        state.includes("sidebar=1") &&
+        state.includes("busy=0") &&
+        state.includes(`matches=${count} `) &&
+        state.includes(`range=1-9 term=${term}`)
+      ) {
+        break;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("find-window-layout: docked search failed: " + state);
+      }
+      await sleep(50);
+    }
+    if (!USE_NG) {
+      const combo = findVisibleChildWindow(frame, "ComboBox");
+      if (!combo) throw new Error("find-window-layout: missing docked search field");
+      const box = getWindowRect(combo);
+      const panel = getWindowRect(getParentWindow(combo));
+      const dx = box.right - box.left;
+      if (dx < (panel.right - panel.left) * 0.85 || (width && dx !== width)) {
+        throw new Error(
+          `find-window-layout: docked field width ${dx} of ${panel.right - panel.left}, previous ${width}`,
+        );
+      }
+      width = dx;
+    }
+  }
+}
+
 // ng draws the find window in GPUI, so there is no ComboBox hwnd. The search
 // field's laid-out width is the same measurement: it must not change when the
 // current match gains digits.
@@ -253,6 +297,12 @@ export async function testit(): Promise<void> {
     await waitForSelection(client, 0);
     if (USE_NG) {
       await testNg(client);
+      const dock = /node rect=([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+) role=\d+ label='Dock Find on Left'/.exec(
+        await findLayout(client),
+      );
+      if (!dock) throw new Error("find-window-layout: missing Dock Find on Left button");
+      await clickHit(client, { x: Number(dock[1]), y: Number(dock[2]), w: Number(dock[3]), h: Number(dock[4]) });
+      await checkDocked(client, frame);
       return;
     }
 
@@ -292,6 +342,8 @@ export async function testit(): Promise<void> {
     console.log(
       `find-window-layout: combo width stayed ${initialWidth}px for 1 / ${hitCount} and ${hitCount} / ${hitCount}`,
     );
+    sendCommandSync(findWindow, cmdId("CmdFindSidebar"));
+    await checkDocked(client, frame);
   } finally {
     client.close();
     await killAndWait(proc);

@@ -457,6 +457,9 @@ void FindBarView::OnCmd(FindBarView* self, gp::Ctx* cx, const gp::ClickEvent*, i
         case CmdFindRedact:
             ShowPdfLayoutDialog(win, (int)cmdId);
             break;
+        case CmdFindSidebar:
+            DockFindOnLeft(win);
+            break;
         case kFindBarPinCmdId:
             ToggleFloatingFindUI(win);
             break;
@@ -516,7 +519,6 @@ static gp::El* BarButton(FindBar* bar, gp::Ctx* cx, Str id, gp::IconName icon, S
                          ->Compact()
                          ->WithSize(gp::UiSize::Small)
                          ->Size((float)rowPx)
-                         ->Selected(selected)
                          ->Tooltip(GpuiDup(cx->a, tooltip))
                          ->OnClick(gp::ListenTo(bar->ui->view, &FindBarView::OnCmd, (intptr_t)cmdId));
     if (svg) {
@@ -527,7 +529,8 @@ static gp::El* BarButton(FindBar* bar, gp::Ctx* cx, Str id, gp::IconName icon, S
         b->Label(GpuiDup(cx->a, label));
     }
     // orig's VirtButton fires for any mouse button
-    return b->IntoEl()->OnMouseUp(gp::ListenTo(bar->ui->view, &FindBarView::OnCmdUp, (intptr_t)cmdId));
+    return FindButtonEl(cx, b, selected)
+        ->OnMouseUp(gp::ListenTo(bar->ui->view, &FindBarView::OnCmdUp, (intptr_t)cmdId));
 }
 
 gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
@@ -614,6 +617,9 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
         card->Child(BarButton(bar, cx, StrL("find-redact"), gp::IconName::None, {}, Tr("Find and Redact"),
                               CmdFindRedact, false, rowPx, gIconAnnotRedact));
     }
+    card->Child(BarButton(bar, cx, StrL("find-sidebar"), gp::IconName::None, {},
+                          AppendCmdAccel(Tr("Dock Find on Left"), CmdFindSidebar), CmdFindSidebar, false, rowPx,
+                          gIconSidebar));
     card->Child(BarButton(bar, cx, StrL("find-pin"), gp::IconName::ExternalLink, {}, Tr("Open in a window"),
                           kFindBarPinCmdId, false, rowPx));
     card->Child(

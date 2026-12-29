@@ -115,6 +115,7 @@ void FindBarSetMatchWholeWordChecked(MainWindow* win, bool checked);
 void FindBarSetWildcardsChecked(MainWindow* win, bool checked);
 void FindBarSyncHistory(MainWindow* win);
 
+constexpr int kFindSidebarDx = 320;
 constexpr int kFindBarPadding = 6;
 
 constexpr int kFindBarGap = 4;

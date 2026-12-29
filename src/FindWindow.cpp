@@ -73,14 +73,14 @@ struct FindWindowWnd : WindowBase {
     MinDxBox* pagesBox = nullptr;
     HBox* toolsLayout = nullptr;
     Wrap* headerLayout = nullptr;
+    Spacer* editGap = nullptr;
     Spacer* pagesLabelGap = nullptr;
     Spacer* headerPagesGap = nullptr;
     Spacer* pagesResultsGap = nullptr;
     Padding* rootPadding = nullptr;
     int layoutDpi = 96;
-    // prev / next / match-case / match-whole-word / unpin(dock)
     bool docked = false;
-    VirtIconButton* btns[7]{};
+    VirtIconButton* btns[8]{};
     VirtListBox* results = nullptr;
     StrVec filterWords; // search term(s) to highlight in snippets
     Vec<u8> hlScratch;  // reused highlight mask for DrawMaybeHighlightedText
@@ -161,6 +161,8 @@ static TempStr FindWindowButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Use Wildcards"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
+        case CmdFindSidebar:
+            return AppendCmdAccel(Tr("Dock Find on Left"), cmd);
         case kFindWinCloseCmdId:
             return Tr("Close");
         case kFindWinPinCmdId:
@@ -177,14 +179,19 @@ FindWindowWnd::~FindWindowWnd() {
 // theme and size
 // the window's buttons, in order; btns[], the icons and these must line up
 constexpr int kFindWinBtnCmds[] = {
-    CmdFindPrev,      CmdFindNext,       CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
-    kFindWinPinCmdId, kFindWinCloseCmdId};
+    CmdFindPrev,    CmdFindNext,      CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
+    CmdFindSidebar, kFindWinPinCmdId, kFindWinCloseCmdId};
 constexpr int kFindWinBtnCount = dimof(kFindWinBtnCmds);
 static_assert(dimof(FindWindowWnd::btns) == kFindWinBtnCount);
 
 void FindWindowWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {gIconChevronUp,      gIconChevronDown, gIconMatchCase,
-                                  gIconMatchWholeWord, gIconWildcards,   gIconArrowsDiagonalMinimize,
+    static const char* icons[] = {gIconChevronUp,
+                                  gIconChevronDown,
+                                  gIconMatchCase,
+                                  gIconMatchWholeWord,
+                                  gIconWildcards,
+                                  gIconSidebar,
+                                  gIconArrowsDiagonalMinimize,
                                   gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
@@ -210,8 +217,11 @@ void FindWindowWnd::CreateButtons() {
     const int* cmds = kFindWinBtnCmds;
     int pad = DpiScale(4);
     for (int i = 0; i < kFindWinBtnCount; i++) {
-        auto* b = new VirtIconButton();
+        auto* b = new FindIconButton();
         b->id = cmds[i];
+        if (cmds[i] == CmdFindSidebar) {
+            b->SetIsVisible(!docked);
+        }
         if (cmds[i] == kFindWinCloseCmdId) {
             b->SetIsVisible(docked);
         }
@@ -265,7 +275,7 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
             args.parent = win->hwndFrame;
             args.style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_BORDER;
             args.exStyle = 0;
-            args.pos = Rect(0, 0, DpiScale(360), DpiScale(400));
+            args.pos = Rect(0, 0, DpiScale(kFindSidebarDx), DpiScale(400));
         }
         CreateCustom(args);
     }
@@ -352,26 +362,38 @@ void FindWindowWnd::BuildLayout() {
     editPages->idealDx = pagesDx;
     editPages->maxDx = pagesDx;
 
-    // status + buttons stay together so they wrap as a unit under the edit
-    auto* tools = new HBox();
-    toolsLayout = tools;
-    tools->alignCross = CrossAxisAlign::CrossCenter;
-    tools->rtl = IsUIRtl();
-    tools->gap = status->font->averageCharWidth;
+    auto* vbox = new VBox();
+    vbox->alignCross = CrossAxisAlign::Stretch;
     statusBox = new MinDxBox(status, FindStatusDx(status->font, 0, false));
-    tools->AddChild(statusBox);
-    for (VirtIconButton* b : btns) {
-        tools->AddChild(b);
-    }
-
     auto* header = new Wrap();
     headerLayout = header;
     header->alignCross = CrossAxisAlign::CrossCenter;
     header->colGap = gap;
     header->rowGap = gap;
     header->rtl = IsUIRtl();
-    header->AddChild(edit, 1);
-    header->AddChild(tools);
+    if (docked) {
+        // A change in the hit count must never squeeze the sidebar edit (#6805).
+        vbox->AddChild(edit);
+        editGap = new Spacer(0, gap);
+        vbox->AddChild(editGap);
+        header->AddChild(statusBox);
+        for (auto* b : btns) {
+            header->AddChild(b);
+        }
+    } else {
+        // In the resizable window the tools wrap as a unit below the edit.
+        toolsLayout = new HBox();
+        toolsLayout->alignCross = CrossAxisAlign::CrossCenter;
+        toolsLayout->rtl = IsUIRtl();
+        toolsLayout->gap = status->font->averageCharWidth;
+        toolsLayout->AddChild(statusBox);
+        for (auto* b : btns) {
+            toolsLayout->AddChild(b);
+        }
+        header->AddChild(edit, 1);
+        header->AddChild(toolsLayout);
+    }
+    vbox->AddChild(header);
 
     auto* pagesRow = new HBox();
     pagesRow->alignCross = CrossAxisAlign::CrossCenter;
@@ -380,11 +402,8 @@ void FindWindowWnd::BuildLayout() {
     pagesLabelGap = new Spacer(gap, 0);
     pagesRow->AddChild(pagesLabelGap);
     pagesBox = new MinDxBox(editPages, pagesDx);
-    pagesRow->AddChild(pagesBox);
+    pagesRow->AddChild(pagesBox, docked ? 1 : 0);
 
-    auto* vbox = new VBox();
-    vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(header);
     headerPagesGap = new Spacer(0, gap);
     vbox->AddChild(headerPagesGap);
     vbox->AddChild(pagesRow);
@@ -424,7 +443,11 @@ void FindWindowWnd::UpdateDpi(int dpi) {
     editPages->idealDx = pagesDx;
     editPages->maxDx = pagesDx;
     pagesBox->dx = pagesDx;
-    toolsLayout->gap = appFont->averageCharWidth;
+    if (docked) {
+        editGap->dy = gap;
+    } else {
+        toolsLayout->gap = appFont->averageCharWidth;
+    }
     headerLayout->colGap = gap;
     headerLayout->rowGap = gap;
     pagesLabelGap->dx = gap;
@@ -885,6 +908,10 @@ void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
             break;
         case kFindWinCloseCmdId:
             HideFindWindow(win);
+            break;
+        case CmdFindSidebar:
+            // Docking destroys this window. Finish dispatching the click first.
+            HwndPostCommand(win->hwndFrame, cmd);
             break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win); // dock back to the compact toolbar bar

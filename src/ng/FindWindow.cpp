@@ -750,6 +750,9 @@ void FindWindowView::OnCmd(FindWindowView* self, gp::Ctx* cx, const gp::ClickEve
         case CmdFindToggleWildcards:
             FindToggleWildcards(win);
             break;
+        case CmdFindSidebar:
+            DockFindOnLeft(win);
+            break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win);
             break;
@@ -822,7 +825,6 @@ static gp::El* WinButton(FindWindowWnd* w, gp::Ctx* cx, Str id, gp::IconName ico
                          ->Ghost()
                          ->Compact()
                          ->WithSize(gp::UiSize::Small)
-                         ->Selected(selected)
                          ->Tooltip(GpuiDup(cx->a, tooltip))
                          ->OnClick(gp::ListenTo(w->ui->view, &FindWindowView::OnCmd, (intptr_t)cmdId));
     if (svg) {
@@ -832,7 +834,7 @@ static gp::El* WinButton(FindWindowWnd* w, gp::Ctx* cx, Str id, gp::IconName ico
     } else {
         b->Label(GpuiDup(cx->a, label));
     }
-    return b->IntoEl();
+    return FindButtonEl(cx, b, selected);
 }
 
 // the terms the snippets highlight: what the count scan ran for, or what is in
@@ -1009,8 +1011,12 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     }
     ui->ddHistory.TakeComboPicked();
     FindWindowApplyDpi(win);
+    bool docked = FindInSidebar(win);
     auto* inputRow = header;
-    if (FindInSidebar(win)) {
+    // Keep room for the query even in a narrow floating window.
+    float width = ownWindow ? gp::WindowSize(cx->win).dipW : (float)w->pos.dx;
+    if (docked || width < DpiScale(360)) {
+        header->FlexWrap();
         inputRow = gp::Div(cx->a)->FlexRowDir(cx->app)->W(gp::kFill)->Shrink0();
         card->Child(inputRow);
     }
@@ -1034,9 +1040,13 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
         header->Child(WinButton(w, cx, StrL("find-win-wildcards"), gp::IconName::None, {}, Tr("Use Wildcards"),
                                 CmdFindToggleWildcards, win->findWildcards, gIconWildcards));
     }
-    header->Child(
-        WinButton(w, cx, StrL("find-win-pin"), gp::IconName::Minimize, {}, Tr("Find"), kFindWinPinCmdId, true));
-    if (!ownWindow || FindInSidebar(win)) {
+    if (!docked) {
+        header->Child(WinButton(w, cx, StrL("find-win-sidebar"), gp::IconName::None, {}, Tr("Dock Find on Left"),
+                                CmdFindSidebar, false, gIconSidebar));
+    }
+    header->Child(WinButton(w, cx, StrL("find-win-pin"), gp::IconName::Minimize, {}, Tr("Dock to toolbar"),
+                            kFindWinPinCmdId, false));
+    if (!ownWindow || docked) {
         // in a window of its own the caption has the close box
         header->Child(
             WinButton(w, cx, StrL("find-win-close"), gp::IconName::Close, {}, Tr("Close"), kFindWinCloseCmdId, false));

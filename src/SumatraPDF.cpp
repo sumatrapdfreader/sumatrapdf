@@ -7764,7 +7764,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
 
     HWND findSidebar = FindSidebarHwnd(win);
     SetVis(win->findSidebarSlot, findSidebar != nullptr);
-    int findDx = findSidebar ? std::min(DpiScale(360), bodyDx / 2) : 0;
+    int findDx = findSidebar ? std::min(DpiScale(kFindSidebarDx), bodyDx / 2) : 0;
     win->findSidebarSlot->dx = findDx;
     bodyDx -= findDx;
     int sidebarDxApplied = 0;
