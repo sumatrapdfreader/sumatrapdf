@@ -6,41 +6,13 @@ as a link to the src (or first <source>) file; the app extracts it and
 opens it in the system player. Without a src the fallback content shows.
 ---
 diff --git a/source/html/html-parse.c b/source/html/html-parse.c
-index ea84d8694..ef2b3e14e 100644
+index 38465dc..9a43d0d 100644
 --- a/source/html/html-parse.c
 +++ b/source/html/html-parse.c
-@@ -1341,31 +1341,116 @@ static void gen2_image_common(fz_context *ctx, struct genstate *g, fz_html_box *
+@@ -1367,6 +1367,90 @@ static void gen2_image_html(fz_context *ctx, struct genstate *g, fz_html_box *ro
  	}
  }
  
-+static void gen2_image_sized(fz_context *ctx, struct genstate *g, fz_html_box *root_box, fz_xml *node, fz_image *img, int display, fz_css_style *style)
-+{
-+	fz_css_style local_style = *style;
-+	int w, h;
-+	const char *w_att = fz_xml_att(node, "width");
-+	const char *h_att = fz_xml_att(node, "height");
-+
-+	if (w_att && (w = fz_atoi(w_att)) > 0)
-+	{
-+		local_style.width.value = w;
-+		local_style.width.unit = strchr(w_att, '%') ? N_PERCENT : N_LENGTH;
-+	}
-+	if (h_att && (h = fz_atoi(h_att)) > 0)
-+	{
-+		local_style.height.value = h;
-+		local_style.height.unit = strchr(h_att, '%') ? N_PERCENT : N_LENGTH;
-+	}
-+
-+	gen2_image_common(ctx, g, root_box, node, img, display, &local_style);
-+}
-+
- static void gen2_image_html(fz_context *ctx, struct genstate *g, fz_html_box *root_box, fz_xml *node, int display, fz_css_style *style)
- {
- 	const char *src = fz_xml_att(node, "src");
- 	if (src)
-+		gen2_image_sized(ctx, g, root_box, node, load_html_image(ctx, g->zip, g->base_uri, src), display, style);
-+}
-+
 +/* SumatraPDF: <video> / <audio> can't play on a page. Draw its poster or a
 + * "[video: name]" label as a link to the media file, which the app opens (#6421). */
 +static const char *media_src(fz_xml *node)
@@ -113,39 +85,22 @@ index ea84d8694..ef2b3e14e 100644
 +		img = load_html_image(ctx, g->zip, g->base_uri, poster);
 +	if (img)
 +	{
-+		gen2_image_sized(ctx, g, root_box, node, img, display, style);
++		gen2_image_common(ctx, g, root_box, node, img, display, style);
 +	}
 +	else
- 	{
--		fz_css_style local_style = *style;
--		fz_image *img;
--		int w, h;
--		const char *w_att = fz_xml_att(node, "width");
--		const char *h_att = fz_xml_att(node, "height");
--
--		if (w_att && (w = fz_atoi(w_att)) > 0)
--		{
--			local_style.width.value = w;
--			local_style.width.unit = strchr(w_att, '%') ? N_PERCENT : N_LENGTH;
--		}
--		if (h_att && (h = fz_atoi(h_att)) > 0)
--		{
--			local_style.height.value = h;
--			local_style.height.unit = strchr(h_att, '%') ? N_PERCENT : N_LENGTH;
--		}
--
--		img = load_html_image(ctx, g->zip, g->base_uri, src);
--		gen2_image_common(ctx, g, root_box, node, img, display, &local_style);
++	{
 +		name = strrchr(src, '/');
 +		name = name ? name + 1 : src;
 +		fz_snprintf(label, sizeof label, "[%s: %s]", tag, name);
 +		gen2_media_label(ctx, g, root_box, node, label, display, style);
- 	}
++	}
 +	g->href = save_href;
- }
- 
++}
++
  static void gen2_image_fb2(fz_context *ctx, struct genstate *g, fz_html_box *root_box, fz_xml *node, int display, fz_css_style *style)
-@@ -1642,6 +1727,10 @@ static void gen2_children(fz_context *ctx, struct genstate *g, fz_html_box *root
+ {
+ 	const char *src = fz_xml_att(node, "l:href");
+@@ -1641,6 +1725,10 @@ static void gen2_children(fz_context *ctx, struct genstate *g, fz_html_box *root
  			{
  				gen2_image_svg(ctx, g, root_box, node, display, &style);
  			}

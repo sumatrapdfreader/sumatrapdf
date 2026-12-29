@@ -16,10 +16,10 @@ showed giant text running off the page.
   absolute descendants at its final position, not its static one
 
 diff --git a/source/html/css-apply.c b/source/html/css-apply.c
-index 9b4e13de0..e84468983 100644
+index bc9be09..66cc6e0 100644
 --- a/source/html/css-apply.c
 +++ b/source/html/css-apply.c
-@@ -1971,6 +1971,126 @@ background_position_from_property(fz_css_match *match, fz_css_style *style)
+@@ -1970,6 +1970,126 @@ background_position_from_property(fz_css_match *match, fz_css_style *style)
  	style->background_position[1] = y ? background_position_edge(y) : make_number(50, N_PERCENT);
  }
  
@@ -146,7 +146,7 @@ index 9b4e13de0..e84468983 100644
  void
  fz_default_css_style(fz_context *ctx, fz_css_style *style)
  {
-@@ -2152,6 +2272,7 @@ fz_apply_css_style(fz_context *ctx, fz_html_font_set *set, fz_css_style *style,
+@@ -2151,6 +2271,7 @@ fz_apply_css_style(fz_context *ctx, fz_html_font_set *set, fz_css_style *style,
  	style->background_repeat = background_repeat_from_property(match);
  	background_size_from_property(match, style);
  	background_position_from_property(match, style);
@@ -155,7 +155,7 @@ index 9b4e13de0..e84468983 100644
  	style->border_spacing = number_from_property(match, PRO_BORDER_SPACING, 0, N_LENGTH);
  
 diff --git a/source/html/css-parse.c b/source/html/css-parse.c
-index 49dc69252..46751f9ad 100644
+index 49dc692..46751f9 100644
 --- a/source/html/css-parse.c
 +++ b/source/html/css-parse.c
 @@ -187,9 +187,26 @@ static fz_css_condition *fz_new_css_condition(fz_context *ctx, fz_pool *pool, in
@@ -196,7 +196,7 @@ index 49dc69252..46751f9ad 100644
  }
  
 diff --git a/source/html/html-imp.h b/source/html/html-imp.h
-index 813fb2296..40ce46267 100644
+index c15adf1..fb1caac 100644
 --- a/source/html/html-imp.h
 +++ b/source/html/html-imp.h
 @@ -205,6 +205,8 @@ enum
@@ -226,7 +226,7 @@ index 813fb2296..40ce46267 100644
  
  struct fz_css_style_splay_s {
 diff --git a/source/html/html-layout.c b/source/html/html-layout.c
-index 03126b9c4..201e2c7c1 100644
+index d2f508b..e774072 100644
 --- a/source/html/html-layout.c
 +++ b/source/html/html-layout.c
 @@ -603,6 +603,9 @@ typedef struct
@@ -369,9 +369,9 @@ index 03126b9c4..201e2c7c1 100644
  	if (post_position(ctx, &position, ld, box, 0))
  	{
  		if (SHOULD_STOP_FOR_RESTART(restart))
-@@ -4500,6 +4591,41 @@ do_borders(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_ht
- 		draw_border(ctx, dev, ctm, box, L, x0, y0, x1, y1);
- }
+@@ -4504,6 +4595,41 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 
+ static int draw_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart);
  
 +/* SumatraPDF: CSS transform (#1293). The box draws at (x, y - page_top) in
 + * page space. For transform M about the transform-origin, pick the window
@@ -408,10 +408,10 @@ index 03126b9c4..201e2c7c1 100644
 +	*page_bot = bot;
 +}
 +
- static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_css_color bg1, fz_css_color bg2)
  {
  	fz_html_box *child;
-@@ -4517,6 +4643,9 @@ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, flo
+@@ -4521,6 +4647,9 @@ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, flo
  	x1 = box->s.layout.x + box->s.layout.w + padding[R];
  	y1 = box->s.layout.b + padding[B];
  

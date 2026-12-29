@@ -1,7 +1,7 @@
 Project         Version    Date
 ----------------------------------
-mupdf           1.28.6     2026-10-29
-  https://github.com/ArtifexSoftware/mupdf/releases/tag/1.28.6
+mupdf           1.28.7     2026-11-17
+  https://github.com/ArtifexSoftware/mupdf/releases/tag/1.28.7
   our changes to the vendored tree are recorded in ext/patches/ (see its README)
 
 tesseract       5.5.2      2026-10-14

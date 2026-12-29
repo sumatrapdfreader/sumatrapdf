@@ -1639,7 +1639,7 @@ hexlen(const char *data)
 }
 
 static fz_css_color
-hash_color(const char *data)
+hash_color(const char *data, fz_css_color initial)
 {
 	int r, g, b, a;
 	size_t n = hexlen(data);
@@ -1674,8 +1674,7 @@ hash_color(const char *data)
 	}
 	else
 	{
-		r = g = b = 0;
-		a = 255;
+		return initial;
 	}
 	return make_color(r, g, b, a);
 }
@@ -1706,7 +1705,7 @@ color_from_value(fz_css_value *value, fz_css_color initial)
 	if (value->type == CSS_HASH)
 	{
 hex_color:
-		return is_hex_color(value->data) ? hash_color(value->data) : initial;
+		return is_hex_color(value->data) ? hash_color(value->data, initial) : initial;
 	}
 
 	if (value->type == '(' && !strcmp(value->data, "rgb"))
@@ -1749,20 +1748,16 @@ hex_color:
 }
 
 fz_css_color
-fz_css_color_from_string(const char *str)
+fz_css_color_from_string(const char *str, fz_css_color initial)
 {
 	const fz_css_color *named;
-	fz_css_color transparent = { 0, 0, 0, 0 };
 
 	if (*str == '#')
-		str++;
-	else
-	{
-		named = lookup_named_color(str);
-		if (named)
-			return *named;
-	}
-	return is_hex_color(str) ? hash_color(str) : transparent;
+		return is_hex_color(str+1) ? hash_color(str+1, initial) : initial;
+	named = lookup_named_color(str);
+	if (named)
+		return *named;
+	return is_hex_color(str) ? hash_color(str, initial) : initial;
 }
 
 static fz_css_color

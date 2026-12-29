@@ -12,7 +12,7 @@ also what a browser prints. A hair over a page boundary is float error,
 not another page.
 
 diff --git a/source/html/epub-doc.c b/source/html/epub-doc.c
-index 1dae076933..3a6c1e657b 100644
+index 893ac53..7feb557 100644
 --- a/source/html/epub-doc.c
 +++ b/source/html/epub-doc.c
 @@ -180,9 +180,7 @@ static int count_laid_out_pages(fz_html *html)
@@ -27,7 +27,7 @@ index 1dae076933..3a6c1e657b 100644
  
  static void
 diff --git a/source/html/html-doc.c b/source/html/html-doc.c
-index 47f96ef7ca..e9f1538b19 100644
+index 47f96ef..e9f1538 100644
 --- a/source/html/html-doc.c
 +++ b/source/html/html-doc.c
 @@ -91,9 +91,7 @@ static int
@@ -42,7 +42,7 @@ index 47f96ef7ca..e9f1538b19 100644
  
  static int
 diff --git a/source/html/html-imp.h b/source/html/html-imp.h
-index 34e06edb29..19d77ee41f 100644
+index 062ed3d..3fcf4b8 100644
 --- a/source/html/html-imp.h
 +++ b/source/html/html-imp.h
 @@ -640,6 +640,8 @@ void fz_drop_html_font_set(fz_context *ctx, fz_html_font_set *htx);
@@ -55,7 +55,7 @@ index 34e06edb29..19d77ee41f 100644
  void fz_draw_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html *html, int page, fz_cookie *cookie);
  fz_outline *fz_load_html_outline(fz_context *ctx, fz_html *node);
 diff --git a/source/html/html-layout.c b/source/html/html-layout.c
-index e1d6fb453e..0496234b71 100644
+index 1223482..196df85 100644
 --- a/source/html/html-layout.c
 +++ b/source/html/html-layout.c
 @@ -3549,6 +3549,41 @@ fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)
@@ -99,4 +99,4 @@ index e1d6fb453e..0496234b71 100644
 +
  /* === DRAW === */
  
- static void draw_rect(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_css_color color, float x0, float y0, float x1, float y1);
+ static void draw_rect(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_css_color color, float x0, float y0, float x1, float y1)

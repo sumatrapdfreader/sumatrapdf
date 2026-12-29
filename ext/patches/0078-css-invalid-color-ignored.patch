@@ -6,10 +6,10 @@ drawn black on black. Only accept all-hex values of a valid length;
 anything else keeps the initial color, transparent for backgrounds.
 
 diff --git a/source/html/css-apply.c b/source/html/css-apply.c
-index e10243acc..364c79653 100644
+index 6b01c42..2fc73c9 100644
 --- a/source/html/css-apply.c
 +++ b/source/html/css-apply.c
-@@ -1680,6 +1680,15 @@ hash_color(const char *data)
+@@ -1679,6 +1679,15 @@ hash_color(const char *data, fz_css_color initial)
  	return make_color(r, g, b, a);
  }
  
@@ -25,35 +25,26 @@ index e10243acc..364c79653 100644
  static fz_css_color
  color_from_value(fz_css_value *value, fz_css_color initial)
  {
-@@ -1689,7 +1698,7 @@ color_from_value(fz_css_value *value, fz_css_color initial)
+@@ -1688,7 +1697,7 @@ color_from_value(fz_css_value *value, fz_css_color initial)
  	if (value->type == CSS_HASH)
  	{
  hex_color:
--		return hash_color(value->data);
-+		return is_hex_color(value->data) ? hash_color(value->data) : initial;
+-		return hash_color(value->data, initial);
++		return is_hex_color(value->data) ? hash_color(value->data, initial) : initial;
  	}
  
  	if (value->type == '(' && !strcmp(value->data, "rgb"))
-@@ -1735,13 +1744,17 @@ fz_css_color
- fz_css_color_from_string(const char *str)
- {
+@@ -1736,11 +1745,11 @@ fz_css_color_from_string(const char *str, fz_css_color initial)
  	const fz_css_color *named;
-+	fz_css_color transparent = { 0, 0, 0, 0 };
  
  	if (*str == '#')
--		return hash_color(str+1);
--	named = lookup_named_color(str);
--	if (named)
--		return *named;
--	return hash_color(str);
-+		str++;
-+	else
-+	{
-+		named = lookup_named_color(str);
-+		if (named)
-+			return *named;
-+	}
-+	return is_hex_color(str) ? hash_color(str) : transparent;
+-		return hash_color(str+1, initial);
++		return is_hex_color(str+1) ? hash_color(str+1, initial) : initial;
+ 	named = lookup_named_color(str);
+ 	if (named)
+ 		return *named;
+-	return hash_color(str, initial);
++	return is_hex_color(str) ? hash_color(str, initial) : initial;
  }
  
  static fz_css_color

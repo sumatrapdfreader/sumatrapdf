@@ -10,7 +10,7 @@ does and why. Whole files of our own that are compiled into the `mupdf` project
 are not patches: they live in `src/mupdf/` (see its README) and are not part
 of the vendored tree at all.
 
-**Base revision: mupdf `1.28.6`** (tag `1.28.6`, commit `da5f5eb89`), the
+**Base revision: mupdf `1.28.7`** (tag `1.28.7`, commit `7f219ad86`), the
 version recorded for mupdf in `ext/versions.txt`. Paths in the patches are
 relative to `ext/mupdf`, so `-p1` from inside that directory.
 
@@ -135,9 +135,8 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0132-pdf-highlight-single-fill` | fill a highlight's quads together so overlapping lines keep a uniform color (#4545) |
 | `0133-pdf-ink-highlight` | retain Multiply blending for freehand highlighters (#6700) |
 | `0134-convert-catch-unreadable-stylesheet` | `convert -U` reports a stylesheet it can't read instead of aborting |
-| `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
-That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these
+That is the whole list: `ext/mupdf` is byte-for-byte `1.28.7` plus these
 patches, and nothing else.
 
 ## Backports
@@ -183,7 +182,7 @@ Applying every patch to a pristine base must reproduce `ext/mupdf` exactly:
 
 ```sh
 mkdir /tmp/check
-git -C ~/src/mupdf -c core.autocrlf=false -c core.eol=lf archive 1.28.6 | tar -x -C /tmp/check
+git -C ~/src/mupdf -c core.autocrlf=false -c core.eol=lf archive 1.28.7 | tar -x -C /tmp/check
 cd /tmp/check
 for p in ~/src/sumatrapdf/ext/patches/*.patch; do git -c core.autocrlf=false apply "$p" || echo "FAIL $p"; done
 diff -r /tmp/check ~/src/sumatrapdf/ext/mupdf   # only reports files we do not vendor

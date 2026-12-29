@@ -1868,14 +1868,18 @@ pdf_load_linear(fz_context *ctx, pdf_document *doc)
 		pdf_read_xref_sections(ctx, doc, fz_tell(ctx, doc->file), 0);
 
 		doc->linear_page_count = pdf_dict_get_int(ctx, dict, PDF_NAME(N));
+		if (doc->linear_page_count <= 0)
+			fz_throw(ctx, FZ_ERROR_FORMAT, "no linear pages");
+
 		doc->linear_page_refs = fz_realloc_array(ctx, doc->linear_page_refs, doc->linear_page_count, pdf_obj *);
 		memset(doc->linear_page_refs, 0, doc->linear_page_count * sizeof(pdf_obj*));
 		doc->linear_obj = dict;
+		dict = NULL;
 		doc->linear_pos = fz_tell(ctx, doc->file);
-		doc->linear_page1_obj_num = pdf_dict_get_int(ctx, dict, PDF_NAME(O));
+		doc->linear_page1_obj_num = pdf_dict_get_int(ctx, doc->linear_obj, PDF_NAME(O));
 		doc->linear_page_refs[0] = pdf_new_indirect(ctx, doc, doc->linear_page1_obj_num, 0);
 		doc->linear_page_num = 0;
-		hint = pdf_dict_get(ctx, dict, PDF_NAME(H));
+		hint = pdf_dict_get(ctx, doc->linear_obj, PDF_NAME(H));
 		doc->hint_object_offset = pdf_array_get_int(ctx, hint, 0);
 		doc->hint_object_length = pdf_array_get_int(ctx, hint, 1);
 
@@ -2085,7 +2089,8 @@ pdf_drop_document_imp(fz_context *ctx, fz_document *doc_)
 void
 pdf_drop_document(fz_context *ctx, pdf_document *doc)
 {
-	fz_drop_document(ctx, &doc->super);
+	if (doc)
+		fz_drop_document(ctx, &doc->super);
 }
 
 pdf_document *
@@ -2390,7 +2395,7 @@ pdf_obj_read(fz_context *ctx, pdf_document *doc, int64_t *offset, int *nump, pdf
 			if (!entry->obj)
 				entry->obj = pdf_keep_obj(ctx, *page);
 
-			if (doc->linear_page_refs[doc->linear_page_num] == NULL)
+			if (doc->linear_page_num < doc->linear_page_count && doc->linear_page_refs[doc->linear_page_num] == NULL)
 				doc->linear_page_refs[doc->linear_page_num] = pdf_new_indirect(ctx, doc, num, gen);
 		}
 		else
@@ -2426,7 +2431,7 @@ pdf_load_hinted_page(fz_context *ctx, pdf_document *doc, int pagenum)
 	if (!doc->hints_loaded || !doc->linear_page_refs)
 		return;
 
-	if (doc->linear_page_refs[pagenum])
+	if (pagenum < 0 || pagenum >= doc->linear_page_count || doc->linear_page_refs[pagenum])
 		return;
 
 	fz_var(page);
@@ -4201,6 +4206,7 @@ free_char_list(fz_context *ctx, char_list *c)
 	for (i = c->len-1; i >= 0; i--)
 		fz_free(ctx, c->list[i]);
 	fz_free(ctx, c->list);
+	c->list = NULL;
 	c->len = 0;
 	c->max = 0;
 }

@@ -348,7 +348,15 @@ class BuildDirs:
         # without rebuilding unnecessarily.
         Py_LIMITED_API_infix = f'-Py_LIMITED_API_{self.Py_LIMITED_API}' if self.Py_LIMITED_API else ''
         nogil_infix = '-nogil' if self.nogil else ''
-        self.mupdfcpp_swig_i    = lambda language: f'{self.dir_mupdf}/platform/{language}/mupdfcpp_swig{Py_LIMITED_API_infix}{nogil_infix}.i'
+        try:
+            t = jlib.system( f'swig -version', out='return', verbose=0)
+        except Exception:
+            jlib.log('No swig installed, .i path using dummy element.')
+            swig_version='none'
+        else:
+            m = re.search( 'SWIG Version (.+)', t)
+            swig_version = m.group(1).strip()
+        self.mupdfcpp_swig_i    = lambda language: f'{self.dir_mupdf}/platform/{language}/mupdfcpp_swig-python{platform.python_version()}-swig{swig_version}{Py_LIMITED_API_infix}{nogil_infix}.i'
         self.mupdfcpp_swig_cpp  = lambda language: self.mupdfcpp_swig_i(language) + '.cpp'
 
     def windows_build_type(self):

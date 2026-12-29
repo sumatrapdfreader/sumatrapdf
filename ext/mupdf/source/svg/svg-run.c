@@ -1836,8 +1836,8 @@ svg_run_image(fz_context *ctx, fz_device *dev, svg_document *doc, fz_xml *root, 
 		svg_parse_common(ctx, doc, root, &local_state);
 		if (x_att) x = svg_parse_length(x_att, local_state.viewbox_w, local_state.fontsize);
 		if (y_att) y = svg_parse_length(y_att, local_state.viewbox_h, local_state.fontsize);
-		if (w_att) w = svg_parse_length(w_att, local_state.viewbox_w, local_state.fontsize);
-		if (h_att) h = svg_parse_length(h_att, local_state.viewbox_h, local_state.fontsize);
+		if (!svg_length_is_auto(w_att)) w = svg_parse_length(w_att, local_state.viewbox_w, local_state.fontsize);
+		if (!svg_length_is_auto(h_att)) h = svg_parse_length(h_att, local_state.viewbox_h, local_state.fontsize);
 
 		if (!href_att)
 			break; // out of try-catch

@@ -5,10 +5,10 @@ can join across lines or pages, and real spaces and explicit breaks stay.
 (SumatraPDF #6635)
 
 diff --git a/include/mupdf/fitz/device.h b/include/mupdf/fitz/device.h
-index 2f117be..ebb8ac2 100644
+index a41cf70..6eb2719 100644
 --- a/include/mupdf/fitz/device.h
 +++ b/include/mupdf/fitz/device.h
-@@ -283,7 +283,8 @@ typedef enum
+@@ -278,7 +278,8 @@ typedef enum
  	FZ_METATEXT_ACTUALTEXT,
  	FZ_METATEXT_ALT,
  	FZ_METATEXT_ABBREVIATION,
@@ -18,7 +18,7 @@ index 2f117be..ebb8ac2 100644
  } fz_metatext;
  
  struct fz_device
-@@ -449,7 +450,8 @@ enum
+@@ -444,7 +445,8 @@ enum
  	FZ_DONT_INTERPOLATE_IMAGES = 1,
  	FZ_NO_CACHE = 2,
  	FZ_DONT_DECODE_IMAGES = 4,
@@ -29,7 +29,7 @@ index 2f117be..ebb8ac2 100644
  
  /**
 diff --git a/include/mupdf/fitz/structured-text.h b/include/mupdf/fitz/structured-text.h
-index 771ec3f..2799b9c 100644
+index b9b0748..4a71107 100644
 --- a/include/mupdf/fitz/structured-text.h
 +++ b/include/mupdf/fitz/structured-text.h
 @@ -459,7 +459,10 @@ struct fz_stext_block
@@ -45,10 +45,10 @@ index 771ec3f..2799b9c 100644
  
  /**
 diff --git a/source/fitz/stext-device.c b/source/fitz/stext-device.c
-index 124676b..5998ecb 100644
+index 0b174ba..96fbdcb 100644
 --- a/source/fitz/stext-device.c
 +++ b/source/fitz/stext-device.c
-@@ -1592,6 +1592,16 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
+@@ -1696,6 +1696,16 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
  	if (!tdev->metatext)
  		return; /* Mismatched pop. Live with it. */
  
@@ -65,7 +65,7 @@ index 124676b..5998ecb 100644
  	if (tdev->metatext->type != FZ_METATEXT_ACTUALTEXT || (tdev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
  	{
  		/* We only deal with ActualText here. Just pop anything else off,
-@@ -2995,6 +3005,8 @@ fz_new_stext_device_for_page(fz_context *ctx, fz_stext_page *page, const fz_stex
+@@ -3101,6 +3111,8 @@ fz_new_stext_device_for_page(fz_context *ctx, fz_stext_page *page, const fz_stex
  	if (opts)
  		dev->opts = *opts;
  
@@ -75,10 +75,19 @@ index 124676b..5998ecb 100644
  	 * us the bounds for ActualText, so we can only actually skip them if we are ignoring actualtext too. */
  	if ((dev->flags & FZ_STEXT_PRESERVE_IMAGES) == 0 && (dev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
 diff --git a/source/html/html-layout.c b/source/html/html-layout.c
-index 409e9b4..fa1370e 100644
+index c78b751..c2e484e 100644
 --- a/source/html/html-layout.c
 +++ b/source/html/html-layout.c
-@@ -842,6 +842,7 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
+@@ -171,7 +171,7 @@ static int quick_ligature(fz_context *ctx, string_walker *walker, unsigned int *
+ 
+ /* SumatraPDF: CJK text in a generic family (no font-family resolved) gets the
+  * script's system font for the whole run, as browsers do, so punctuation
+- * inside it (“” …… ——) is full width instead of coming from the Latin
++ * inside it (â€śâ€ť â€¦â€¦ â€”â€”) is full width instead of coming from the Latin
+  * default font (#6500) */
+ static fz_font *cjk_run_font(fz_context *ctx, fz_font *font, int script, int language)
+ {
+@@ -1010,6 +1010,7 @@ static void position_absolute_inlines(fz_context *ctx, layout_data *ld, fz_html_
  static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_html_box *top)
  {
  	fz_html_flow *node, *line, *candidate, *desperate;
@@ -86,7 +95,7 @@ index 409e9b4..fa1370e 100644
  	fz_html_flow *start_flow = NULL;
  	float line_w, candidate_w, desperate_w, indent, bounds_w;
  	int justify_align;
-@@ -1015,7 +1016,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+@@ -1198,7 +1199,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
  			/* Remember overflow-wrap word fragments, unless at the beginning of a line. */
  			if (node->overflow_wrap && node != line)
  			{
@@ -95,7 +104,7 @@ index 409e9b4..fa1370e 100644
  				desperate_w = line_w;
  			}
  			line_w += node->w;
-@@ -1061,7 +1062,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+@@ -1244,7 +1245,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
  			}
  			else
  			{
@@ -105,7 +114,7 @@ index 409e9b4..fa1370e 100644
  				break_w = desperate_w;
  			}
  
-@@ -1074,6 +1076,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+@@ -1257,6 +1259,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
  
  			line = break_at;
  			node = break_at;
@@ -113,7 +122,7 @@ index 409e9b4..fa1370e 100644
  			candidate = NULL;
  			candidate_w = 0;
  			desperate = NULL;
-@@ -1094,6 +1097,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+@@ -1277,6 +1280,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
  		}
  		else
  		{
@@ -121,8 +130,8 @@ index 409e9b4..fa1370e 100644
  			node = node->next;
  		}
  	}
-@@ -3320,6 +3324,27 @@ find_inline_background_color(fz_context *ctx, fz_html_box *box)
- 	return (fz_css_color){ 0, 0, 0, 0 };
+@@ -4407,6 +4411,27 @@ draw_skipped_bg_and_borders(fz_context *ctx, fz_html_box *box, float page_top, f
+ 
  }
  
 +static void flush_flow_text(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_text **text,
@@ -149,7 +158,7 @@ index 409e9b4..fa1370e 100644
  static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
  {
  	fz_html_flow *node;
-@@ -3380,7 +3405,9 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+@@ -4468,7 +4493,9 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
  					continue;
  			}
  
@@ -160,7 +169,7 @@ index 409e9b4..fa1370e 100644
  			{
  				string_walker walker;
  				fz_css_color bg;
-@@ -3388,13 +3415,6 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+@@ -4476,13 +4503,6 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
  				float x, y;
  				float em;
  
@@ -174,7 +183,7 @@ index 409e9b4..fa1370e 100644
  				em = node->box->s.layout.em;
  
  				bg = find_inline_background_color(ctx, node->box);
-@@ -3425,22 +3445,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+@@ -4513,22 +4533,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
  					/* Or we're stroking, and the color or linewidth has changed... */
  					(prev_stroking && (!color_eq(style->text_stroke_color, prev_stroke_color) || line_width != prev_line_width)))
  				{
@@ -199,7 +208,7 @@ index 409e9b4..fa1370e 100644
  					prev_filling = filling;
  					prev_stroking = stroking;
  				}
-@@ -3561,22 +3567,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+@@ -4655,22 +4661,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
  			}
  			else if (node->type == FLOW_IMAGE)
  			{
@@ -224,7 +233,7 @@ index 409e9b4..fa1370e 100644
  				if (style->visibility == V_VISIBLE)
  				{
  					float alpha = style->color.a / 255.0f;
-@@ -3585,24 +3577,18 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+@@ -4679,24 +4671,18 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
  					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
  				}
  			}

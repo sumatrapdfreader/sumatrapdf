@@ -1,10 +1,11 @@
 diff --git a/source/fitz/output-pdfocr.c b/source/fitz/output-pdfocr.c
+index 60e287b..d4747e3 100644
 --- a/source/fitz/output-pdfocr.c
 +++ b/source/fitz/output-pdfocr.c
-@@ -477,6 +477,7 @@ post_skew_write_band(fz_context *ctx, pdfocr_band_writer *writer, int stride, in
- 			if (writer->ocrbitmap->w - w)
- 				memset(d + w, 0, writer->ocrbitmap->w - w);
- 			d += writer->ocrbitmap->w;
+@@ -484,6 +484,7 @@ post_skew_write_band(fz_context *ctx, pdfocr_band_writer *writer, int stride, in
+ 			if (writer->ocrbitmap->stride - w)
+ 				memset(d + w, 0, writer->ocrbitmap->stride - w);
+ 			d += writer->ocrbitmap->stride;
 +			sp += stride;
  		}
  	}
