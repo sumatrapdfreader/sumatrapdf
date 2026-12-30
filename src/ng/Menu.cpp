@@ -1717,8 +1717,7 @@ static void HomeContextMenuCommand(MainWindow* win, Str filePathIn, int cmdId) {
         case CmdPinSelectedDocument:
             if (fs) {
                 fs->isPinned = !fs->isPinned;
-                ScheduleSaveSettings();
-                win->RedrawAll(true);
+                HomePinsChanged();
             }
             return;
         case CmdForgetSelectedDocument:

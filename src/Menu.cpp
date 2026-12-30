@@ -1219,8 +1219,7 @@ static void HomeContextMenuCommand(MainWindow* win, Str path, int cmd) {
 
     if (CmdPinSelectedDocument == cmd) {
         fs->isPinned = !fs->isPinned;
-        win->DeleteToolTip();
-        win->RedrawAll(true);
+        HomePinsChanged();
         return;
     }
 

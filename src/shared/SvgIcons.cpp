@@ -362,11 +362,13 @@ const char* gIconSidebarLayers =
 </svg>)";
 
 const char* gIconPin =
-    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M15 4.5l4.5 4.5" />
-  <path d="M14.5 9.5l-5 5" />
-  <path d="M9 15l-4 4" />
-  <path d="M9.5 4l10.5 10.5l-5.5 0.5l-4 4l-1 -4.5l-4.5 -1l4 -4z" />
+    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 3l7 7-2 2-1-1-5 5v4l-9-9h4l5-5-1-1zM8.5 15.5L3 21" />
+</svg>)";
+
+const char* gIconPinFilled =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="currentColor" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 3l7 7-2 2-1-1-5 5v4l-9-9h4l5-5-1-1zM8.5 15.5L3 21" />
 </svg>)";
 
 // tabler "eye"

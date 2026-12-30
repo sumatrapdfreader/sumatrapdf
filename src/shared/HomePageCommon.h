@@ -17,6 +17,7 @@ void AboutSourceRow(Str* text, Str* url);
 int CountHomePageFiles();
 void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords);
 TempStr HomeThumbnailMetaTemp(FileState* fs, float* progressOut);
+Color HomePinColor();
 constexpr i64 kHomeFileSizePending = -2;
 i64 GetHomeFileSize(Str path);
 extern Str sumatraTips;
@@ -46,6 +47,7 @@ struct HomeSelection {
 };
 
 bool HomeFilesAllPinned(const StrVec& paths);
+void HomePinsChanged();
 bool RunHomeFilesCommand(MainWindow* win, const StrVec& paths, int cmd);
 
 // the header row: [brand] [search] [Open icon "Open..."] [view icons]

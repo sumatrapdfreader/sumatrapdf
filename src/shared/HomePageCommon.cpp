@@ -40,6 +40,13 @@
 
 #include "SumatraLog.h"
 
+Color HomePinColor() {
+    if (ThemeUsesHighContrastColors()) {
+        return ThemeWindowTextColor();
+    }
+    return IsLightColor(ThemeMainWindowBackgroundColor()) ? MkRgb(0xc4, 0x1e, 0x3a) : MkRgb(0xff, 0x80, 0x87);
+}
+
 static int FindHomePath(const StrVec& paths, Str path) {
 #if OS_WIN
     return paths.FindI(path);
@@ -123,7 +130,22 @@ bool HomeFilesAllPinned(const StrVec& paths) {
     return !paths.IsEmpty();
 }
 
-static void ToggleHomeFilesPinned(MainWindow* win, const StrVec& paths) {
+// Pins belong to file history, so a change can reorder every open Home page.
+void HomePinsChanged() {
+    ScheduleSaveSettings();
+    for (MainWindow* win : gWindows) {
+        if (!win->IsCurrentTabAbout()) {
+            continue;
+        }
+#if !defined(SUMATRA_NG)
+        win->DeleteToolTip();
+        HomePageRelayout(win);
+#endif
+        win->RedrawAll(true);
+    }
+}
+
+static void ToggleHomeFilesPinned(const StrVec& paths) {
     bool pin = !HomeFilesAllPinned(paths);
     for (Str path : paths) {
         FileState* fs = FileHistoryFindByPath(path);
@@ -131,8 +153,7 @@ static void ToggleHomeFilesPinned(MainWindow* win, const StrVec& paths) {
             fs->isPinned = pin;
         }
     }
-    ScheduleSaveSettings();
-    win->RedrawAll(true);
+    HomePinsChanged();
 }
 
 static void ShowHomeFilesInFolder(MainWindow* win, const StrVec& paths) {
@@ -179,7 +200,7 @@ bool RunHomeFilesCommand(MainWindow* win, const StrVec& paths, int cmd) {
             ShowHomeFilesInFolder(win, paths);
             return true;
         case CmdPinSelectedDocument:
-            ToggleHomeFilesPinned(win, paths);
+            ToggleHomeFilesPinned(paths);
             return true;
         case CmdUploadToServer:
             RunServerFilesBatch(win, paths, ServerFileAction::Upload);

@@ -750,8 +750,8 @@ void HomeView::OnEntryPin(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, in
     }
     FileState* fs = files[idx];
     fs->isPinned = !fs->isPinned;
-    ScheduleSaveSettings();
-    HomeNotify(self->win, cx);
+    gp::Notify(cx);
+    HomePinsChanged();
 }
 
 void HomeView::OnViewMode(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t listView) {
@@ -1336,6 +1336,34 @@ static gp::El* HomeFileNameEl(gp::Ctx* cx, Str path, const StrVec& filterWords, 
     return FilterHighlightText(cx, name, filterWords, ToGpui(color), font)->ClipX();
 }
 
+static gp::El* HomePinButton(MainWindow* win, gp::Ctx* cx, int idx, bool list) {
+    bool pinned = Ui(win)->files[idx]->isPinned;
+    Str svg(pinned ? gIconPinFilled : gIconPin);
+    Color fg = pinned ? HomePinColor() : ThemeWindowTextColor();
+    auto id = GpuiDup(cx->a, fmt(list ? "home-row-pin-%d" : "home-thumb-pin-%d", idx));
+    auto* icon = gpc::Icon::Empty(cx)->Data(ToGpui(svg))->Color(ToGpui(fg));
+    auto* pin = gpc::Button::New(cx, id)
+                    ->Icon(gpc::ButtonIcon::New(cx, icon)->Size(16))
+                    ->Ghost()
+                    ->Compact()
+                    ->WithSize(gp::UiSize::XSmall)
+                    ->Tooltip(ToGpui(pinned ? Tr("Unpin") : Tr("Pin")))
+                    ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnEntryPin, idx))
+                    ->IntoEl()
+                    ->StopClick(); // the enclosing row or thumbnail opens the document
+    if (pinned || !list) {
+        Color bg = ThemeMainWindowBackgroundColor();
+        pin->Bg(ToGpui(bg))
+            ->HoverBg(ToGpui(AccentColor(bg, 15)))
+            ->Border(1, ToGpui(pinned ? fg : ThemeEdgeColor()))
+            ->Radius(4);
+    }
+    if (!list && !pinned) {
+        pin->GroupHoverVisible();
+    }
+    return pin;
+}
+
 // one thumbnail: the page image with a hairline and a shadow, the reading
 // progress along its bottom edge, the file name and page count under it and
 // the ✕ that forgets the file (shown on hover, as orig does)
@@ -1411,11 +1439,13 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     bool isRtl = IsUIRtl();
     close->Absolute()->Top(5)->GroupHoverVisible();
     isRtl ? close->Left(5) : close->Right(5);
-    // orig's UpdateCloseBtnVisibility
-    // a server-only file has no history entry to remove
+    // a server-only file has no history entry to remove or pin
     bool serverOnly = IsServerOnlyFile(fs->filePath);
     if (CanAccessDisk() && !serverOnly) {
         page->Child(close);
+        auto* pin = HomePinButton(win, cx, idx, false)->Absolute()->Bottom(kThumbsProgressDy + 5);
+        isRtl ? pin->Right(5) : pin->Left(5);
+        page->Child(pin);
     }
     // ng: the website puts it top-right, where orig's ✕ is
     ServerFileState srv = GetServerFileState(fs->filePath, GetHomeFileSize(fs->filePath));
@@ -1545,15 +1575,7 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
                    ->Tooltip(ToGpui(Tr("Remove from Frequently Read")))
                    ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnEntryForget, idx))
                    ->IntoEl());
-    auto* pin = gpc::Button::New(cx, GpuiDup(cx->a, fmt("home-row-pin-%d", idx)))
-                    ->Icon(gpc::ButtonIcon::New(cx, gpc::Icon::Empty(cx)->Data(ToGpui(Str(gIconPin)))))
-                    ->Ghost()
-                    ->Compact()
-                    ->WithSize(gp::UiSize::XSmall)
-                    ->Selected(fs->isPinned)
-                    ->Tooltip(ToGpui(fs->isPinned ? Tr("Unpin") : Tr("Pin")))
-                    ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnEntryPin, idx));
-    row->Child(pin->IntoEl());
+    row->Child(HomePinButton(win, cx, idx, true));
     return row;
 }
 

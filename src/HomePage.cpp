@@ -977,12 +977,11 @@ struct HomeLogoRow : VirtCtrl {
 
 struct HomeEntryCtrl;
 
-// the pin icon of a list-view row. It is drawn by DrawHomeListRow, so this is a
-// hit target only (the row's ✕ is a VirtCloseButton, which draws itself)
-struct HomeListIconCtrl : VirtCtrl {
-    bool isPin = true;
+struct HomePinCtrl : VirtCtrl {
+    bool pinned = false;
 
-    HomeListIconCtrl();
+    HomePinCtrl();
+    void Paint(VirtPaintCtx&) override;
     void OnGetTooltip(VirtTooltipEvent*);
 };
 
@@ -993,7 +992,7 @@ struct HomeEntryCtrl : VirtCtrl {
     int idx = 0;
     VirtCloseButton* closeBtn = nullptr;
     VirtCloseButton* removeBtn = nullptr;
-    HomeListIconCtrl* pinBtn = nullptr;
+    HomePinCtrl* pinBtn = nullptr;
     // a SumatraPDF Web file with no history entry
     bool serverOnly = false;
 
@@ -1021,7 +1020,7 @@ struct HomeEntriesCtrl : VirtCtrl {
     HomeEntryCtrl* EntryForCtrl(VirtCtrl*);
     void SetEntryCount(int n);
     void SetActiveEntry(int idx);
-    void UpdateCloseBtnVisibility();
+    void UpdateButtonVisibility();
 };
 
 // the tip band at the bottom. The markup is its VirtRichText child, which draws
@@ -2022,22 +2021,6 @@ static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filt
             gfx->DrawText(progress, thumb.rcListProgress, progFmt, fontText, ThemeWindowTextColor());
         }
     }
-
-    // a server-only file has no history entry to pin
-    if (serverOnly) {
-        return;
-    }
-    if (fs->isPinned) {
-        gfx->FillRect(thumb.rcListPin, ThemeControlBackgroundColor());
-    }
-    {
-        int pinDx = thumb.rcListPin.dx > 0 ? thumb.rcListPin.dx : DpiScale(16);
-        int pinDy = thumb.rcListPin.dy > 0 ? thumb.rcListPin.dy : pinDx;
-        Pixmap* pin = GetCachedPixmapForSvg(Str(gIconPin), pinDx, pinDy);
-        if (pin) {
-            gfx->DrawPixmap(pin, thumb.rcListPin);
-        }
-    }
 }
 
 // a soft shadow under the page: three translucent layers, each a little
@@ -2401,7 +2384,7 @@ static void HomeForgetEntryClicked(MainWindow* win, VirtMouseEvent* ev) {
     }
 }
 
-static void HomePinEntryClicked(MainWindow* win, VirtMouseEvent* ev) {
+static void HomePinEntryClicked(MainWindow*, VirtMouseEvent* ev) {
     auto* entry = (HomeEntryCtrl*)ev->target->parent;
     TempStr path = str::DupTemp(entry->filePath);
     if (len(path) == 0) {
@@ -2412,10 +2395,7 @@ static void HomePinEntryClicked(MainWindow* win, VirtMouseEvent* ev) {
         return;
     }
     fs->isPinned = !fs->isPinned;
-    ScheduleSaveSettings();
-    win->DeleteToolTip();
-    HomePageRelayout(win);
-    win->RedrawAll(true);
+    HomePinsChanged();
 }
 
 static void HomeEntryOpenClicked(MainWindow* win, VirtMouseEvent* ev) {
@@ -2461,16 +2441,30 @@ static void HomeTipBandDoubleClicked(MainWindow* win, VirtMouseEvent* ev) {
     HwndInvalidate(win->hwndCanvas);
 }
 
-HomeListIconCtrl::HomeListIconCtrl() {
+HomePinCtrl::HomePinCtrl() {
     cursor = CursorId::Hand;
-    onGetTooltip = MkMethod1<HomeListIconCtrl, VirtTooltipEvent*, &HomeListIconCtrl::OnGetTooltip>(this);
+    onGetTooltip = MkMethod1<HomePinCtrl, VirtTooltipEvent*, &HomePinCtrl::OnGetTooltip>(this);
 }
 
-void HomeListIconCtrl::OnGetTooltip(VirtTooltipEvent* ev) {
-    auto* entry = (HomeEntryCtrl*)parent;
-    FileState* fs = FileHistoryFindByPath(entry->filePath);
-    bool pinned = fs && fs->isPinned;
+void HomePinCtrl::OnGetTooltip(VirtTooltipEvent* ev) {
     ev->tip = str::DupTemp(pinned ? Tr("Unpin") : Tr("Pin"));
+}
+
+void HomePinCtrl::Paint(VirtPaintCtx& ctx) {
+    Rect r = ctx.content;
+    Color fg = pinned ? HomePinColor() : ThemeWindowTextColor();
+    bool hover = HasFlag(vwfHovered);
+    ctx.gfx->PushClip(ctx.clip);
+    if (pinned || hover || !HomePageIsListView()) {
+        Color bg = ThemeMainWindowBackgroundColor();
+        ctx.gfx->FillRoundedRect(r, DpiScale(4), hover ? AccentColor(bg, 15) : bg, pinned ? fg : ThemeEdgeColor());
+    }
+    r.Inflate(-DpiScale(2), -DpiScale(2));
+    Pixmap* pin = GetCachedPixmapForSvg(Str(pinned ? gIconPinFilled : gIconPin), r.dx, r.dy, fg);
+    if (pin) {
+        ctx.gfx->DrawPixmap(pin, r);
+    }
+    ctx.gfx->PopClip();
 }
 
 HomeEntryCtrl::~HomeEntryCtrl() {
@@ -2551,7 +2545,7 @@ void HomeEntriesCtrl::SetEntryCount(int n) {
         e->removeBtn->visibility = Visibility::Collapse;
         e->AddChild(e->removeBtn);
 
-        e->pinBtn = new HomeListIconCtrl();
+        e->pinBtn = new HomePinCtrl();
         e->pinBtn->onClick = MkFunc1(HomePinEntryClicked, win);
         e->pinBtn->visibility = Visibility::Collapse;
         e->AddChild(e->pinBtn);
@@ -2563,14 +2557,16 @@ void HomeEntriesCtrl::SetEntryCount(int n) {
     }
 }
 
-// the ✕ shows on the entry the mouse is on, and only in thumbnail view
-void HomeEntriesCtrl::UpdateCloseBtnVisibility() {
-    bool canShow = CanAccessDisk() && !HomePageIsListView();
+void HomeEntriesCtrl::UpdateButtonVisibility() {
+    bool list = HomePageIsListView();
+    bool canShow = CanAccessDisk() && !list;
     int n = ChildCount();
     for (int i = 0; i < n; i++) {
         HomeEntryCtrl* e = EntryAt(i);
         bool show = canShow && (i == activeIdx) && !e->serverOnly;
         e->closeBtn->visibility = show ? Visibility::Visible : Visibility::Collapse;
+        bool pin = !e->serverOnly && (list || e->pinBtn->pinned || show);
+        e->pinBtn->visibility = pin ? Visibility::Visible : Visibility::Collapse;
     }
 }
 
@@ -2579,7 +2575,7 @@ void HomeEntriesCtrl::SetActiveEntry(int idx) {
         return;
     }
     activeIdx = idx;
-    UpdateCloseBtnVisibility();
+    UpdateButtonVisibility();
     if (idx >= 0 && idx != win->homePageSelIdx) {
         win->homePageSelIdx = idx;
     }
@@ -3015,21 +3011,25 @@ static void HomePageSyncChrome(HomePageLayout& l) {
         e->SetBounds(rc);
         // a server-only file has no history entry to remove or pin
         e->serverOnly = IsServerOnlyFile(path);
+        e->pinBtn->pinned = t.fs && t.fs->isPinned;
         if (listView) {
             Visibility vis = e->serverOnly ? Visibility::Collapse : Visibility::Visible;
             e->removeBtn->visibility = vis;
             e->removeBtn->SetBounds(t.rcListRemove);
-            e->pinBtn->visibility = vis;
             e->pinBtn->SetBounds(t.rcListPin);
         } else {
             e->removeBtn->visibility = Visibility::Collapse;
-            e->pinBtn->visibility = Visibility::Collapse;
+            // Above the progress line, clear of the server badge and ✕ at the top.
+            int sz = DpiScale(22);
+            int inset = DpiScale(5);
+            int x = IsUIRtl() ? t.rcPage.Right() - inset - sz : t.rcPage.x + inset;
+            e->pinBtn->SetBounds({x, t.rcPage.Bottom() - kThumbsProgressDy - inset - sz, sz, sz});
             // relative to the on-screen part of the entry, so the ✕ stays
             // visible on a thumbnail scrolled half-way out of the band
             e->closeBtn->SetBounds(HomeCloseBtnRectForThumb(rc.Intersect(l.rcThumbsArea)));
         }
     }
-    entries->UpdateCloseBtnVisibility();
+    entries->UpdateButtonVisibility();
 
     Size iconSize = l.rcIconThumbnailView.Size();
     chrome->thumbView->pixmap = GetCachedPixmapForSvg(Str(gIconHomeThumbnails), iconSize.dx, iconSize.dy);
