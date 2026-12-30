@@ -2986,7 +2986,7 @@ static void CreateSidebar(MainWindow* win) {
 }
 
 static void UpdateToolbarSidebarText(MainWindow* win) {
-    UpdateToolbarPageText(win, -1);
+    UpdateToolbarPageText(win, win->ctrl ? win->ctrl->PageCount() : -1);
     FindBarReposition(win);
     UpdateToolbarButtonsToolTipsForWindow(win);
 

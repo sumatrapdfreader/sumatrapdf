@@ -1345,36 +1345,42 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
                         ->ItemsCenter()
                         ->BoundsOut(&ui->btnBounds[idx]);
 
-    // " / 12" too reads right-to-left there: 12 /
-    bool isRtl = IsUIRtl();
-    auto text = [&](Str s, float padStart, float padEnd) {
+    auto label = [&](Str s) {
         gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(pageFontPx)->Fg(ToGpui(fg));
-        if (isRtl) {
+        if (IsUIRtl()) {
             el->TextDirection(gp::TextDir::Rtl)->TextRight();
         }
-        return el->PadS(padStart, cx->app)->PadE(padEnd, cx->app);
+        return el->PadS(smallGap, cx->app)->PadE(pageGap, cx->app);
     };
-    auto edit = [&](gp::Str id, gp::InputState* st) {
-        gp::El* e = EditStyle(cx,
-                              gpc::Input::New(cx, id, st)
-                                  ->WithSize(gp::UiSize::Small)
-                                  ->Align(isRtl ? gpc::InputAlign::Left : gpc::InputAlign::Right)
-                                  ->W(editDx)
-                                  ->IntoEl(),
-                              st, EditLook::Frame);
+    auto text = [&](Str s, float padL) {
+        return gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(pageFontPx)->Fg(ToGpui(fg))->PadL(padL);
+    };
+    // Keep each [page] / total together in LTR order inside the mirrored row (#6806).
+    auto location = [&](gp::Str id, gp::InputState* st) {
+        auto* input =
+            gpc::Input::New(cx, id, st)->WithSize(gp::UiSize::Small)->Align(gpc::InputAlign::Right)->W(editDx);
+        gp::El* e = EditStyle(cx, input->IntoEl(), st, EditLook::Frame);
         // the Small input's own font unless UIFontSize says otherwise
-        return GetUserUiFontSize() > 0 ? e->Font(pageFontPx) : e;
+        if (GetUserUiFontSize() > 0) {
+            e->Font(pageFontPx);
+        }
+        return gp::Div(cx->a)
+            ->FlexRow()
+            ->ItemsCenter()
+            ->Shrink0()
+            ->TextDirection(gp::TextDir::Ltr)
+            ->PadE(smallGap, cx->app)
+            ->Child(e);
     };
 
-    group->Child(text(tb->hasChapters ? Tr("Chapter:") : Tr("Page:"), smallGap, pageGap));
     if (tb->hasChapters) {
-        group->Child(edit(GStrL("tb-chapter"), tb->chapterEdit));
-        group->Child(text(tb->chapterTotal, pageGap, smallGap));
-        group->Child(text(Tr("Page:"), smallGap, pageGap));
+        group->Child(label(Tr("Chapter:")));
+        group->Child(location(GStrL("tb-chapter"), tb->chapterEdit)->Child(text(tb->chapterTotal, pageGap)));
     }
-    group->Child(edit(GStrL("tb-page"), tb->pageEdit));
+    group->Child(label(Tr("Page:")));
+    auto* page = location(GStrL("tb-page"), tb->pageEdit);
     if (tb->pageTotalDigits == 0) {
-        group->Child(text(tb->pageTotal, pageGap, smallGap));
+        page->Child(text(tb->pageTotal, pageGap));
     } else {
         if (ui->pageDigitDx == 0 || ui->pageDigitFontPx != pageFontPx) {
             ui->pageDigitDx =
@@ -1383,14 +1389,14 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
         }
         bool hasPrefix = len(tb->pageTotalPrefix) > 0;
         if (hasPrefix) {
-            group->Child(text(tb->pageTotalPrefix, pageGap, 0));
+            page->Child(text(tb->pageTotalPrefix, pageGap));
         }
         float numberDx = tb->pageTotalDigits * ui->pageDigitDx;
         float padL = hasPrefix ? 0 : pageGap;
-        gp::El* number = text(tb->pageTotalNumber, padL, 0)->W(numberDx + padL)->Shrink0();
-        group->Child(isRtl ? number : number->TextRight());
-        group->Child(text(tb->pageTotal, 0, smallGap));
+        page->Child(text(tb->pageTotalNumber, padL)->W(numberDx + padL)->Shrink0()->TextRight());
+        page->Child(text(tb->pageTotal, 0));
     }
+    group->Child(page);
     row->Child(group);
 }
 

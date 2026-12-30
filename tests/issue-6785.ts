@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand } from "./control.ts";
 import { buildChm } from "./issue-2737-make.ts";
-import { cmdId, makePdf, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import { assemblePdf, cmdId, makePdf, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import {
   findCanvas,
   isFilterMatchTint,
@@ -198,7 +198,7 @@ async function checkSwitch(from: string, to: string) {
       await sleep(300);
       await checkFindBar(app, lang === "ar");
       await checkScrollbar(app, lang === "ar");
-      if (!USE_NG) checkPageAlignment(app, lang === "ar");
+      if (!USE_NG) checkPageAlignment(app);
     }
   } finally {
     await close(app);
@@ -332,8 +332,7 @@ async function checkScrollbar(app: App, rtl: boolean) {
   assert.equal(rtl ? bar.left : bar.right, rtl ? c.left : c.right, "overlay scrollbar is on the wrong side");
 }
 
-// The page label and total should leave the same 10-dip gap on the two
-// sides of the edit, including when the toolbar wraps its children in RTL.
+// The page edit should have breathing room on both sides.
 function checkPageSpacing(app: App) {
   const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
   const edit = edits(tb).find((h) => isWindowVisible(h));
@@ -361,19 +360,22 @@ function checkPageSpacing(app: App) {
 
 // A single digit should sit next to the total, including after a language
 // switch. ES_RIGHT alone doesn't tell us where Windows draws it (#6806).
-function checkPageAlignment(app: App, rtl: boolean) {
+function checkPageAlignment(app: App) {
   const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
   const edit = edits(tb).find((h) => isWindowVisible(h));
   assert(edit, "page number edit missing");
   const box = getWindowRect(edit);
   const EM_POSFROMCHAR = 0x00d6;
   const x = Number(sendMessage(edit, EM_POSFROMCHAR, 0, 0)) & 0xffff;
-  assert.equal(x < (box.right - box.left) / 2, rtl, `page number starts at ${x} in ${JSON.stringify(box)}`);
+  assert(
+    x >= (box.right - box.left) / 2 && x < box.right - box.left,
+    `page number starts at ${x} in ${JSON.stringify(box)}`,
+  );
   return edit;
 }
 
 async function checkPageReadingOrder(app: App, rtl: boolean) {
-  const edit = checkPageAlignment(app, rtl);
+  const edit = checkPageAlignment(app);
   const MN_SELECTITEM = 0x01e5;
   const EM_SETSEL = 0x00b1;
   const EM_GETSEL = 0x00b0;
@@ -389,11 +391,43 @@ async function checkPageReadingOrder(app: App, rtl: boolean) {
     assert(pos !== undefined, "reading-order command missing");
     postMessage(popup, MN_SELECTITEM, pos, 0);
     await pressKey(popup, VK_RETURN);
-    checkPageAlignment(app, rtl);
+    checkPageAlignment(app);
     const start = readingRtl ? 1 : 0;
     sendMessage(edit, EM_SETSEL, start, start);
     sendMessage(edit, WM_KEYDOWN, VK_RIGHT, 0);
     assert.equal(Number(sendMessage(edit, EM_GETSEL, 0, 0)) & 0xffff, 1 - start, "caret direction");
+  }
+}
+
+// The label mirrors, but [3350] / 3370 (1 / 21) stays in LTR order. A switch
+// between languages of the same direction used to clear the total (#6806).
+async function checkPageTotals() {
+  const pdf = tmpPath("issue-6806.pdf");
+  const kids = Array.from({ length: 21 }, (_, i) => `${i + 3} 0 R`);
+  const doc = assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /D /St 3350 >>] >> >>",
+    `<< /Type /Pages /Count 21 /Kids [${kids.join(" ")}] >>`,
+    ...kids.map(() => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+  ]);
+  writeFileSync(pdf, doc, "latin1");
+  const app = await open("en", pdf);
+  try {
+    for (const lang of ["de", "ar", "he", "en"]) {
+      const [code, result] = await app.client.request(ControlCommand.TestFindUiState, ["language-" + lang]);
+      assert.equal(code, 0, String(result));
+      const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
+      const edit = await pollUntil(() => edits(tb).find((h) => isWindowVisible(h)) ?? 0, Boolean, {
+        error: `${lang}: missing page edit`,
+      });
+      assert.equal(getControlText(edit), "3350");
+      const controls = (await app.client.virtTree()).filter((t) => t.hwnd === tb);
+      const total = controls.find((t) => t.text.trim() === "/ 3370 (1 / 21)");
+      assert(total, `${lang}: missing page total ${JSON.stringify(controls)}`);
+      const right = getWindowRect(edit).right - getWindowRect(tb).left;
+      assert.equal(total.rect.x, right, `${lang}: total should immediately follow the edit`);
+    }
+  } finally {
+    await close(app);
   }
 }
 
@@ -569,6 +603,7 @@ export async function testit(): Promise<void> {
   await checkDialog("en");
   await checkDialog("ar");
   if (USE_NG) return;
+  await checkPageTotals();
   await checkPageRanges();
   await checkHover();
   await checkChm("en", "ar");

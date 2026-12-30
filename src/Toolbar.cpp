@@ -121,19 +121,13 @@ struct ToolbarPageTotal : VirtText {
         }
         Rect r = ctx.content;
         Color color = GetColor(kColText);
-        // The logical total stays next to the edit. Anchor the physical page
-        // count at the opposite edge so changing digits don't move the toolbar.
         if (prefixLen > 0) {
-            int x = isRtl ? r.x + r.dx - prefixDx : r.x;
-            u32 flags = isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft;
-            ctx.gfx->DrawText(Str(s.s, prefixLen), {x, r.y, prefixDx, r.dy}, flags, font, color);
-            if (!isRtl) {
-                r.x += prefixDx;
-            }
+            ctx.gfx->DrawText(Str(s.s, prefixLen), {r.x, r.y, prefixDx, r.dy}, gfxTextLeft, font, color);
+            r.x += prefixDx;
             r.dx -= prefixDx;
         }
-        u32 flags = isRtl ? gfxTextLeft | gfxTextRtl : gfxTextRight;
-        ctx.gfx->DrawText(Str(s.s + prefixLen, len(s) - prefixLen), r, flags, font, color);
+        // Anchor the physical page count so changing digits don't move the toolbar.
+        ctx.gfx->DrawText(Str(s.s + prefixLen, len(s) - prefixLen), r, gfxTextRight, font, color);
     }
 };
 
@@ -223,9 +217,6 @@ static bool SetToolbarButtonHiddenByIdx(MainWindow* win, int idx, bool isHidden)
     w->SetVisibility(want);
     ToolbarVirt* tb = win->toolbarVirt;
     if (w->id == PageInfoId && tb) {
-        if (tb->pageLabel) {
-            tb->pageLabel->SetVisibility(want);
-        }
         if (win->pageEdit) {
             win->pageEdit->SetVisibility(want);
         }
@@ -234,6 +225,9 @@ static bool SetToolbarButtonHiddenByIdx(MainWindow* win, int idx, bool isHidden)
         }
         // chapter widgets stay collapsed unless the doc has chapters;
         // UpdateToolbarPageText() narrows this further right after
+        if (tb->chapterLabel) {
+            tb->chapterLabel->SetVisibility(want);
+        }
         if (win->chapterEdit) {
             win->chapterEdit->SetVisibility(want);
         }
@@ -814,10 +808,10 @@ void UpdateToolbarPageText(MainWindow* win, int pageCount, bool updateOnly) {
 
     bool hasChapters = ShowChapterUi(win->ctrl);
     if (tb->pageLabel) {
-        tb->pageLabel->SetText(hasChapters ? Tr("Chapter:") : Tr("Page:"));
+        tb->pageLabel->SetText(Tr("Page:"));
     }
-    if (tb->pageLabel2) {
-        tb->pageLabel2->SetText(Tr("Page:"));
+    if (tb->chapterLabel) {
+        tb->chapterLabel->SetText(Tr("Chapter:"));
     }
     Visibility chapterVis = hasChapters ? Visibility::Visible : Visibility::Collapse;
     bool chapterVisChanged = false;
@@ -829,8 +823,8 @@ void UpdateToolbarPageText(MainWindow* win, int pageCount, bool updateOnly) {
         tb->chapterTotal->SetVisibility(chapterVis);
         chapterVisChanged = true;
     }
-    if (tb->pageLabel2 && tb->pageLabel2->GetVisibility() != chapterVis) {
-        tb->pageLabel2->SetVisibility(chapterVis);
+    if (tb->chapterLabel && tb->chapterLabel->GetVisibility() != chapterVis) {
+        tb->chapterLabel->SetVisibility(chapterVis);
         chapterVisChanged = true;
     }
     if (chapterVisChanged) {
@@ -955,8 +949,8 @@ static void RefreshToolbarIcons(MainWindow* win) {
     if (tb->pageLabel) {
         tb->pageLabel->SetColor(kColText, TbTextColor());
     }
-    if (tb->pageLabel2) {
-        tb->pageLabel2->SetColor(kColText, TbTextColor());
+    if (tb->chapterLabel) {
+        tb->chapterLabel->SetColor(kColText, TbTextColor());
     }
     if (tb->pageTotal) {
         tb->pageTotal->SetColor(kColText, TbTextColor());
@@ -2761,7 +2755,7 @@ static void BuildToolbarLayout(MainWindow* win) {
     tb->annotationRow = nullptr;
     tb->buttonRow = nullptr;
     tb->pageLabel = nullptr;
-    tb->pageLabel2 = nullptr;
+    tb->chapterLabel = nullptr;
     tb->pageTotal = nullptr;
     tb->zoomText = nullptr;
     tb->chapterTotal = nullptr;
@@ -2788,56 +2782,43 @@ static void BuildToolbarLayout(MainWindow* win) {
             // Old toolbar: label HWND was text + kTextPaddingRight + kButtonSpacingX
             // (10dpi) so "Page:" and "/ N" were not flush against the edit.
             int pageGap = DpiScale(kTextPaddingRight) + DpiScale(kButtonSpacingX);
-            Insets beforeEdit = {0, pageGap, 0, DpiScale(4)};
-            Insets afterEdit = {0, DpiScale(4), 0, pageGap};
-            if (box->rtl) {
-                std::swap(beforeEdit, afterEdit);
-            }
-            auto* label = new VirtText(Tr("Page:"), tb->platformFont);
-            label->isRtl = box->rtl;
-            label->SetColor(kColText, fg);
-            label->padding = beforeEdit;
-            label->id = PageInfoId;
-            tb->pageLabel = label;
-            box->AddChild(label);
+            int smallGap = DpiScale(4);
+            // Mirror the label but keep the whole expression [3350] / 3370 (1 / 21)
+            // left-to-right, even when the toolbar wraps (#6806).
+            auto addLocation = [&](Str title, Edit* edit, VirtText* total) {
+                auto* label = new VirtText(title, tb->platformFont);
+                label->id = PageInfoId;
+                label->SetColor(kColText, fg);
+                total->id = PageInfoId;
+                total->SetColor(kColText, fg);
+                auto* group = new HBox();
+                group->alignCross = CrossAxisAlign::CrossCenter;
+                label->isRtl = box->rtl;
+                label->padding = box->rtl ? Insets{0, smallGap, 0, pageGap} : Insets{0, pageGap, 0, smallGap};
+                total->padding = {0, box->rtl ? 0 : smallGap, 0, pageGap};
+                if (!box->rtl) {
+                    group->AddChild(label);
+                }
+                group->AddChild(edit);
+                group->AddChild(total);
+                if (box->rtl) {
+                    group->AddChild(label);
+                }
+                box->AddChild(group);
+                return label;
+            };
 
-            // chapter box: [chapterEdit] / N, hidden unless HasChapters()
-            Edit* chapterEdit = ToolbarCreateLocationEdit(win, tb->platformFont, tb->iconSize);
-            chapterEdit->SetVisibility(Visibility::Collapse);
-            win->chapterEdit = chapterEdit;
-            box->AddChild(chapterEdit);
+            win->chapterEdit = ToolbarCreateLocationEdit(win, tb->platformFont, tb->iconSize);
+            tb->chapterTotal = new VirtText(StrL(" "), tb->platformFont);
+            tb->chapterLabel = addLocation(Tr("Chapter:"), win->chapterEdit, tb->chapterTotal);
+            tb->chapterLabel->SetVisibility(Visibility::Collapse);
+            win->chapterEdit->SetVisibility(Visibility::Collapse);
+            tb->chapterTotal->SetVisibility(Visibility::Collapse);
 
-            auto* chapterTotal = new VirtText(StrL(" "), tb->platformFont);
-            chapterTotal->isRtl = box->rtl;
-            chapterTotal->SetColor(kColText, fg);
-            chapterTotal->padding = afterEdit;
-            chapterTotal->id = PageInfoId;
-            chapterTotal->SetVisibility(Visibility::Collapse);
-            tb->chapterTotal = chapterTotal;
-            box->AddChild(chapterTotal);
-
-            // second "Page:" label, shown before pageEdit only for HasChapters() docs
-            auto* label2 = new VirtText(Tr("Page:"), tb->platformFont);
-            label2->isRtl = box->rtl;
-            label2->SetColor(kColText, fg);
-            label2->padding = beforeEdit;
-            label2->id = PageInfoId;
-            label2->SetVisibility(Visibility::Collapse);
-            tb->pageLabel2 = label2;
-            box->AddChild(label2);
-
-            Edit* pageEdit = ToolbarCreateLocationEdit(win, tb->platformFont, tb->iconSize);
-            win->pageEdit = pageEdit;
-            box->AddChild(pageEdit);
-
-            auto* total = new ToolbarPageTotal(StrL(" "), tb->platformFont);
-            total->isRtl = box->rtl;
-            total->SetColor(kColText, fg);
-            total->padding = afterEdit;
-            total->id = PageInfoId;
-            tb->pageTotal = total;
-            box->AddChild(total);
-            VecAppend(tb->items, label);
+            win->pageEdit = ToolbarCreateLocationEdit(win, tb->platformFont, tb->iconSize);
+            tb->pageTotal = new ToolbarPageTotal(StrL(" "), tb->platformFont);
+            tb->pageLabel = addLocation(Tr("Page:"), win->pageEdit, tb->pageTotal);
+            VecAppend(tb->items, tb->pageLabel);
             continue;
         }
         if (bi.cmdId == 0 || !HasToolbarButtonContent(bi)) {
@@ -3172,10 +3153,7 @@ static LRESULT CALLBACK WndProcLocationEdit(HWND hwnd, UINT msg, WPARAM wp, LPAR
         if ((int)wp == GWL_EXSTYLE) {
             style->styleNew &= ~WS_EX_RIGHT;
         } else if ((int)wp == GWL_STYLE) {
-            style->styleNew &= ~ES_RIGHT;
-            if (!IsUIRtl()) {
-                style->styleNew |= ES_RIGHT;
-            }
+            style->styleNew |= ES_RIGHT;
         }
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
@@ -3188,25 +3166,22 @@ static Edit* ToolbarCreateLocationEdit(MainWindow* win, PlatformFont* font, int 
     args.font = font;
     args.withFrame = true;
     args.numbersOnly = true;
-    args.alignRight = !rtl;
+    args.alignRight = true;
     args.selectAllOnFocus = true;
     // the box is as tall as the icons, so without this the digits would sit at
     // its top instead of on the same line as "Page:" and "/ N"
     args.centerTextVert = true;
     args.marginLeft = UiEdgeDx();
     args.marginRight = args.marginLeft + DpiScale(4);
-    if (rtl) {
-        std::swap(args.marginLeft, args.marginRight);
-    }
     auto* e = new Edit();
     e->SetColors(TbTextColor(), ThemeWindowControlBackgroundColor());
     e->Create(args);
     SetWindowSubclass(e->hwnd, WndProcLocationEdit, NextSubclassId(), 0);
     if (rtl) {
-        // Windows can set both alignment styles when enabling RTL reading (#6806).
+        // Windows can clear ES_RIGHT when enabling RTL reading (#6806).
         HwndSetWindowExStyle(e->hwnd, WS_EX_RTLREADING, true);
         HwndSetWindowExStyle(e->hwnd, WS_EX_RIGHT, false);
-        HwndSetWindowStyle(e->hwnd, ES_RIGHT, false);
+        HwndSetWindowStyle(e->hwnd, ES_RIGHT, true);
     }
     // #5949: fixed width, or the box would resize to every page label while
     // scrolling a document with named pages, shifting the icons next to it.

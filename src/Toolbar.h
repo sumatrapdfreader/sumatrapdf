@@ -149,7 +149,7 @@ struct ToolbarVirt {
     // the main buttons; wraps onto more rows when the window is narrow
     Wrap* buttonRow = nullptr;
     VirtText* pageLabel = nullptr;
-    VirtText* pageLabel2 = nullptr; // "Page:" before pageEdit, only for HasChapters() docs
+    VirtText* chapterLabel = nullptr;
     ToolbarPageTotal* pageTotal = nullptr;
     // the zoom between Zoom Out and Zoom In, e.g. "125%"
     VirtButton* zoomText = nullptr;
