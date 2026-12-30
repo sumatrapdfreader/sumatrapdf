@@ -140,6 +140,7 @@ void ApplyChangedSettingsAndRelayout(const SettingsApplyState&) {}
 
 SeqStrings gScrollbarModeNames = "windows\0smart\0overlay\0hidden\0";
 void SetToolbarMode(int) {}
+void MigrateReadAloudToolbar(bool) {}
 void SetFullscreenToolbarMode(int) {}
 void SyncLegacyToolbarSettings() {}
 SeqStrings gToolbarPositionNames = "top\0bottom\0";
