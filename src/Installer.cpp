@@ -1144,6 +1144,14 @@ static void StartInstallation(InstallerWnd* wnd) {
 
 static void OnButtonOptions(InstallerWnd* wnd);
 
+// Without spaces around it, e.g. from pasting: " D:\dir" is a relative path
+// with an invalid name, so creating it fails
+static TempStr InstallDirFromEditTemp(InstallerWnd* wnd) {
+    TempStr dir = HwndGetTextTemp(wnd->editInstallationDir->hwnd);
+    str::TrimWSInPlace(dir, str::TrimOpt::Both);
+    return dir;
+}
+
 static void OnButtonInstall(InstallerWnd* wnd) {
     // gInstallStarted is set in StartInstallation because we might not proceed here
     if (gInstallStarted) {
@@ -1177,7 +1185,7 @@ static void OnButtonInstall(InstallerWnd* wnd) {
     logf("OnButtonInstall: wnd: 0x%p\n", wnd);
     logf("OnButtonInstall: wnd->editInstallationDir: 0x%p\n", wnd->editInstallationDir);
 
-    TempStr userInstallDir = HwndGetTextTemp(wnd->editInstallationDir->hwnd);
+    TempStr userInstallDir = InstallDirFromEditTemp(wnd);
     if (len(userInstallDir) > 0) {
         str::ReplaceWithCopy(&cli->installDir, userInstallDir);
     }
@@ -1344,7 +1352,7 @@ static void SetInstallButtonElevationState() {
     bool forAllUsers = gWnd->checkboxForAllUsers->IsChecked();
     Str dir = gCliNew.installDir;
     if (gWnd->editInstallationDir && gWnd->editInstallationDir->hwnd) {
-        TempStr editDir = HwndGetTextTemp(gWnd->editInstallationDir->hwnd);
+        TempStr editDir = InstallDirFromEditTemp(gWnd);
         if (editDir && editDir.s[0]) {
             dir = editDir;
         }
@@ -1361,7 +1369,7 @@ static void ForAllUsersStateChanged() {
     logf("ForAllUsersStateChanged() to %d\n", (int)forAllUsers);
     SetInstallButtonElevationState();
     cli->allUsers = forAllUsers;
-    TempStr current = HwndGetTextTemp(gWnd->editInstallationDir->hwnd);
+    TempStr current = InstallDirFromEditTemp(gWnd);
     TempStr dir = InstallDirForAllUsersTemp(current, forAllUsers);
     str::ReplaceWithCopy(&cli->installDir, dir);
     gWnd->editInstallationDir->SetText(cli->installDir);
@@ -1494,7 +1502,7 @@ static TempStr BrowseForFolderTemp(HWND hwnd, Str initialFolderA, Str caption) {
 
 static void OnButtonBrowse(InstallerWnd* wnd) {
     auto* editDir = wnd->editInstallationDir;
-    TempStr installDir = HwndGetTextTemp(editDir->hwnd);
+    TempStr installDir = InstallDirFromEditTemp(wnd);
 
     // strip a trailing "\SumatraPDF" if that directory doesn't exist (yet)
     if (!dir::Exists(installDir)) {

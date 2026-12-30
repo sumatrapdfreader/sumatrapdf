@@ -1,5 +1,6 @@
 // Installer glitches from issue #4291:
-//  - toggling "Install for all users" keeps a typed install directory
+//  - toggling "Install for all users" keeps a typed install directory, less
+//    any spaces around it (" D:\SumatraPDF" is not a valid path)
 //  - a running SumatraPDF is asked to quit, so it saves its session, instead
 //    of being terminated. That is the installer's KillProcWithId, reached
 //    here through the TestQuitProcess control command of a second instance.
@@ -114,8 +115,8 @@ async function ngToggleAllUsers(frame: number): Promise<string> {
   return dirOf() ?? "";
 }
 
-async function installerKeepsTypedDir(installDir: string): Promise<void> {
-  const proc = Bun.spawn([EXE, "-for-testing", "-lang", "en", "-install", "-d", installDir], {
+async function installerKeepsTypedDir(typed: string, installDir: string): Promise<void> {
+  const proc = Bun.spawn([EXE, "-for-testing", "-lang", "en", "-install", "-d", typed], {
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -127,7 +128,7 @@ async function installerKeepsTypedDir(installDir: string): Promise<void> {
     await sleep(500);
     const after = USE_NG ? await ngToggleAllUsers(frame) : await origToggleAllUsers(frame);
     if (!samePath(after, installDir)) {
-      throw new Error(`issue-4291: 'Install for all users' replaced '${installDir}' with '${after}'`);
+      throw new Error(`issue-4291: 'Install for all users' replaced '${typed}' with '${after}', not '${installDir}'`);
     }
     postMessage(frame, WM_CLOSE, 0, 0);
   } finally {
@@ -235,7 +236,8 @@ export async function testit(): Promise<void> {
   const installDir = tmpPath("issue-4291-install");
   rmSync(installDir, { recursive: true, force: true });
   mkdirSync(installDir, { recursive: true });
-  await installerKeepsTypedDir(installDir);
+  await installerKeepsTypedDir(installDir, installDir);
+  await installerKeepsTypedDir(` ${installDir} `, installDir);
 }
 
 if (import.meta.main) {
