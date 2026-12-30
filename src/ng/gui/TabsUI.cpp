@@ -796,18 +796,26 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
                      ->OnMouseDown(gp::ListenTo(Ui(win)->view, &TabsView::OnTabDown, (intptr_t)idx))
                      ->OnMouseUp(gp::ListenTo(Ui(win)->view, &TabsView::OnTabUp, (intptr_t)idx))
                      ->OnHover(gp::ListenTo(Ui(win)->view, &TabsView::OnTabHover, (intptr_t)idx));
+    // Paint the frame and stripes independently without resizing the tab.
+    gp::El* outline = nullptr;
+    if (isSelected) {
+        outline = gp::Div(cx->a)->Absolute()->Inset0()->Border(2, ToGpui(ActiveTabOutlineColor(textCol, bgCol)));
+        el->Child(outline);
+    }
     if (tab->multiSelected) {
-        el->BorderT(2, ToGpui(MkRgb(0x1a, 0x73, 0xe8)));
+        el->Child(gp::Div(cx->a)->Absolute()->Top(0)->Left(0)->Right(0)->H(2)->Bg(ToGpui(MkRgb(0x1a, 0x73, 0xe8))));
+        if (outline) outline->Top(2);
     }
     if (StripGroup* g = StripGroupOf(win, tab)) {
+        auto* stripe = gp::Div(cx->a)->Absolute()->Bg(ToGpui(g->color));
         if (UseVerticalTabs()) {
-            if (IsUIRtl())
-                el->BorderR(3, ToGpui(g->color));
-            else
-                el->BorderL(3, ToGpui(g->color));
+            stripe->Top(0)->Bottom(0)->W(3)->InsetS(0, cx->app);
+            if (outline) outline->InsetS(3, cx->app);
         } else {
-            el->BorderB(3, ToGpui(g->color));
+            stripe->Bottom(0)->Left(0)->Right(0)->H(3);
+            if (outline) outline->Bottom(3);
         }
+        el->Child(stripe);
     }
     if (!IsPinnedTab(tab)) {
         el->OnDrag(GStrL("sumatra-tab"), idx);

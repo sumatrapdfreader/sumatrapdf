@@ -232,7 +232,8 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     HWND hwnd = GetHwnd();
     Rect r = ctx.bounds;
     Color tabBgCol = BgColor();
-    Color activeText = IsSelected() ? GetColor(kColTabActiveText) : kColorUnset;
+    bool selected = IsSelected();
+    Color activeText = selected ? GetColor(kColTabActiveText) : kColorUnset;
     Color textColor = TabTextColorForBackground(GetColor(kColTabText), tabBgCol, activeText);
     if (ti->isError) {
         // a tab whose document failed to load shows its title in red, shaded
@@ -241,8 +242,12 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     }
 
     gfx->FillRect(r, tabBgCol);
+    Rect outline = r;
     if (ti->multiSelected) {
-        gfx->FillRect({r.x, r.y, r.dx, DpiScale(2)}, MkRgb(0x1a, 0x73, 0xe8));
+        int stripe = DpiScale(2);
+        gfx->FillRect({r.x, r.y, r.dx, stripe}, MkRgb(0x1a, 0x73, 0xe8));
+        outline.y += stripe;
+        outline.dy -= stripe;
     }
 
     bool isRtl = IsTabsRtl(hwnd);
@@ -254,9 +259,15 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
         int stripe = DpiScale(kGroupStripeDy);
         if (tabsCtrl->rowDy) {
             gfx->FillRect({isRtl ? r.Right() - stripe : r.x, r.y, stripe, r.dy}, group->color);
+            outline.x += isRtl ? 0 : stripe;
+            outline.dx -= stripe;
         } else {
             gfx->FillRect({r.x, r.Bottom() - stripe, r.dx, stripe}, group->color);
+            outline.dy -= stripe;
         }
+    }
+    if (selected) {
+        gfx->DrawRect(outline, ActiveTabOutlineColor(textColor, tabBgCol), DpiScale(2));
     }
 
     // draw text — inset from the close glyph (size varies with tab height),

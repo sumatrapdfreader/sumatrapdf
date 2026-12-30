@@ -11,3 +11,9 @@ inline Color TabTextColorForBackground(Color text, Color tabBg, Color activeText
     }
     return IsLightColor(tabBg) ? kColBlack : kColWhite;
 }
+
+// Keep the frame quieter than the title, even when the theme gives active
+// and inactive tabs the same background. Account for per-file tab colors.
+inline Color ActiveTabOutlineColor(Color text, Color tabBg) {
+    return EnsureContrastRatio(BlendOver(text, tabBg, 160), tabBg, 3.f);
+}

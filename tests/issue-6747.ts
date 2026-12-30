@@ -1,5 +1,5 @@
 // The active tab used to paint the unused part of the strip in its own color.
-// Check the actual tab backgrounds and title after switching away from the last tab.
+// Check the backgrounds, active outline and title after switching away from the last tab.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand } from "./control.ts";
@@ -40,10 +40,27 @@ function checkPixels(frame: number, custom: boolean, last: boolean): string {
       if (x >= after && rgb(x, y) === bar) hasStrip = true;
     }
     if (!hasInactive || !hasStrip) continue;
+    // The active tab has a continuous frame inside the tab, distinct from
+    // both the inactive tabs and the unused strip.
+    let bottom = y;
+    while (bottom < h && rgb(left + 2, bottom) === active) bottom++;
+    const midX = Math.floor((left + right) / 2);
+    const midY = Math.floor((y + bottom) / 2);
+    const edge = rgb(left - 1, midY);
+    if (
+      edge === inactive ||
+      edge === bar ||
+      edge === active ||
+      rgb(right, midY) !== edge ||
+      rgb(midX, y - 1) !== edge ||
+      rgb(midX, bottom) !== edge
+    ) {
+      return "missing active tab outline";
+    }
     // Sample the title away from the close button. With white TextColor,
     // automatic contrast must choose black on the light orange background.
     let ink = 0;
-    for (let row = y; row < h && rgb(left + 2, row) === active; row++) {
+    for (let row = y; row < bottom; row++) {
       for (let x = left + 4; x < left + (right - left) * 0.65; x++) {
         const c = rgb(x, row);
         const r = c >> 16,
