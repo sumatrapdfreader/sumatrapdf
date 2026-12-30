@@ -9,15 +9,16 @@
 //
 // Run: bun tests/customize-toolbar.ts [-ng] [--no-build]
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { IS_WIN } from "./host.ts";
-import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
-import { killAndWait, launchControlled } from "./win-automation.ts";
+import { assemblePdf, cmdId, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
+import { clickAt, findChildByClass, killAndWait, launchControlled, paletteState } from "./win-automation.ts";
 import { sleep } from "./winapi.ts";
 
 const kWaitMs = 10_000 * SLOW_BUILD_FACTOR;
+const tabButtons = ["CmdPrevTab", "CmdNavigateTabs", "CmdNextTab"];
 
 // the standard toolbar as the dialog lists it (tests/issue-5095.ts has the same)
 const DEFAULT_LAYOUT =
@@ -84,7 +85,7 @@ async function openDialog(client: ControlClient): Promise<DlgState> {
 // visible toolbar buttons, in order, by command name
 async function toolbarCmds(client: ControlClient): Promise<string[]> {
   const byId = new Map<number, string>();
-  for (const name of DEFAULT_LAYOUT.split(" ").concat(["CmdToggleSidebar", "CmdToggleReadAloud"])) {
+  for (const name of DEFAULT_LAYOUT.split(" ").concat(["CmdToggleSidebar", "CmdToggleReadAloud", ...tabButtons])) {
     if (name.startsWith("Cmd")) {
       byId.set(cmdId(name), name);
     }
@@ -191,6 +192,53 @@ async function checkReadAloudMigration(pdf: string) {
   }
 }
 
+async function checkTabButtons(client: ControlClient, frame: number, appdata: string) {
+  let st = await openDialog(client);
+  st = await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdOpenFile"));
+  for (const name of tabButtons) {
+    if (!st.available.includes(name)) throw new Error(`missing optional button ${name}`);
+    await mustDlg(client, "selavail", st.available.indexOf(name));
+    st = await mustDlg(client, "add");
+  }
+  await dlg(client, "ok");
+  const want = DEFAULT_LAYOUT.replace("CmdOpenFile", "CmdOpenFile " + tabButtons.join(" "));
+  await waitSaved(appdata, want, "after adding tab navigation");
+  await waitToolbar(client, "tab navigation out of order", (c) => c.slice(1, 4).join() === tabButtons.join());
+
+  const toolbar = findChildByClass(frame, "SUMATRA_VIRT_TOOLBAR");
+  async function click(name: string) {
+    const raw = String((await client.request(ControlCommand.TestToolbarButtons, []))[1]);
+    const line = raw.split("\n").find((l) => l.includes(` cmd=${cmdId(name)} hidden=0 `));
+    const m = /rect=(\d+),(\d+),(\d+),(\d+)/.exec(line ?? "");
+    if (!m) throw new Error(`missing ${name}: ${raw}`);
+    await clickAt(toolbar, Math.floor((+m[1]! + +m[3]!) / 2), Math.floor((+m[2]! + +m[4]!) / 2));
+  }
+  // Two documents plus Home distinguish the directions and exercise wraparound.
+  await client.selectTab(1);
+  for (const [name, idx] of [
+    ["CmdPrevTab", 0],
+    ["CmdPrevTab", 2],
+    ["CmdNextTab", 0],
+  ] as const) {
+    await click(name);
+    await pollUntil(
+      () => client.selectTab(),
+      (t) => t.count === 3 && t.idx === idx,
+      {
+        error: (t) => `${name} expected tab ${idx}, got ${t.idx} of ${t.count}`,
+      },
+    );
+  }
+  await click("CmdNavigateTabs");
+  await pollUntil(
+    () => paletteState(client),
+    (p) => p.open && p.items >= 2 && p.queryLen > 0,
+    {
+      error: (p) => `Navigate Tabs did not open the tab picker on Home: ${p.raw}`,
+    },
+  );
+}
+
 export async function testit(): Promise<void> {
   const pdf = tmpPath("customize-toolbar.pdf");
   writeFileSync(
@@ -208,7 +256,9 @@ export async function testit(): Promise<void> {
     ["UiLanguage = en", "RestoreSession = false", "ShowStartPage = false", "CheckForUpdates = false"].join("\n"),
   );
 
-  const { proc, client } = await launchControlled(["-appdata", appdata, pdf], { saveSettings: true });
+  const second = tmpPath("customize-toolbar-second.pdf");
+  copyFileSync(pdf, second);
+  const { proc, client, frame } = await launchControlled(["-appdata", appdata, pdf, second], { saveSettings: true });
   try {
     await client.waitForRenderIdle();
     const before = await toolbarCmds(client);
@@ -308,6 +358,7 @@ export async function testit(): Promise<void> {
     }
     console.log(`  Remove / Move Up / Add + OK: toolbar and ToolbarCustomLayout updated ✓`);
     console.log(`  Reset to Default writes "" back; Cancel changes nothing ✓`);
+    await checkTabButtons(client, frame, appdata);
   } finally {
     client.close();
     await killAndWait(proc);

@@ -49,6 +49,25 @@ const char* gIconPageNext =
   <line x1="13" y1="6" x2="19" y2="12" />
 </svg>)";
 
+// A raised tab distinguishes these from the page and history arrows.
+const char* gIconTabPrev =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 7h3l2-4h10l2 4h3v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>
+  <path d="M14 9l-4 4 4 4" stroke-width="1.75"/>
+</svg>)";
+
+const char* gIconTabList =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 7h3l2-4h10l2 4h3v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>
+  <path d="M7 10h10M7 13h10M7 16h10" stroke-width="1.5"/>
+</svg>)";
+
+const char* gIconTabNext =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 7h3l2-4h10l2 4h3v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>
+  <path d="M10 9l4 4-4 4" stroke-width="1.75"/>
+</svg>)";
+
 // https://github.com/tabler/tabler-icons/blob/main/icons/outline/arrow-bar-to-left.svg
 const char* gIconChapterPrev =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
