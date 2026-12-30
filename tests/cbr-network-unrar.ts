@@ -1,8 +1,6 @@
-// A cbx under 32 MB on a network drive is read into memory and opened by
-// libarchive. libarchive only decompresses RAR 2.9+ (and RAR5), so an older
-// comic (RAR 2.0, common for 2005-era .cbr) listed its pages but every page
-// failed to load. RAR must go through unrar.dll, which needs a path: the
-// network copy path.
+// Small network comics normally open in memory with libarchive. Keep RARs
+// on the network copy path so unrar.dll can read them just like local files.
+// Older libarchive versions listed RAR 2.0 pages but failed to decode them.
 //
 // Builds a stored RAR with two PNG pages (no rar tool is needed; stored
 // entries are just headers + bytes) and opens it through the drive's

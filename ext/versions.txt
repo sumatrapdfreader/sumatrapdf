@@ -27,9 +27,9 @@ zint            2.16.0     2026-12-29
   upstream commit 55541e139e62b9209b71cd9b0ba9010cec28b1d9
   barcode writer zxing-cpp uses (ZXING_USE_ZINT); backend/ only
 
-libarchive     3.8.12     2026-12-22
-  https://github.com/libarchive/libarchive
-  https://github.com/libarchive/libarchive/releases/tag/v3.8.12
+libarchive     3.9.0dev   2026-12-30
+  https://github.com/kjk/libarchive/tree/rar
+  https://github.com/kjk/libarchive/commit/9a5a380f9cbded15121e91aa55425ea587492b16
   amalgamated into ext/a-libarchive by cmd/amalgam.ts -libarchive, see ext/a-libarchive/version.txt
 
 mujs           1.3.11

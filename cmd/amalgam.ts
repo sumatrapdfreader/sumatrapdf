@@ -1215,7 +1215,7 @@ const libarchiveRenames: Record<string, string[]> = {
   "archive_read_support_format_lha.c": ["cache_masks", "huffman", "truncated_error"],
   "archive_read_support_format_mtree.c": ["cleanup", "rb_ops"],
   "archive_read_support_format_rar.c": ["cache_masks", "ppmd_read", "read_header"],
-  "archive_read_support_format_rar5.c": ["parse_filter"],
+  "archive_read_support_format_rar5.c": ["find_after_prefix", "parse_filter"],
   "archive_read_support_format_tar.c": ["get_time_t_max", "readline"],
   "archive_read_support_format_warc.c": ["time_from_tm"],
   "archive_read_support_format_xar.c": [
@@ -1814,8 +1814,8 @@ const libs: Lib[] = [
   {
     name: "libarchive",
     homepage: "https://www.libarchive.org/",
-    repo: "https://github.com/libarchive/libarchive",
-    rev: "v3.8.12",
+    repo: "https://github.com/kjk/libarchive",
+    rev: "9a5a380f9cbded15121e91aa55425ea587492b16",
     writes: "libarchive/*.h, libarchive.c, COPYING",
     generate: genLibarchive,
     copies: ["COPYING"],

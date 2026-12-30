@@ -91,8 +91,8 @@ static EngineBase* MaybeCreateCbxFromMemory(Str path) {
     if (fileSize <= 0 || fileSize > kCbxNetworkLoadInMemoryMax) {
         return nullptr;
     }
-    // in-memory archives go to libarchive, which can't unpack RAR 2.0; rar
-    // needs unrar.dll, which reads a file
+    // Keep network RARs on the same path as local ones. The preferred
+    // unrar.dll reader needs a file on disk.
     FileType ft = GuessFileTypeFromFile(path);
     if (ft == FileType::Rar || ft == FileType::Cbr) {
         return nullptr;

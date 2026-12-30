@@ -791,7 +791,7 @@ struct archive {
 	int		  archive_format;
 	const char	 *archive_format_name;
 
-	int		  file_count;
+	int64_t		  file_count;
 
 	int		  archive_error_number;
 	const char	 *error;
@@ -5890,6 +5890,7 @@ struct archive_entry {
 #define	AE_SET_UID	2048
 #define	AE_SET_GID	4096
 #define	AE_SET_RDEV	8192
+#define	AE_SET_COMPRESSED_SIZE	16384
 
 	struct archive_mstring ae_fflags_text;
 	unsigned long ae_fflags_set;
@@ -5930,6 +5931,10 @@ struct archive_entry {
 	char		 strmode[12];
 
 	int ae_symlink_type;
+
+	int ae_compression_type;
+
+	uint64_t ae_compressed_size;
 };
 
 #endif
@@ -6028,6 +6033,9 @@ archive_entry_clone(struct archive_entry *entry)
 	archive_mstring_copy(&entry2->ae_uname, &entry->ae_uname);
 
 	entry2->ae_symlink_type = entry->ae_symlink_type;
+
+	entry2->ae_compression_type = entry->ae_compression_type;
+	entry2->ae_compressed_size = entry->ae_compressed_size;
 
 	entry2->encryption = entry->encryption;
 
@@ -6515,6 +6523,18 @@ int
 archive_entry_size_is_set(struct archive_entry *entry)
 {
 	return (entry->ae_set & AE_SET_SIZE);
+}
+
+la_int64_t
+archive_entry_compressed_size(struct archive_entry *entry)
+{
+	return (entry->ae_compressed_size);
+}
+
+int
+archive_entry_compressed_size_is_set(struct archive_entry *entry)
+{
+	return (entry->ae_set & AE_SET_COMPRESSED_SIZE);
 }
 
 const char *
@@ -7168,6 +7188,23 @@ archive_entry_unset_size(struct archive_entry *entry)
 }
 
 void
+archive_entry_set_compressed_size(struct archive_entry *entry, la_int64_t s)
+{
+	if (s < 0) {
+		s = 0;
+	}
+	entry->ae_compressed_size = s;
+	entry->ae_set |= AE_SET_COMPRESSED_SIZE;
+}
+
+void
+archive_entry_unset_compressed_size(struct archive_entry *entry)
+{
+	archive_entry_set_compressed_size(entry, 0);
+	entry->ae_set &= ~AE_SET_COMPRESSED_SIZE;
+}
+
+void
 archive_entry_copy_sourcepath(struct archive_entry *entry, const char *path)
 {
 	archive_mstring_copy_mbs(&entry->ae_sourcepath, path);
@@ -7434,6 +7471,29 @@ archive_entry_set_digest(struct archive_entry *entry, int type,
 
 	return ARCHIVE_OK;
 #undef copy_digest
+}
+
+int archive_entry_compression(struct archive_entry *entry) {
+	return entry->ae_compression_type;
+}
+
+int archive_entry_set_compression(struct archive_entry *entry, int type) {
+	switch (type) {
+	case ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED:
+	case ARCHIVE_ENTRY_COMPRESSION_STORE:
+	case ARCHIVE_ENTRY_COMPRESSION_DEFLATE:
+	case ARCHIVE_ENTRY_COMPRESSION_BZIP2:
+	case ARCHIVE_ENTRY_COMPRESSION_LZMA:
+	case ARCHIVE_ENTRY_COMPRESSION_LZMA2:
+	case ARCHIVE_ENTRY_COMPRESSION_XZ:
+	case ARCHIVE_ENTRY_COMPRESSION_ZSTD:
+	case ARCHIVE_ENTRY_COMPRESSION_PPMD:
+		entry->ae_compression_type = type;
+		return ARCHIVE_OK;
+	default:
+		entry->ae_compression_type = ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED;
+		return ARCHIVE_FAILED;
+	}
 }
 
 struct archive_acl *
@@ -8358,6 +8418,7 @@ archive_entry_linkresolver_set_strategy(struct archive_entry_linkresolver *res,
 		switch (fmt) {
 		case ARCHIVE_FORMAT_CPIO_SVR4_NOCRC:
 		case ARCHIVE_FORMAT_CPIO_SVR4_CRC:
+		case ARCHIVE_FORMAT_CPIO_SVR4_CRC_SWUPDATE:
 			res->strategy = ARCHIVE_ENTRY_LINKIFY_LIKE_NEW_CPIO;
 			break;
 		default:
@@ -8686,6 +8747,7 @@ archive_entry_sparse_clear(struct archive_entry *entry)
 		entry->sparse_head = sp;
 	}
 	entry->sparse_tail = NULL;
+	entry->sparse_p = NULL;
 }
 
 void
@@ -8945,6 +9007,7 @@ archive_entry_xattr_clear(struct archive_entry *entry)
 	}
 
 	entry->xattr_head = NULL;
+	entry->xattr_p = NULL;
 }
 
 void
@@ -15817,6 +15880,8 @@ __archive_rb_tree_iterate(struct archive_rb_tree *rbt,
 #error This header is only to be used internally to libarchive.
 #endif
 
+#include <string.h>
+
 #if defined(__WATCOMC__) || defined(__sgi) || defined(__hpux) || defined(__BORLANDC__)
 #define	inline
 #elif defined(__IBMC__) && __IBMC__ < 700
@@ -15874,12 +15939,20 @@ archive_be64dec(const void *pp)
 static inline uint16_t
 archive_le16dec(const void *pp)
 {
+#if defined(_MSC_VER) && !defined(__clang__)
+
+	uint16_t v;
+
+	memcpy(&v, pp, sizeof(v));
+	return (v);
+#else
 	unsigned char const *p = (unsigned char const *)pp;
 
 	unsigned int p1 = p[1];
 	unsigned int p0 = p[0];
 
 	return ((p1 << 8) | p0);
+#endif
 }
 
 static inline uint32_t
@@ -22572,6 +22645,9 @@ __archive_unix_to_ntfs(int64_t secs, uint32_t nsecs)
 #ifdef HAVE_FCNTL_H
 #include <fcntl.h>
 #endif
+#ifdef HAVE_LIMITS_H
+#include <limits.h>
+#endif
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -22635,11 +22711,22 @@ archive_error_string(struct archive *a)
 		return (NULL);
 }
 
+#if ARCHIVE_VERSION_NUMBER < 4000000
 int
+archive_file_count(struct archive *a)
+{
+
+	if (a->file_count > INT_MAX)
+		return (INT_MAX);
+	return ((int)a->file_count);
+}
+#else
+la_int64_t
 archive_file_count(struct archive *a)
 {
 	return (a->file_count);
 }
+#endif
 
 int
 archive_format(struct archive *a)
@@ -27964,6 +28051,9 @@ file_close(struct archive *a, void *client_data)
 #ifdef HAVE_IO_H
 #include <io.h>
 #endif
+#ifdef HAVE_LIMITS_H
+#include <limits.h>
+#endif
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -27975,6 +28065,14 @@ file_close(struct archive *a, void *client_data)
 #endif
 
 #include "archive.h"
+
+#if defined(__ANDROID__) && !defined(__LP64__)
+#if __ANDROID_API__ < 24
+#define USE_ANDROID_STDIO32
+#else
+#define USE_ANDROID_STDIO64
+#endif
+#endif
 
 struct read_FILE_data {
 	FILE    *f;
@@ -27988,6 +28086,8 @@ static int	FILE_close(struct archive *, void *);
 static ssize_t	FILE_read(struct archive *, void *, const void **buff);
 static int64_t	FILE_seek(struct archive *, void *, int64_t, int);
 static int64_t	FILE_skip(struct archive *, void *, int64_t);
+static int64_t	FILE_tell(struct read_FILE_data *);
+static int	FILE_reposition(struct read_FILE_data *, int64_t, int);
 
 int
 archive_read_open_FILE(struct archive *a, FILE *f)
@@ -27997,6 +28097,7 @@ archive_read_open_FILE(struct archive *a, FILE *f)
 	size_t block_size = 128 * 1024;
 	void *b;
 	int r;
+	int can_seek = 1;
 
 	archive_clear_error(a);
 	mine = calloc(1, sizeof(*mine));
@@ -28011,20 +28112,52 @@ archive_read_open_FILE(struct archive *a, FILE *f)
 	mine->buffer = b;
 	mine->f = f;
 
-	if (la_seek_fstat(fileno(mine->f), &st) == 0 && S_ISREG(st.st_mode)) {
-		archive_read_extract_set_skip_file(a, st.st_dev, st.st_ino);
+	if (la_seek_fstat(fileno(mine->f), &st) == 0) {
+		if (S_ISREG(st.st_mode)) {
+			archive_read_extract_set_skip_file(a, st.st_dev, st.st_ino);
 
-		mine->can_skip = 1;
-		mine->size = st.st_size;
+			mine->can_skip = 1;
+			mine->size = st.st_size;
+#if defined(USE_ANDROID_STDIO32)
+
+			if (st.st_size < 0 ||
+			    st.st_size > LONG_MAX) {
+				mine->can_skip = 0;
+				can_seek = 0;
+			}
+#endif
+		}
+		if (S_ISFIFO(st.st_mode))
+			can_seek = 0;
+#ifdef S_ISSOCK
+		if (S_ISSOCK(st.st_mode))
+			can_seek = 0;
+#endif
 	}
 
+#if defined(USE_ANDROID_STDIO32)
+	{
+		int fd = fileno(f);
+
+		if (fd >= 0) {
+			off64_t physical =
+			    lseek64(fd, 0, SEEK_CUR);
+
+			if (physical < 0 ||
+			    physical > LONG_MAX) {
+				mine->can_skip = 0;
+				can_seek = 0;
+			}
+		}
+	}
+#endif
 #if defined(__CYGWIN__) || defined(_WIN32)
 	setmode(fileno(mine->f), O_BINARY);
 #endif
 
 	archive_read_set_read_callback(a, FILE_read);
-	archive_read_set_skip_callback(a, FILE_skip);
-	archive_read_set_seek_callback(a, FILE_seek);
+	archive_read_set_skip_callback(a, can_seek ? FILE_skip : NULL);
+	archive_read_set_seek_callback(a, can_seek ? FILE_seek : NULL);
 	archive_read_set_close_callback(a, FILE_close);
 	r = archive_read_set_callback_data(a, mine);
 	if (r < 0) {
@@ -28045,69 +28178,140 @@ FILE_read(struct archive *a, void *client_data, const void **buff)
 	bytes_read = fread(mine->buffer, 1, mine->block_size, mine->f);
 	if (bytes_read < mine->block_size && ferror(mine->f)) {
 		archive_set_error(a, errno, "Error reading file");
+		return (-1);
 	}
 	return (bytes_read);
+}
+
+static int64_t
+FILE_tell(struct read_FILE_data *mine)
+{
+	FILE *f = mine->f;
+
+#if defined(USE_ANDROID_STDIO32)
+	return (ftell(f));
+#elif defined(USE_ANDROID_STDIO64)
+	return (ftello64(f));
+#elif HAVE__FSEEKI64
+	return (_ftelli64(f));
+#elif HAVE_FSEEKO
+	return (ftello(f));
+#else
+	return (ftell(f));
+#endif
+}
+
+static int
+FILE_reposition(struct read_FILE_data *mine, int64_t offset, int whence)
+{
+	FILE *f = mine->f;
+
+#if defined(USE_ANDROID_STDIO32)
+	int64_t target = offset;
+	la_seek_stat_t st;
+	int fd;
+
+	if (whence == SEEK_CUR) {
+		long old_offset = ftell(f);
+
+		if (old_offset < 0)
+			return (-1);
+
+		if (archive_ckd_add_i64(
+		    &target, old_offset, offset)) {
+			errno = EOVERFLOW;
+			return (-1);
+		}
+
+		whence = SEEK_SET;
+	} else if (whence == SEEK_END) {
+		fd = fileno(f);
+
+		if (fd >= 0) {
+			if (la_seek_fstat(fd, &st) != 0 ||
+			    !S_ISREG(st.st_mode) ||
+			    st.st_size < 0 ||
+			    st.st_size > LONG_MAX ||
+			    archive_ckd_add_i64(
+			    &target, (int64_t)st.st_size, offset)) {
+				errno = EOVERFLOW;
+				return (-1);
+			}
+
+			whence = SEEK_SET;
+		}
+	}
+
+	if (target < LONG_MIN ||
+	    target > LONG_MAX ||
+	    (whence == SEEK_SET && target < 0)) {
+		errno = EOVERFLOW;
+		return (-1);
+	}
+
+	return (fseek(f, (long)target, whence));
+#elif defined(USE_ANDROID_STDIO64)
+	return (fseeko64(f, (off64_t)offset, whence));
+#elif HAVE__FSEEKI64
+	return (_fseeki64(f, offset, whence));
+#elif HAVE_FSEEKO
+	return (fseeko(f, (off_t)offset, whence));
+#else
+	return (fseek(f, (long)offset, whence));
+#endif
 }
 
 static int64_t
 FILE_skip(struct archive *a, void *client_data, int64_t request)
 {
 	struct read_FILE_data *mine = (struct read_FILE_data *)client_data;
-#if HAVE__FSEEKI64
+#if defined(USE_ANDROID_STDIO32) || defined(USE_ANDROID_STDIO64) || \
+    HAVE__FSEEKI64
 	int64_t skip = request;
 #elif HAVE_FSEEKO
 	off_t skip = (off_t)request;
 #else
 	long skip = (long)request;
 #endif
-	int64_t old_offset, new_offset = -1;
+	int64_t old_offset, new_offset;
 	int skip_bits = sizeof(skip) * 8 - 1;
 
-	(void)a;
-
 	if (!mine->can_skip)
+		return (0);
+	if (ferror(mine->f))
 		return (0);
 	if (request == 0)
 		return (0);
 
-	if (sizeof(request) > sizeof(skip)) {
+	if (skip_bits < 63) {
 		const int64_t max_skip =
 		    (((int64_t)1 << (skip_bits - 1)) - 1) * 2 + 1;
 		if (request > max_skip)
 			skip = max_skip;
 	}
 
-#ifdef __ANDROID__
-
-	old_offset = lseek(fileno(mine->f), 0, SEEK_CUR);
-#elif HAVE__FSEEKI64
-	old_offset = _ftelli64(mine->f);
-#elif HAVE_FSEEKO
-	old_offset = ftello(mine->f);
-#else
-	old_offset = ftell(mine->f);
-#endif
-	if (old_offset >= 0) {
-		if (old_offset < mine->size &&
-		    skip <= mine->size - old_offset) {
-#ifdef __ANDROID__
-			new_offset = lseek(fileno(mine->f), skip, SEEK_CUR);
-#elif HAVE__FSEEKI64
-			if (_fseeki64(mine->f, skip, SEEK_CUR) == 0)
-				new_offset = _ftelli64(mine->f);
-#elif HAVE_FSEEKO
-			if (fseeko(mine->f, skip, SEEK_CUR) == 0)
-				new_offset = ftello(mine->f);
-#else
-			if (fseek(mine->f, skip, SEEK_CUR) == 0)
-				new_offset = ftell(mine->f);
-#endif
+	old_offset = FILE_tell(mine);
+	if (old_offset < 0) {
+		mine->can_skip = 0;
+		return (0);
+	}
+	if (old_offset < mine->size &&
+	    skip <= mine->size - old_offset) {
+		if (FILE_reposition(mine, skip, SEEK_CUR) == 0) {
+			new_offset = FILE_tell(mine);
 			if (new_offset >= 0)
 				return (new_offset - old_offset);
 		}
+		mine->can_skip = 0;
+		if (FILE_tell(mine) != old_offset &&
+		    FILE_reposition(mine, old_offset, SEEK_SET) != 0) {
+			archive_set_error(a, errno, "Error skipping in FILE* pointer");
+			return (ARCHIVE_FATAL);
+		}
+
+		clearerr(mine->f);
 	}
 
-	mine->can_skip = 0;
 	return (0);
 }
 
@@ -28115,7 +28319,8 @@ static int64_t
 FILE_seek(struct archive *a, void *client_data, int64_t request, int whence)
 {
 	struct read_FILE_data *mine = (struct read_FILE_data *)client_data;
-#if HAVE__FSEEKI64
+#if defined(USE_ANDROID_STDIO32) || defined(USE_ANDROID_STDIO64) || \
+    HAVE__FSEEKI64
 	int64_t seek = request;
 #elif HAVE_FSEEKO
 	off_t seek = (off_t)request;
@@ -28123,40 +28328,37 @@ FILE_seek(struct archive *a, void *client_data, int64_t request, int whence)
 	long seek = (long)request;
 #endif
 	int seek_bits = sizeof(seek) * 8 - 1;
-	(void)a;
+	int64_t old_offset, new_offset;
+	int had_error;
 
-	if (sizeof(request) > sizeof(seek)) {
+	if (seek_bits < 63) {
 		const int64_t max_seek =
 		    (((int64_t)1 << (seek_bits - 1)) - 1) * 2 + 1;
 		const int64_t min_seek = ~max_seek;
 		if (request < min_seek || request > max_seek) {
 			errno = EOVERFLOW;
-			goto err;
+			archive_set_error(a, errno, "Error seeking in FILE* pointer");
+			return (ARCHIVE_FAILED);
 		}
 	}
 
-#ifdef __ANDROID__
-
-	int64_t ret = lseek(fileno(mine->f), seek, whence);
-	if (ret >= 0) {
-		return ret;
+	old_offset = FILE_tell(mine);
+	had_error = ferror(mine->f);
+	if (FILE_reposition(mine, seek, whence) == 0) {
+		new_offset = FILE_tell(mine);
+		if (new_offset >= 0)
+			return (new_offset);
 	}
-#elif HAVE__FSEEKI64
-	if (_fseeki64(mine->f, seek, whence) == 0) {
-		return _ftelli64(mine->f);
-	}
-#elif HAVE_FSEEKO
-	if (fseeko(mine->f, seek, whence) == 0) {
-		return ftello(mine->f);
-	}
-#else
-	if (fseek(mine->f, seek, whence) == 0) {
-		return ftell(mine->f);
-	}
-#endif
-
-err:
 	archive_set_error(a, errno, "Error seeking in FILE* pointer");
+	new_offset = FILE_tell(mine);
+	if (old_offset >= 0 &&
+	    (new_offset == old_offset ||
+	    FILE_reposition(mine, old_offset, SEEK_SET) == 0) &&
+	    !had_error) {
+
+		clearerr(mine->f);
+		return (ARCHIVE_FAILED);
+	}
 	return (ARCHIVE_FATAL);
 }
 
@@ -34578,6 +34780,21 @@ get_elf_sfx_offset(struct archive_read *a, int64_t *sfx_offset, int compat)
 }
 
 static int
+entry_compression_type(int64_t codec)
+{
+	switch (codec) {
+	case _7Z_COPY:    return (ARCHIVE_ENTRY_COMPRESSION_STORE);
+	case _7Z_LZMA:    return (ARCHIVE_ENTRY_COMPRESSION_LZMA);
+	case _7Z_LZMA2:   return (ARCHIVE_ENTRY_COMPRESSION_LZMA2);
+	case _7Z_DEFLATE: return (ARCHIVE_ENTRY_COMPRESSION_DEFLATE);
+	case _7Z_BZ2:     return (ARCHIVE_ENTRY_COMPRESSION_BZIP2);
+	case _7Z_PPMD:    return (ARCHIVE_ENTRY_COMPRESSION_PPMD);
+	case _7Z_ZSTD:    return (ARCHIVE_ENTRY_COMPRESSION_ZSTD);
+	default:          return (ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED);
+	}
+}
+
+static int
 archive_read_format_7zip_read_header(struct archive_read *a,
 	struct archive_entry *entry)
 {
@@ -34623,11 +34840,16 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 			return (ARCHIVE_FATAL);
 	}
 
+	archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED);
 	if (zip_entry->folderIndex < zip->si.ci.numFolders) {
 		size_t fidx = 0;
 
 		folder = &(zip->si.ci.folders[zip_entry->folderIndex]);
 		for (fidx = 0; fidx < folder->numCoders; fidx++) {
+			int ctype = entry_compression_type(
+			    folder->coders[fidx].codec);
+			if (ctype != ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED)
+				archive_entry_set_compression(entry, ctype);
 			switch(folder->coders[fidx].codec) {
 				case _7Z_CRYPTO_MAIN_ZIP:
 				case _7Z_CRYPTO_RAR_29:
@@ -34676,6 +34898,30 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 	} else {
 		zip->entry_bytes_remaining = 0;
 		archive_entry_set_size(entry, 0);
+	}
+
+	if (zip_entry->ssIndex == (size_t)-1) {
+
+		archive_entry_set_compressed_size(entry, 0);
+	} else if (zip_entry->folderIndex < zip->si.ci.numFolders) {
+		const struct _7z_folder *f = &zip->si.ci.folders[zip_entry->folderIndex];
+		int64_t packed = 0;
+		size_t k;
+
+		int ok = f->numPackedStreams > 0 && f->numUnpackStreams == 1;
+		if (ok) {
+			for (k = 0; k < f->numPackedStreams; k++) {
+				int64_t s = zip->si.pi.sizes[f->packIndex + k];
+				if (s < 0 || packed > INT64_MAX - s) {
+					ok = 0;
+					break;
+				}
+				packed += s;
+			}
+		}
+
+		if (ok)
+			archive_entry_set_compressed_size(entry, packed);
 	}
 
 	const int supported_attrs = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
@@ -42052,7 +42298,8 @@ static int	archive_read_format_cpio_read_data(struct archive_read *,
 static int	archive_read_format_cpio_read_header(struct archive_read *,
 		    struct archive_entry *);
 static int	archive_read_format_cpio_skip(struct archive_read *);
-static int64_t	be32dec(const unsigned char *);
+static int64_t	cpio_be32dec(const unsigned char *);
+static int64_t	cpio_le32dec(const unsigned char *);
 static int	find_odc_header(struct archive_read *);
 static int	find_newc_header(struct archive_read *);
 static int	header_bin_be(struct archive_read *, struct cpio *,
@@ -42067,7 +42314,6 @@ static int	header_afiol(struct archive_read *, struct cpio *,
 		    struct archive_entry *, size_t *, size_t *);
 static int	is_octal(const char *, size_t);
 static int	is_hex(const char *, size_t);
-static int64_t	le32dec(const unsigned char *);
 static int	record_hardlink(struct archive_read *a,
 		    struct cpio *cpio, struct archive_entry *entry);
 
@@ -42138,6 +42384,10 @@ archive_read_format_cpio_bid(struct archive_read *a, int best_bid)
 		cpio->read_header = header_newc;
 		bid += 48;
 
+	} else if (memcmp(h, "070704", 6) == 0) {
+
+		cpio->read_header = header_newc;
+		bid += 48;
 	} else if (archive_be16dec(h) == 070707) {
 
 		cpio->read_header = header_bin_be;
@@ -42384,8 +42634,9 @@ find_newc_header(struct archive_read *a)
 		p = h;
 		q = p + bytes;
 
-		if (memcmp("07070", p, 5) == 0
-		    && (p[5] == '1' || p[5] == '2')
+		if (skipped == 0
+		    && memcmp("07070", p, 5) == 0
+		    && (p[5] == '1' || p[5] == '2' || p[5] == '4')
 		    && is_hex(p, newc_header_size))
 			return (ARCHIVE_OK);
 
@@ -42393,6 +42644,7 @@ find_newc_header(struct archive_read *a)
 			switch (p[5]) {
 			case '1':
 			case '2':
+			case '4':
 				if (memcmp("07070", p, 5) == 0
 				    && is_hex(p, newc_header_size)) {
 					skip = p - (const char *)h;
@@ -42434,6 +42686,8 @@ header_newc(struct archive_read *a, struct cpio *cpio,
 {
 	const void *h;
 	const char *header;
+	uint64_t size;
+	int swupdate = 0;
 	int r;
 
 	r = find_newc_header(a);
@@ -42455,6 +42709,13 @@ header_newc(struct archive_read *a, struct cpio *cpio,
 	} else if (memcmp(header + newc_magic_offset, "070702", 6) == 0) {
 		a->archive.archive_format = ARCHIVE_FORMAT_CPIO_SVR4_CRC;
 		a->archive.archive_format_name = "ASCII cpio (SVR4 with CRC)";
+	} else if (memcmp(header + newc_magic_offset, "070704", 6) == 0) {
+
+		a->archive.archive_format =
+		    ARCHIVE_FORMAT_CPIO_SVR4_CRC_SWUPDATE;
+		a->archive.archive_format_name =
+		    "ASCII cpio (SVR4 with CRC, SWUpdate 64-bit)";
+		swupdate = 1;
 	} else {
 
 	}
@@ -42470,8 +42731,9 @@ header_newc(struct archive_read *a, struct cpio *cpio,
 	archive_entry_set_gid(entry, atol16(header + newc_gid_offset, newc_gid_size));
 	archive_entry_set_nlink(entry,
 		(unsigned int)atol16(header + newc_nlink_offset, newc_nlink_size));
-	archive_entry_set_rdevmajor(entry,
-		(dev_t)atol16(header + newc_rdevmajor_offset, newc_rdevmajor_size));
+	if (!swupdate)
+		archive_entry_set_rdevmajor(entry, (dev_t)atol16(
+		    header + newc_rdevmajor_offset, newc_rdevmajor_size));
 	archive_entry_set_rdevminor(entry,
 		(dev_t)atol16(header + newc_rdevminor_offset, newc_rdevminor_size));
 	archive_entry_set_mtime(entry, atol16(header + newc_mtime_offset, newc_mtime_size), 0);
@@ -42485,8 +42747,18 @@ header_newc(struct archive_read *a, struct cpio *cpio,
 		return (ARCHIVE_FATAL);
 	}
 
-	cpio->entry_bytes_remaining =
-	    atol16(header + newc_filesize_offset, newc_filesize_size);
+	size = atol16u(header + newc_filesize_offset, newc_filesize_size);
+	if (swupdate) {
+		size |= atol16u(header + newc_rdevmajor_offset,
+		    newc_rdevmajor_size) << 32;
+		if (size > (uint64_t)INT64_MAX - 3) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "cpio archive has invalid file size");
+			return (ARCHIVE_FATAL);
+		}
+	}
+	cpio->entry_bytes_remaining = (int64_t)size;
 	archive_entry_set_size(entry, cpio->entry_bytes_remaining);
 
 	cpio->entry_padding = 3 & -cpio->entry_bytes_remaining;
@@ -42556,11 +42828,16 @@ find_odc_header(struct archive_read *a)
 		p = h;
 		q = p + bytes;
 
-		if (memcmp("070707", p, 6) == 0 && is_octal(p, odc_header_size))
-			return (ARCHIVE_OK);
-		if (memcmp("070727", p, 6) == 0 && is_afio_large(p, bytes)) {
-			a->archive.archive_format = ARCHIVE_FORMAT_CPIO_AFIO_LARGE;
-			return (ARCHIVE_OK);
+		if (skipped == 0) {
+			if (memcmp("070707", p, 6) == 0
+			    && is_octal(p, odc_header_size))
+				return (ARCHIVE_OK);
+			if (memcmp("070727", p, 6) == 0
+			    && is_afio_large(p, bytes)) {
+				a->archive.archive_format =
+				    ARCHIVE_FORMAT_CPIO_AFIO_LARGE;
+				return (ARCHIVE_OK);
+			}
 		}
 
 		while (p + header_size <= q) {
@@ -42743,11 +43020,11 @@ header_bin_le(struct archive_read *a, struct cpio *cpio,
 	archive_entry_set_gid(entry, archive_le16dec(header + bin_gid_offset));
 	archive_entry_set_nlink(entry, archive_le16dec(header + bin_nlink_offset));
 	archive_entry_set_rdev(entry, archive_le16dec(header + bin_rdev_offset));
-	archive_entry_set_mtime(entry, le32dec(header + bin_mtime_offset), 0);
+	archive_entry_set_mtime(entry, cpio_le32dec(header + bin_mtime_offset), 0);
 	*namelength = archive_le16dec(header + bin_namesize_offset);
 	*name_pad = *namelength & 1;
 
-	cpio->entry_bytes_remaining = le32dec(header + bin_filesize_offset);
+	cpio->entry_bytes_remaining = cpio_le32dec(header + bin_filesize_offset);
 	archive_entry_set_size(entry, cpio->entry_bytes_remaining);
 	cpio->entry_padding = cpio->entry_bytes_remaining & 1;
 	__archive_read_consume(a, bin_header_size);
@@ -42786,11 +43063,11 @@ header_bin_be(struct archive_read *a, struct cpio *cpio,
 	archive_entry_set_gid(entry, archive_be16dec(header + bin_gid_offset));
 	archive_entry_set_nlink(entry, archive_be16dec(header + bin_nlink_offset));
 	archive_entry_set_rdev(entry, archive_be16dec(header + bin_rdev_offset));
-	archive_entry_set_mtime(entry, be32dec(header + bin_mtime_offset), 0);
+	archive_entry_set_mtime(entry, cpio_be32dec(header + bin_mtime_offset), 0);
 	*namelength = archive_be16dec(header + bin_namesize_offset);
 	*name_pad = *namelength & 1;
 
-	cpio->entry_bytes_remaining = be32dec(header + bin_filesize_offset);
+	cpio->entry_bytes_remaining = cpio_be32dec(header + bin_filesize_offset);
 	archive_entry_set_size(entry, cpio->entry_bytes_remaining);
 	cpio->entry_padding = cpio->entry_bytes_remaining & 1;
 	    __archive_read_consume(a, bin_header_size);
@@ -42815,13 +43092,13 @@ archive_read_format_cpio_cleanup(struct archive_read *a)
 }
 
 static int64_t
-le32dec(const unsigned char *p)
+cpio_le32dec(const unsigned char *p)
 {
 	return ((int64_t)archive_le16dec(p) << 16) | archive_le16dec(p + 2);
 }
 
 static int64_t
-be32dec(const unsigned char *p)
+cpio_be32dec(const unsigned char *p)
 {
 	return ((int64_t)archive_be16dec(p) << 16) | archive_be16dec(p + 2);
 }
@@ -50578,6 +50855,9 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 #define FILE_IS_DIRECTORY    0xE0
 #define DICTIONARY_MASK      FILE_IS_DIRECTORY
 
+#define RAR_IS_V20_VERSION(v) \
+  ((unsigned char)(v) >= 20 && (unsigned char)(v) < 29)
+
 #define OS_MSDOS  0
 #define OS_OS2    1
 #define OS_WIN32  2
@@ -50593,12 +50873,11 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 
 #define COMPRESS_METHOD_GOOD    0x34
 #define COMPRESS_METHOD_BEST    0x35
+#define COMPRESS_METHOD_MAC     0x36
 
 #define CRC_POLYNOMIAL 0xEDB88320
 
 #define NS_UNIT 10000000
-
-#define DICTIONARY_MAX_SIZE 0x400000
 
 #define MAINCODE_SIZE      299
 #define OFFSETCODE_SIZE    60
@@ -50607,10 +50886,25 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 #define HUFFMAN_TABLE_SIZE \
   MAINCODE_SIZE + OFFSETCODE_SIZE + LOWOFFSETCODE_SIZE + LENGTHCODE_SIZE
 
+#define MAINCODE_SIZE20      298
+#define OFFSETCODE_SIZE20    48
+#define LENGTHCODE_SIZE20    28
+#define BITCODE_SIZE20       19
+#define AUDIOCODE_SIZE20     257
+#define AUDIO_CHANNELS20     4
+#define HUFFMAN_TABLE_SIZE20 \
+  MAINCODE_SIZE20 + OFFSETCODE_SIZE20 + LENGTHCODE_SIZE20
+
 #define MAX_SYMBOL_LENGTH 0xF
 #define MAX_SYMBOLS       20
+#define QUICK_DECODE_BITS 9
+#define LARGEST_TABLE_SIZE MAINCODE_SIZE
 
 #define SFX_MAX_READAHEAD (1024 * 512)
+
+#define PREFIX_MAX_READAHEAD (1024 * 64)
+
+#define PREFIX_BID 2
 
 #define VM_MEMORY_SIZE 0x40000
 #define VM_MEMORY_MASK (VM_MEMORY_SIZE - 1)
@@ -50673,6 +50967,17 @@ struct huffman_code
   int maxlength;
   int tablesize;
   struct huffman_table_entry *table;
+};
+
+struct huffman_decode_table
+{
+  unsigned int maxnum;
+  unsigned int decode_len[16];
+  unsigned int decode_pos[16];
+  unsigned int quick_bits;
+  unsigned char quick_len[1 << QUICK_DECODE_BITS];
+  unsigned short quick_num[1 << QUICK_DECODE_BITS];
+  unsigned short decode_num[LARGEST_TABLE_SIZE];
 };
 
 struct lzss
@@ -50750,6 +51055,16 @@ struct audio_state
   uint8_t lastbyte;
 };
 
+struct audio_state20
+{
+  int weight[5];
+  int delta[4];
+  int lastdelta;
+  unsigned int error[11];
+  unsigned int count;
+  uint8_t lastbyte;
+};
+
 struct rar
 {
 
@@ -50759,6 +51074,7 @@ struct rar
   char reserved2[4];
   char encryptver;
 
+  char unp_version;
   char compression_method;
   unsigned file_flags;
   int64_t packed_size;
@@ -50782,9 +51098,12 @@ struct rar
   int64_t bytes_unconsumed;
   int64_t bytes_remaining;
   int64_t bytes_uncopied;
+  int64_t entry_start_offset;
   int64_t offset;
   int64_t offset_outgoing;
   int64_t offset_seek;
+  int64_t solid_offset;
+  char solid_broken;
   char valid;
   unsigned int unp_offset;
   unsigned int unp_buffer_size;
@@ -50792,6 +51111,7 @@ struct rar
   unsigned int dictionary_size;
   char entry_eof;
   uint32_t crc_calculated;
+  int64_t crc_offset;
   int found_first_header;
   char has_endarc_header;
   struct data_block_offsets *dbo;
@@ -50808,9 +51128,21 @@ struct rar
   unsigned int lastlength;
   unsigned int lastoffset;
   unsigned int oldoffset[4];
+  unsigned int oldoffset_ptr;
   unsigned int lastlowoffset;
   unsigned int numlowoffsetrepeats;
   char start_new_table;
+  char tables_read20;
+  unsigned char oldtable20[AUDIOCODE_SIZE20 * AUDIO_CHANNELS20];
+  struct huffman_decode_table maincode20;
+  struct huffman_decode_table offsetcode20;
+  struct huffman_decode_table lengthcode20;
+  char is_audio_block20;
+  unsigned int audio_channels20;
+  unsigned int audio_channel20;
+  int audio_channel_delta20;
+  struct audio_state20 audio20[AUDIO_CHANNELS20];
+  struct huffman_decode_table audiocode20[AUDIO_CHANNELS20];
 
   struct rar_filters filters;
 
@@ -50852,6 +51184,7 @@ static int archive_read_format_rar_read_header(struct archive_read *,
 static int archive_read_format_rar_read_data(struct archive_read *,
     const void **, size_t *, int64_t *);
 static int archive_read_format_rar_read_data_skip(struct archive_read *a);
+static int skip_packed_data(struct archive_read *a);
 static int64_t archive_read_format_rar_seek_data(struct archive_read *, int64_t,
     int);
 static int archive_read_format_rar_cleanup(struct archive_read *);
@@ -50866,8 +51199,13 @@ static int read_data_stored(struct archive_read *, const void **, size_t *,
 static int read_data_compressed(struct archive_read *, const void **, size_t *,
                                 int64_t *, size_t);
 static int rar_br_preparation(struct archive_read *, struct rar_br *);
+static int parse_codes20(struct archive_read *);
 static int parse_codes(struct archive_read *);
 static void free_codes(struct archive_read *);
+static void make_decode_table20(unsigned char *, struct huffman_decode_table *,
+                                unsigned int);
+static int read_next_symbol20(struct archive_read *,
+                              struct huffman_decode_table *);
 static int read_next_symbol(struct archive_read *, struct huffman_code *);
 static int create_code(struct archive_read *, struct huffman_code *,
                        unsigned char *, int, char);
@@ -50877,6 +51215,7 @@ static int new_node(struct huffman_code *);
 static int make_table(struct archive_read *, struct huffman_code *);
 static int make_table_recurse(struct archive_read *, struct huffman_code *, int,
                               struct huffman_table_entry *, int, int);
+static int expand20(struct archive_read *, int64_t *);
 static int expand(struct archive_read *, int64_t *);
 static int copy_from_lzss_window_to_unp(struct archive_read *, const void **,
                                         int64_t, size_t);
@@ -50885,6 +51224,7 @@ static int parse_filter(struct archive_read *, const uint8_t *, uint16_t,
                         uint8_t);
 static int run_filters(struct archive_read *);
 static void clear_filters(struct rar_filters *);
+static void reset_file_filters(struct rar_filters *, int);
 static struct rar_filter *create_filter(struct rar_program_code *,
                                         const uint8_t *, uint32_t,
                                         uint32_t[8], size_t, uint32_t);
@@ -51039,17 +51379,6 @@ rar_br_preparation(struct archive_read *a, struct rar_br *br)
       (void)rar_br_fillup(a, br);
   }
   return (ARCHIVE_OK);
-}
-
-static inline int
-rar_fls(unsigned int word)
-{
-  word |= (word >>  1);
-  word |= (word >>  2);
-  word |= (word >>  4);
-  word |= (word >>  8);
-  word |= (word >> 16);
-  return word - (word >> 1);
 }
 
 static inline int64_t
@@ -51211,6 +51540,46 @@ archive_read_format_rar_has_encrypted_entries(struct archive_read *_a)
 }
 
 static int
+is_main_header(const char *p)
+{
+  unsigned crc = archive_le16dec(p);
+
+  return (p[2] == MAIN_HEAD && archive_le16dec(p + 5) >= 13 &&
+      ((__archive_crc32(0, p + 2, 13 - 2) & 0xffff) == crc ||
+       (__archive_crc32(0, p + 2, 14 - 2) & 0xffff) == crc));
+}
+
+static ssize_t
+find_after_prefix(struct archive_read *a)
+{
+  const char *h, *p, *end;
+  ssize_t avail;
+  size_t min = 4096;
+  const size_t needed = 7 + 14;
+
+  for (;;) {
+    h = __archive_read_ahead(a, min, &avail);
+    if (h == NULL) {
+
+      if (avail < (ssize_t)needed ||
+          (h = __archive_read_ahead(a, avail, NULL)) == NULL)
+        return (-1);
+      min = PREFIX_MAX_READAHEAD;
+    }
+    if (avail > PREFIX_MAX_READAHEAD)
+      avail = PREFIX_MAX_READAHEAD;
+    end = h + avail - needed + 1;
+    for (p = h; p < end && (p = memchr(p, 'R', end - p)) != NULL; p++) {
+      if (memcmp(p, RAR_SIGNATURE, 7) == 0 && is_main_header(p + 7))
+        return (p - h);
+    }
+    if (min >= PREFIX_MAX_READAHEAD)
+      return (-1);
+    min *= 4;
+  }
+}
+
+static int
 archive_read_format_rar_bid(struct archive_read *a, int best_bid)
 {
   const char *h;
@@ -51248,7 +51617,8 @@ archive_read_format_rar_bid(struct archive_read *a, int best_bid)
         offset += 0x10;
       }
     }
-  }
+  } else if (best_bid < PREFIX_BID && find_after_prefix(a) > 0)
+    return (PREFIX_BID);
   return (0);
 }
 
@@ -51327,7 +51697,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
   struct rar *rar = a->format->data;
   const void *h;
   const char *p;
-  int64_t skip;
+  int64_t skip, data_size;
   char head_type;
   int ret;
   unsigned flags;
@@ -51351,6 +51721,12 @@ archive_read_format_rar_read_header(struct archive_read *a,
     ret = skip_sfx(a);
     if (ret < ARCHIVE_WARN)
       return (ret);
+  } else if (rar->found_first_header == 0 &&
+      memcmp(p, RAR_SIGNATURE, 7) != 0) {
+    ssize_t prefix = find_after_prefix(a);
+
+    if (prefix > 0)
+      __archive_read_consume(a, prefix);
   }
   rar->found_first_header = 1;
 
@@ -51358,11 +51734,8 @@ archive_read_format_rar_read_header(struct archive_read *a,
   {
     uint32_t crc32_val;
 
-    if ((h = __archive_read_ahead(a, 7, NULL)) == NULL) {
-      archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-                        "Failed to read next header");
-      return (ARCHIVE_FATAL);
-    }
+    if ((h = __archive_read_ahead(a, 7, NULL)) == NULL)
+      return (ARCHIVE_EOF);
     p = h;
 
     head_type = p[2];
@@ -51416,6 +51789,16 @@ archive_read_format_rar_read_header(struct archive_read *a,
       }
 
       crc32_val = __archive_crc32(0, p + 2, skip - 2);
+      if ((crc32_val & 0xffff) != archive_le16dec(p) &&
+          (rar->main_flags & MHD_COMMENT)) {
+
+        size_t commented_size = 7 + sizeof(rar->reserved1) +
+            sizeof(rar->reserved2);
+
+        if (rar->main_flags & MHD_ENCRYPTVER)
+          commented_size++;
+        crc32_val = __archive_crc32(0, p + 2, commented_size - 2);
+      }
       if ((crc32_val & 0xffff) != archive_le16dec(p)) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
         archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -51442,6 +51825,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
           "Invalid header size too small");
         return (ARCHIVE_FATAL);
       }
+      data_size = 0;
       if (flags & HD_ADD_SIZE_PRESENT)
       {
         if (skip < 7 + 4) {
@@ -51455,7 +51839,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
           return (ARCHIVE_FATAL);
         }
         p = h;
-        skip += archive_le32dec(p + 7);
+        data_size = archive_le32dec(p + 7);
       }
 
       crc32_expected = archive_le16dec(p);
@@ -51478,6 +51862,10 @@ archive_read_format_rar_read_header(struct archive_read *a,
         crc32_val = __archive_crc32(crc32_val, p, to_read);
         __archive_read_consume(a, to_read);
         skip -= to_read;
+        if (skip == 0 && (crc32_val & 0xffff) != crc32_expected) {
+          skip = data_size;
+          data_size = 0;
+        }
       }
       if ((crc32_val & 0xffff) != crc32_expected) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
@@ -51485,6 +51873,11 @@ archive_read_format_rar_read_header(struct archive_read *a,
           "Header CRC error");
         return (ARCHIVE_FATAL);
 #endif
+      }
+      if (data_size > 0 && __archive_read_consume(a, data_size) < 0) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+          "Bad RAR file");
+        return (ARCHIVE_FATAL);
       }
       if (head_type == ENDARC_HEAD)
         return (ARCHIVE_EOF);
@@ -51523,8 +51916,29 @@ archive_read_format_rar_read_data(struct archive_read *a, const void **buff,
   *buff = NULL;
   if (rar->entry_eof || rar->offset_seek >= rar->unp_size) {
     *size = 0;
-    *offset = rar->offset;
+    *offset = rar->offset - rar->entry_start_offset;
+
+    if (!rar->entry_eof &&
+        rar->compression_method == COMPRESS_METHOD_STORE &&
+        rar->crc_offset == rar->unp_size &&
+        !(rar->file_flags & FHD_SPLIT_AFTER) &&
+        rar->file_crc != rar->crc_calculated) {
+#ifndef DONT_FAIL_ON_CRC_ERROR
+      archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                        "File CRC error");
+      return (ARCHIVE_FAILED);
+#endif
+    }
     return (ARCHIVE_EOF);
+  }
+
+  if (rar->solid_broken && (rar->file_flags & FHD_SOLID) &&
+      rar->compression_method != COMPRESS_METHOD_STORE) {
+    *size = 0;
+    *offset = 0;
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                      "Solid RAR entry depends on data that was not unpacked");
+    return (ARCHIVE_FAILED);
   }
 
   switch (rar->compression_method)
@@ -51538,8 +51952,9 @@ archive_read_format_rar_read_data(struct archive_read *a, const void **buff,
   case COMPRESS_METHOD_NORMAL:
   case COMPRESS_METHOD_GOOD:
   case COMPRESS_METHOD_BEST:
+  case COMPRESS_METHOD_MAC:
     ret = read_data_compressed(a, buff, size, offset, 0);
-    if (ret != ARCHIVE_OK && ret != ARCHIVE_WARN) {
+    if (ret != ARCHIVE_EOF && ret != ARCHIVE_OK && ret != ARCHIVE_WARN) {
       __archive_ppmd7_functions.Ppmd7_Free(&rar->ppmd7_context);
       rar->start_new_table = 1;
       rar->ppmd_valid = 0;
@@ -51559,6 +51974,36 @@ static int
 archive_read_format_rar_read_data_skip(struct archive_read *a)
 {
   struct rar *rar = a->format->data;
+  const void *buff;
+  size_t size;
+  int64_t offset;
+  int ret;
+
+  if (!rar->entry_eof && rar->compression_method != COMPRESS_METHOD_STORE) {
+    if ((rar->main_flags & MHD_SOLID) && !(rar->file_flags & FHD_PASSWORD) &&
+        !rar->solid_broken) {
+      do {
+        ret = archive_read_format_rar_read_data(a, &buff, &size, &offset);
+      } while (ret == ARCHIVE_OK || ret == ARCHIVE_WARN);
+      if (ret == ARCHIVE_FATAL)
+        return (ret);
+      if (ret != ARCHIVE_EOF) {
+
+        if (rar->solid_offset != rar->entry_start_offset + rar->unp_size)
+          rar->solid_broken = 1;
+        archive_clear_error(&a->archive);
+      }
+    } else
+      rar->solid_broken = 1;
+  }
+
+  return (skip_packed_data(a));
+}
+
+static int
+skip_packed_data(struct archive_read *a)
+{
+  struct rar *rar = a->format->data;
   int64_t bytes_skipped;
   int ret;
 
@@ -51572,6 +52017,8 @@ archive_read_format_rar_read_data_skip(struct archive_read *a)
     bytes_skipped = __archive_read_consume(a, rar->bytes_remaining);
     if (bytes_skipped < 0)
       return (ARCHIVE_FATAL);
+
+    rar->bytes_remaining = 0;
   }
 
   if (rar->main_flags & MHD_VOLUME && rar->file_flags & FHD_SPLIT_AFTER)
@@ -51581,7 +52028,7 @@ archive_read_format_rar_read_data_skip(struct archive_read *a)
       ret = archive_read_format_rar_read_header(a, a->entry);
     if (ret != (ARCHIVE_OK))
       return ret;
-    return archive_read_format_rar_read_data_skip(a);
+    return skip_packed_data(a);
   }
 
   return (ARCHIVE_OK);
@@ -51654,7 +52101,10 @@ archive_read_format_rar_seek_data(struct archive_read *a, int64_t offset,
             rar->dbo[rar->cursor].header_size, SEEK_SET);
           if (ret < (ARCHIVE_OK))
             return ret;
+
+          rar->filename_must_match = 1;
           ret = archive_read_format_rar_read_header(a, a->entry);
+          rar->filename_must_match = 0;
           if (ret != (ARCHIVE_OK))
           {
             archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
@@ -51803,32 +52253,23 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   crc32_computed = __archive_crc32(0, p + 2, 7 - 2);
   __archive_read_consume(a, 7);
 
-  if (!(rar->file_flags & FHD_SOLID))
-  {
-    rar->compression_method = 0;
-    rar->packed_size = 0;
-    rar->unp_size = 0;
-    rar->mtime = 0;
-    rar->ctime = 0;
-    rar->atime = 0;
-    rar->arctime = 0;
-    rar->mode = 0;
-    memset(&rar->salt, 0, sizeof(rar->salt));
-    rar->atime = 0;
-    rar->ansec = 0;
-    rar->ctime = 0;
-    rar->cnsec = 0;
-    rar->mtime = 0;
-    rar->mnsec = 0;
-    rar->arctime = 0;
-    rar->arcnsec = 0;
-  }
-  else
-  {
-    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-                      "RAR solid archive support unavailable");
-    return (ARCHIVE_FATAL);
-  }
+  rar->compression_method = 0;
+  rar->packed_size = 0;
+  rar->unp_size = 0;
+  rar->mtime = 0;
+  rar->ctime = 0;
+  rar->atime = 0;
+  rar->arctime = 0;
+  rar->mode = 0;
+  memset(&rar->salt, 0, sizeof(rar->salt));
+  rar->atime = 0;
+  rar->ansec = 0;
+  rar->ctime = 0;
+  rar->cnsec = 0;
+  rar->mtime = 0;
+  rar->mnsec = 0;
+  rar->arctime = 0;
+  rar->arcnsec = 0;
 
   if ((h = __archive_read_ahead(a, (size_t)header_size - 7, NULL)) == NULL)
   {
@@ -51839,6 +52280,21 @@ read_header(struct archive_read *a, struct archive_entry *entry,
 
   crc32_computed = __archive_crc32(crc32_computed, h, header_size - 7);
   crc32_read = archive_le16dec(rar_header.crc);
+  if ((crc32_computed & 0xffff) != crc32_read &&
+      (rar->file_flags & FHD_COMMENT)) {
+
+    int64_t commented_size;
+
+    memcpy(&file_header, h, sizeof(file_header));
+    commented_size = sizeof(file_header) +
+        archive_le16dec(file_header.name_size);
+    if (rar->file_flags & FHD_LARGE)
+      commented_size += 8;
+    if (commented_size <= header_size - 7) {
+      crc32_computed = __archive_crc32(0, (const char *)&rar_header + 2, 7 - 2);
+      crc32_computed = __archive_crc32(crc32_computed, h, commented_size);
+    }
+  }
   if ((crc32_computed & 0xffff) != crc32_read) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
     archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -51852,6 +52308,7 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   memcpy(&file_header, p, sizeof(file_header));
   p += sizeof(file_header);
 
+  rar->unp_version = file_header.unp_ver;
   rar->compression_method = file_header.method;
 
   ttime = archive_le32dec(file_header.file_time);
@@ -52059,6 +52516,7 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   }
 
   if (rar->filename_save &&
+    (rar->filename_must_match || (rar->file_flags & FHD_SPLIT_BEFORE)) &&
     filename_size == rar->filename_save_size &&
     !memcmp(rar->filename, rar->filename_save, filename_size + 1))
   {
@@ -52170,6 +52628,14 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   case OS_MAC_OS:
   case OS_BEOS:
     rar->mode = (__LA_MODE_T)archive_le32dec(file_header.file_attr);
+
+    if (file_header.host_os == OS_MAC_OS && (rar->mode & AE_IFMT) == 0) {
+      if (rar->mode & FILE_ATTRIBUTE_DIRECTORY)
+        rar->mode = AE_IFDIR | S_IXUSR | S_IXGRP | S_IXOTH;
+      else
+        rar->mode = AE_IFREG;
+      rar->mode |= S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+    }
     break;
 
   default:
@@ -52178,26 +52644,54 @@ read_header(struct archive_read *a, struct archive_entry *entry,
     return (ARCHIVE_FATAL);
   }
 
-  rar->bytes_uncopied = rar->bytes_unconsumed = 0;
-  rar->lzss.position = rar->offset = 0;
+  rar->bytes_unconsumed = 0;
+  if (!(rar->file_flags & FHD_SOLID))
+    rar->solid_broken = 0;
+
+  if ((rar->file_flags & FHD_SOLID) && rar->lzss.window != NULL) {
+    rar->offset = rar->solid_offset;
+    if (rar->offset == 0)
+      rar->offset = rar->lzss.position;
+    rar->bytes_uncopied = rar->lzss.position - rar->offset;
+  } else {
+    rar->lzss.position = rar->offset = 0;
+    rar->bytes_uncopied = 0;
+    rar->solid_offset = 0;
+    rar->dictionary_size = 0;
+    rar->is_ppmd_block = 0;
+    rar->start_new_table = 1;
+    rar->tables_read20 = 0;
+    rar->lastoffset = (unsigned int)-1;
+    rar->lastlength = 0;
+    rar->oldoffset[0] = rar->oldoffset[1] = rar->oldoffset[2] =
+        rar->oldoffset[3] = (unsigned int)-1;
+    rar->oldoffset_ptr = 0;
+    memset(rar->lengthtable, 0, sizeof(rar->lengthtable));
+    memset(rar->oldtable20, 0, sizeof(rar->oldtable20));
+    rar->is_audio_block20 = 0;
+    rar->audio_channels20 = 1;
+    rar->audio_channel20 = 0;
+    rar->audio_channel_delta20 = 0;
+    memset(rar->audio20, 0, sizeof(rar->audio20));
+    __archive_ppmd7_functions.Ppmd7_Free(&rar->ppmd7_context);
+    rar->ppmd_valid = 0;
+  }
   rar->offset_seek = 0;
-  rar->dictionary_size = 0;
+  rar->entry_start_offset = rar->offset;
   rar->offset_outgoing = 0;
   rar->br.cache_avail = 0;
   rar->br.avail_in = 0;
   rar->br.next_in = NULL;
   rar->crc_calculated = 0;
+  rar->crc_offset = 0;
   rar->entry_eof = 0;
   rar->valid = 1;
-  rar->is_ppmd_block = 0;
-  rar->start_new_table = 1;
+  rar->ppmd_eod = 0;
   free(rar->unp_buffer);
   rar->unp_buffer = NULL;
   rar->unp_offset = 0;
   rar->unp_buffer_size = UNP_BUFFER_SIZE;
-  memset(rar->lengthtable, 0, sizeof(rar->lengthtable));
-  __archive_ppmd7_functions.Ppmd7_Free(&rar->ppmd7_context);
-  rar->ppmd_valid = rar->ppmd_eod = 0;
+  reset_file_filters(&rar->filters, rar->file_flags & FHD_SOLID);
   rar->filters.filterstart = INT64_MAX;
 
   archive_entry_set_mtime(entry, rar->mtime, rar->mnsec);
@@ -52264,6 +52758,8 @@ read_exttime(const char *p, struct rar *rar, const char *endp)
   struct tm tmbuf;
 #endif
 
+  if (p == endp)
+    return (0);
   if (p + 2 > endp)
     return (-1);
   flags = archive_le16dec(p);
@@ -52385,7 +52881,7 @@ read_data_stored(struct archive_read *a, const void **buff, size_t *size,
   {
     *buff = NULL;
     *size = 0;
-    *offset = rar->offset;
+    *offset = rar->offset - rar->entry_start_offset;
     if (rar->file_crc != rar->crc_calculated) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
       archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -52406,14 +52902,21 @@ read_data_stored(struct archive_read *a, const void **buff, size_t *size,
   }
 
   *size = bytes_avail;
-  *offset = rar->offset;
+  *offset = rar->offset - rar->entry_start_offset;
+
+  if (rar->offset_seek == 0) {
+    rar->crc_calculated = 0;
+    rar->crc_offset = 0;
+  }
+  if (rar->offset_seek == rar->crc_offset) {
+    rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff,
+      bytes_avail);
+    rar->crc_offset += bytes_avail;
+  }
   rar->offset += bytes_avail;
   rar->offset_seek += bytes_avail;
   rar->bytes_remaining -= bytes_avail;
   rar->bytes_unconsumed = bytes_avail;
-
-  rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff,
-    bytes_avail);
   return (ARCHIVE_OK);
 }
 
@@ -52460,8 +52963,12 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
     }
 
     if (rar->ppmd_eod ||
-       (rar->dictionary_size && rar->offset >= rar->unp_size))
+       (rar->dictionary_size &&
+        rar->offset - rar->entry_start_offset >= rar->unp_size &&
+        (!rar->is_ppmd_block ||
+         lzss_position(&rar->lzss) > rar->entry_start_offset + rar->unp_size)))
     {
+      rar->solid_offset = rar->entry_start_offset + rar->unp_size;
       if (rar->unp_offset > 0) {
 
         *buff = rar->unp_buffer;
@@ -52476,7 +52983,7 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
       }
       *buff = NULL;
       *size = 0;
-      *offset = rar->offset;
+      *offset = rar->offset - rar->entry_start_offset;
       if (rar->file_crc != rar->crc_calculated) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
         archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -52484,16 +52991,32 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
         return (ARCHIVE_FAILED);
 #endif
       }
+      if (RAR_IS_V20_VERSION(rar->unp_version) &&
+          (rar->file_flags & FHD_SOLID) == 0) {
+        ret = skip_packed_data(a);
+        if (ret < ARCHIVE_WARN)
+          return (ret);
+      }
       rar->entry_eof = 1;
       return (ARCHIVE_EOF);
     }
 
     if (!rar->is_ppmd_block && rar->dictionary_size && rar->bytes_uncopied > 0)
     {
-      if (rar->bytes_uncopied > (rar->unp_buffer_size - rar->unp_offset))
+      int64_t entry_bytes_remaining;
+
+      entry_bytes_remaining = rar->entry_start_offset + rar->unp_size -
+          rar->offset;
+      if (entry_bytes_remaining < 0)
+        entry_bytes_remaining = 0;
+      if (rar->bytes_uncopied > entry_bytes_remaining)
+        bs = (size_t)entry_bytes_remaining;
+      else if (rar->bytes_uncopied > (rar->unp_buffer_size - rar->unp_offset))
         bs = rar->unp_buffer_size - rar->unp_offset;
       else
         bs = (size_t)rar->bytes_uncopied;
+      if (bs == 0)
+        continue;
       ret = copy_from_lzss_window_to_unp(a, buff, rar->offset, bs);
       if (ret != ARCHIVE_OK)
         return (ret);
@@ -52522,8 +53045,14 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
     if (!rar->br.next_in &&
       (ret = rar_br_preparation(a, &(rar->br))) < ARCHIVE_WARN)
       return (ret);
-    if (rar->start_new_table && ((ret = parse_codes(a)) < (ARCHIVE_WARN)))
-      return (ret);
+    if (rar->start_new_table) {
+      if (RAR_IS_V20_VERSION(rar->unp_version))
+        ret = parse_codes20(a);
+      else
+        ret = parse_codes(a);
+      if (ret < ARCHIVE_WARN)
+        return (ret);
+    }
 
     if (rar->is_ppmd_block)
     {
@@ -52557,6 +53086,8 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
 
           case 2:
             rar->ppmd_eod = 1;
+            rar->is_ppmd_block = 0;
+            rar->start_new_table = 1;
             continue;
 
           case 3:
@@ -52619,12 +53150,20 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
         end = rar->filters.filterstart;
       }
 
-      ret = expand(a, &end);
+      if (RAR_IS_V20_VERSION(rar->unp_version)) {
+        int64_t entry_end = rar->entry_start_offset + rar->unp_size;
+        if (end > entry_end)
+          end = entry_end;
+        ret = expand20(a, &end);
+      } else
+        ret = expand(a, &end);
       if (ret != ARCHIVE_OK)
         return (ret);
 
       rar->bytes_uncopied = end - start;
       rar->filters.lastend = end;
+      if (rar->is_ppmd_block && rar->bytes_uncopied == 0)
+        continue;
       if (rar->filters.lastend != rar->filters.filterstart && rar->bytes_uncopied == 0) {
 
           archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -52632,10 +53171,22 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
           return (ARCHIVE_FAILED);
       }
     }
-    if (rar->bytes_uncopied > (rar->unp_buffer_size - rar->unp_offset))
-      bs = rar->unp_buffer_size - rar->unp_offset;
-    else
-      bs = (size_t)rar->bytes_uncopied;
+    {
+      int64_t entry_bytes_remaining;
+
+      entry_bytes_remaining = rar->entry_start_offset + rar->unp_size -
+          rar->offset;
+      if (entry_bytes_remaining < 0)
+        entry_bytes_remaining = 0;
+      if (rar->bytes_uncopied > entry_bytes_remaining)
+        bs = (size_t)entry_bytes_remaining;
+      else if (rar->bytes_uncopied > (rar->unp_buffer_size - rar->unp_offset))
+        bs = rar->unp_buffer_size - rar->unp_offset;
+      else
+        bs = (size_t)rar->bytes_uncopied;
+    }
+    if (bs == 0)
+      continue;
     ret = copy_from_lzss_window_to_unp(a, buff, rar->offset, bs);
     if (ret != ARCHIVE_OK)
       return (ret);
@@ -52654,16 +53205,40 @@ ending_block:
   return ret;
 }
 
+static unsigned int
+rar_lzss_dictionary_size(unsigned int file_flags)
+{
+  switch (file_flags & DICTIONARY_MASK) {
+  case DICTIONARY_SIZE_64:
+    return 64 * 1024;
+  case DICTIONARY_SIZE_128:
+    return 128 * 1024;
+  case DICTIONARY_SIZE_256:
+    return 256 * 1024;
+  case DICTIONARY_SIZE_512:
+    return 512 * 1024;
+  case DICTIONARY_SIZE_1024:
+    return 1024 * 1024;
+  case DICTIONARY_SIZE_2048:
+    return 2048 * 1024;
+  case DICTIONARY_SIZE_4096:
+    return 4096 * 1024;
+  default:
+    return 0;
+  }
+}
+
 static int
 parse_codes(struct archive_read *a)
 {
   struct rar *rar = a->format->data;
   int i, j, val, n, r;
   unsigned char bitlengths[MAX_SYMBOLS], zerocount, ppmd_flags;
-  unsigned int maxorder;
+  unsigned int maxorder, ppmd_dictionary_size;
   struct huffman_code precode;
   struct rar_br *br = &(rar->br);
 
+  ppmd_dictionary_size = 0;
   free_codes(a);
 
   rar_br_consume_unaligned_bits(br);
@@ -52682,7 +53257,7 @@ parse_codes(struct archive_read *a)
     {
       if (!rar_br_read_ahead(a, br, 8))
         goto truncated_data;
-      rar->dictionary_size = (rar_br_bits(br, 8) + 1) << 20;
+      ppmd_dictionary_size = (rar_br_bits(br, 8) + 1) << 20;
       rar_br_consume(br, 8);
     }
 
@@ -52717,14 +53292,14 @@ parse_codes(struct archive_read *a)
       rar->range_dec.Stream = &rar->bytein;
       __archive_ppmd7_functions.Ppmd7_Construct(&rar->ppmd7_context);
 
-      if (rar->dictionary_size == 0) {
+      if (ppmd_dictionary_size == 0) {
         archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
                           "Invalid zero dictionary size");
         return (ARCHIVE_FAILED);
       }
 
       if (!__archive_ppmd7_functions.Ppmd7_Alloc(&rar->ppmd7_context,
-        rar->dictionary_size))
+        ppmd_dictionary_size))
       {
         archive_set_error(&a->archive, ENOMEM,
                           "Out of memory");
@@ -52891,30 +53466,32 @@ parse_codes(struct archive_read *a)
       return (r);
   }
 
+  {
+    unsigned int file_dictionary_size;
+
+    file_dictionary_size = rar_lzss_dictionary_size(rar->file_flags);
+    if (file_dictionary_size > rar->dictionary_size)
+      rar->dictionary_size = file_dictionary_size;
+  }
+
+  if (rar->dictionary_size == 0) {
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                      "Zero window size is invalid");
+    return (ARCHIVE_FAILED);
+  }
+
   if (!rar->dictionary_size || !rar->lzss.window ||
       (unsigned int)(rar->lzss.mask + 1) < rar->dictionary_size)
   {
-
     void *new_window;
-    unsigned int new_size;
 
-    if (rar->unp_size >= DICTIONARY_MAX_SIZE)
-      new_size = DICTIONARY_MAX_SIZE;
-    else
-      new_size = rar_fls((unsigned int)rar->unp_size) << 1;
-    if (new_size == 0) {
-      archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-                        "Zero window size is invalid");
-      return (ARCHIVE_FAILED);
-    }
-    new_window = realloc(rar->lzss.window, new_size);
+    new_window = realloc(rar->lzss.window, rar->dictionary_size);
     if (new_window == NULL) {
       archive_set_error(&a->archive, ENOMEM,
                         "Unable to allocate memory for uncompressed data");
       return (ARCHIVE_FATAL);
     }
     rar->lzss.window = (unsigned char *)new_window;
-    rar->dictionary_size = new_size;
     memset(rar->lzss.window, 0, rar->dictionary_size);
     rar->lzss.mask = rar->dictionary_size - 1;
   }
@@ -52944,6 +53521,244 @@ free_codes(struct archive_read *a)
   memset(&rar->offsetcode, 0, sizeof(rar->offsetcode));
   memset(&rar->lowoffsetcode, 0, sizeof(rar->lowoffsetcode));
   memset(&rar->lengthcode, 0, sizeof(rar->lengthcode));
+}
+
+static void
+make_decode_table20(unsigned char *lengths, struct huffman_decode_table *table,
+                    unsigned int size)
+{
+  unsigned int length_count[16];
+  unsigned int copy_decode_pos[16];
+  unsigned int upper_limit, i, code, quick_data_size, cur_bit_length;
+
+  memset(table, 0, sizeof(*table));
+  table->maxnum = size;
+
+  memset(length_count, 0, sizeof(length_count));
+  for (i = 0; i < size; i++)
+    length_count[lengths[i] & 0x0f]++;
+  length_count[0] = 0;
+
+  table->decode_pos[0] = 0;
+  table->decode_len[0] = 0;
+  upper_limit = 0;
+  for (i = 1; i < 16; i++) {
+    upper_limit += length_count[i];
+    table->decode_len[i] = upper_limit << (16 - i);
+    upper_limit *= 2;
+    table->decode_pos[i] = table->decode_pos[i - 1] + length_count[i - 1];
+  }
+
+  memcpy(copy_decode_pos, table->decode_pos, sizeof(copy_decode_pos));
+  for (i = 0; i < size; i++) {
+    unsigned char length = lengths[i] & 0x0f;
+    if (length != 0) {
+      unsigned int pos = copy_decode_pos[length];
+      if (pos < LARGEST_TABLE_SIZE)
+        table->decode_num[pos] = (unsigned short)i;
+      copy_decode_pos[length]++;
+    }
+  }
+
+  table->quick_bits = (size == MAINCODE_SIZE20) ? QUICK_DECODE_BITS :
+      (QUICK_DECODE_BITS > 3 ? QUICK_DECODE_BITS - 3 : 0);
+  quick_data_size = 1U << table->quick_bits;
+  cur_bit_length = 1;
+  for (code = 0; code < quick_data_size; code++) {
+    unsigned int bit_field = code << (16 - table->quick_bits);
+    unsigned int dist, pos;
+
+    while (cur_bit_length < 16 &&
+        bit_field >= table->decode_len[cur_bit_length])
+      cur_bit_length++;
+
+    table->quick_len[code] = (unsigned char)cur_bit_length;
+    dist = bit_field - table->decode_len[cur_bit_length - 1];
+    dist >>= 16 - cur_bit_length;
+    if (cur_bit_length < 16 &&
+        (pos = table->decode_pos[cur_bit_length] + dist) < size)
+      table->quick_num[code] = table->decode_num[pos];
+    else
+      table->quick_num[code] = 0;
+  }
+}
+
+static int
+read_next_symbol20(struct archive_read *a, struct huffman_decode_table *table)
+{
+  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar_br *br = &(rar->br);
+  unsigned int bit_field, bits, dist, pos, code;
+
+  if (rar_br_read_ahead(a, br, 16))
+    bit_field = rar_br_bits(br, 16) & 0xfffe;
+  else if (rar->bytes_remaining == 0 && br->cache_avail > 0)
+    bit_field = rar_br_bits_forced(br, 16) & 0xfffe;
+  else if (rar->bytes_remaining == 0)
+    bit_field = 0;
+  else {
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                      "Truncated RAR file data");
+    rar->valid = 0;
+    return (-1);
+  }
+  if (bit_field < table->decode_len[table->quick_bits]) {
+    code = bit_field >> (16 - table->quick_bits);
+    if (table->quick_len[code] > br->cache_avail)
+      br->cache_avail = 0;
+    else
+      rar_br_consume(br, table->quick_len[code]);
+    return table->quick_num[code];
+  }
+
+  bits = 15;
+  for (unsigned int i = table->quick_bits + 1; i < 15; i++) {
+    if (bit_field < table->decode_len[i]) {
+      bits = i;
+      break;
+    }
+  }
+  if ((int)bits > br->cache_avail)
+    br->cache_avail = 0;
+  else
+    rar_br_consume(br, bits);
+
+  dist = bit_field - table->decode_len[bits - 1];
+  dist >>= 16 - bits;
+  pos = table->decode_pos[bits] + dist;
+  if (pos >= table->maxnum)
+    pos = 0;
+  return table->decode_num[pos];
+}
+
+static int
+parse_codes20(struct archive_read *a)
+{
+  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar_br *br = &(rar->br);
+  unsigned char bitlengths[BITCODE_SIZE20];
+  unsigned char table[AUDIOCODE_SIZE20 * AUDIO_CHANNELS20];
+  unsigned int bitfield, tablesize, i;
+
+  if (!rar_br_read_ahead(a, br, 16))
+    goto truncated_data;
+  bitfield = rar_br_bits(br, 16);
+  rar->is_audio_block20 = (bitfield & 0x8000) != 0;
+  if (!(bitfield & 0x4000))
+    memset(rar->oldtable20, 0, sizeof(rar->oldtable20));
+  rar_br_consume(br, 2);
+
+  if (rar->is_audio_block20) {
+    rar->audio_channels20 = ((bitfield >> 12) & 3) + 1;
+    if (rar->audio_channel20 >= rar->audio_channels20)
+      rar->audio_channel20 = 0;
+    rar_br_consume(br, 2);
+    tablesize = AUDIOCODE_SIZE20 * rar->audio_channels20;
+  } else
+    tablesize = HUFFMAN_TABLE_SIZE20;
+  for (i = 0; i < BITCODE_SIZE20; i++) {
+    if (!rar_br_read_ahead(a, br, 4))
+      goto truncated_data;
+    bitlengths[i] = (unsigned char)rar_br_bits(br, 4);
+    rar_br_consume(br, 4);
+  }
+
+  make_decode_table20(bitlengths, &rar->lengthcode20, BITCODE_SIZE20);
+  memset(table, 0, sizeof(table));
+  for (i = 0; i < tablesize;) {
+    int number;
+    unsigned int n;
+
+    number = read_next_symbol20(a, &rar->lengthcode20);
+    if (number < 0)
+      return (ARCHIVE_FAILED);
+
+    if (number < 16) {
+      table[i] = (unsigned char)((number + rar->oldtable20[i]) & 0x0f);
+      i++;
+    } else if (number == 16) {
+      if (!rar_br_read_ahead(a, br, 2))
+        goto truncated_data;
+      n = rar_br_bits(br, 2) + 3;
+      rar_br_consume(br, 2);
+      if (i == 0) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                          "Bad RAR file data");
+        return (ARCHIVE_FAILED);
+      }
+      while (n-- > 0 && i < tablesize) {
+        table[i] = table[i - 1];
+        i++;
+      }
+    } else {
+      if (number == 17) {
+        if (!rar_br_read_ahead(a, br, 3))
+          goto truncated_data;
+        n = rar_br_bits(br, 3) + 3;
+        rar_br_consume(br, 3);
+      } else {
+        if (!rar_br_read_ahead(a, br, 7))
+          goto truncated_data;
+        n = rar_br_bits(br, 7) + 11;
+        rar_br_consume(br, 7);
+      }
+      while (n-- > 0 && i < tablesize)
+        table[i++] = 0;
+    }
+  }
+
+  if (rar->is_audio_block20) {
+    for (i = 0; i < rar->audio_channels20; i++)
+      make_decode_table20(&table[i * AUDIOCODE_SIZE20], &rar->audiocode20[i],
+                          AUDIOCODE_SIZE20);
+  } else {
+    make_decode_table20(&table[0], &rar->maincode20, MAINCODE_SIZE20);
+    make_decode_table20(&table[MAINCODE_SIZE20], &rar->offsetcode20,
+                        OFFSETCODE_SIZE20);
+    make_decode_table20(&table[MAINCODE_SIZE20 + OFFSETCODE_SIZE20],
+                        &rar->lengthcode20, LENGTHCODE_SIZE20);
+  }
+  memcpy(rar->oldtable20, table, tablesize);
+  rar->tables_read20 = 1;
+
+  {
+    unsigned int file_dictionary_size;
+
+    file_dictionary_size = rar_lzss_dictionary_size(rar->file_flags);
+    if (file_dictionary_size > rar->dictionary_size)
+      rar->dictionary_size = file_dictionary_size;
+  }
+
+  if (rar->dictionary_size == 0) {
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                      "Zero window size is invalid");
+    return (ARCHIVE_FAILED);
+  }
+
+  if (!rar->dictionary_size || !rar->lzss.window ||
+      (unsigned int)(rar->lzss.mask + 1) < rar->dictionary_size)
+  {
+    void *new_window;
+
+    new_window = realloc(rar->lzss.window, rar->dictionary_size);
+    if (new_window == NULL) {
+      archive_set_error(&a->archive, ENOMEM,
+                        "Unable to allocate memory for uncompressed data");
+      return (ARCHIVE_FATAL);
+    }
+    rar->lzss.window = (unsigned char *)new_window;
+    memset(rar->lzss.window, 0, rar->dictionary_size);
+    rar->lzss.mask = rar->dictionary_size - 1;
+  }
+
+  rar->start_new_table = 0;
+  return (ARCHIVE_OK);
+
+truncated_data:
+  archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                    "Truncated RAR file data");
+  rar->valid = 0;
+  return (ARCHIVE_FAILED);
 }
 
 static int
@@ -53196,6 +54011,232 @@ make_table_recurse(struct archive_read *a, struct huffman_code *code, int node,
   return ret;
 }
 
+static uint8_t
+decode_audio20(struct rar *rar, uint8_t residue)
+{
+  struct audio_state20 *state = &rar->audio20[rar->audio_channel20];
+  int inputs[5];
+  int predicted, error, i;
+  uint8_t byte;
+
+  state->delta[3] = state->delta[2];
+  state->delta[2] = state->delta[1];
+  state->delta[1] = state->lastdelta - state->delta[0];
+  state->delta[0] = state->lastdelta;
+
+  for (i = 0; i < 4; i++)
+    inputs[i] = state->delta[i];
+  inputs[4] = rar->audio_channel_delta20;
+
+  predicted = 8 * state->lastbyte;
+  for (i = 0; i < 5; i++)
+    predicted += state->weight[i] * inputs[i];
+  byte = (uint8_t)(((unsigned int)predicted >> 3) - residue);
+
+  error = (int8_t)residue * 8;
+  state->error[0] += abs(error);
+  for (i = 0; i < 5; i++) {
+    state->error[1 + i * 2] += abs(error - inputs[i]);
+    state->error[2 + i * 2] += abs(error + inputs[i]);
+  }
+
+  state->lastdelta = (int8_t)(uint8_t)(byte - state->lastbyte);
+  rar->audio_channel_delta20 = state->lastdelta;
+  state->lastbyte = byte;
+
+  if ((++state->count & 0x1f) == 0) {
+    int best = 0;
+
+    for (i = 1; i < 11; i++) {
+      if (state->error[i] < state->error[best])
+        best = i;
+    }
+    memset(state->error, 0, sizeof(state->error));
+    if (best > 0) {
+      int *weight = &state->weight[(best - 1) / 2];
+
+      if (best & 1) {
+        if (*weight >= -16)
+          (*weight)--;
+      } else if (*weight < 16)
+        (*weight)++;
+    }
+  }
+  return (byte);
+}
+
+static int
+expand20(struct archive_read *a, int64_t *end)
+{
+  static const unsigned char lengthbases[] =
+    { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20,
+      24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160,
+      192, 224 };
+  static const unsigned char lengthbits[] =
+    { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2,
+      2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5 };
+  static const unsigned int offsetbases[] =
+    { 0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96,
+      128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072,
+      4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152,
+      65536, 98304, 131072, 196608, 262144, 327680, 393216,
+      458752, 524288, 589824, 655360, 720896, 786432, 851968,
+      917504, 983040 };
+  static const unsigned char offsetbits[] =
+    { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+      7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+      14, 14, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16,
+      16, 16, 16, 16, 16 };
+  static const unsigned char shortbases[] =
+    { 0, 4, 8, 16, 32, 64, 128, 192 };
+  static const unsigned char shortbits[] =
+    { 2, 2, 3, 4, 5, 6, 6, 6 };
+  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar_br *br = &(rar->br);
+  int symbol, bits;
+
+  while (1) {
+    unsigned int length, distance, number;
+
+    if (lzss_position(&rar->lzss) >= *end)
+      return (ARCHIVE_OK);
+
+    if (rar->is_audio_block20) {
+      symbol = read_next_symbol20(a,
+          &rar->audiocode20[rar->audio_channel20]);
+      if (symbol < 0)
+        goto bad_data;
+      if (symbol == 256) {
+        if (parse_codes20(a) != ARCHIVE_OK)
+          goto bad_data;
+        continue;
+      }
+      lzss_emit_literal(rar, decode_audio20(rar, (uint8_t)symbol));
+      if (++rar->audio_channel20 == rar->audio_channels20)
+        rar->audio_channel20 = 0;
+      continue;
+    }
+
+    symbol = read_next_symbol20(a, &rar->maincode20);
+    if (symbol < 0)
+      goto bad_data;
+
+    if (symbol < 256) {
+      lzss_emit_literal(rar, (uint8_t)symbol);
+      continue;
+    }
+
+    if (symbol > 269) {
+      number = (unsigned int)symbol - 270;
+      if (number >= sizeof(lengthbases)) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                          "Bad RAR v20 length symbol %u", number);
+        goto bad_data;
+      }
+      length = lengthbases[number] + 3;
+      bits = lengthbits[number];
+      if (bits > 0) {
+        if (!rar_br_read_ahead(a, br, bits))
+          goto truncated_data;
+        length += rar_br_bits(br, bits);
+        rar_br_consume(br, bits);
+      }
+
+      symbol = read_next_symbol20(a, &rar->offsetcode20);
+      if (symbol < 0 || (size_t)symbol >= sizeof(offsetbases) /
+          sizeof(offsetbases[0])) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                          "Bad RAR v20 offset symbol %d", symbol);
+        goto bad_data;
+      }
+      distance = offsetbases[symbol] + 1;
+      bits = offsetbits[symbol];
+      if (bits > 0) {
+        if (!rar_br_read_ahead(a, br, bits))
+          goto truncated_data;
+        distance += rar_br_bits(br, bits);
+        rar_br_consume(br, bits);
+      }
+
+      if (distance >= 0x2000) {
+        length++;
+        if (distance >= 0x40000)
+          length++;
+      }
+    } else if (symbol == 269) {
+      if (parse_codes20(a) != ARCHIVE_OK)
+        goto bad_data;
+      continue;
+    } else if (symbol == 256) {
+      if (rar->lastlength == 0)
+        continue;
+      length = rar->lastlength;
+      distance = rar->lastoffset;
+    } else if (symbol < 261) {
+      unsigned int offsindex = ((rar->oldoffset_ptr -
+          ((unsigned int)symbol - 256)) & 3);
+      distance = rar->oldoffset[offsindex];
+      symbol = read_next_symbol20(a, &rar->lengthcode20);
+      if (symbol < 0 || (size_t)symbol >= sizeof(lengthbases)) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                          "Bad RAR v20 repeat length symbol %d", symbol);
+        goto bad_data;
+      }
+      length = lengthbases[symbol] + 2;
+      bits = lengthbits[symbol];
+      if (bits > 0) {
+        if (!rar_br_read_ahead(a, br, bits))
+          goto truncated_data;
+        length += rar_br_bits(br, bits);
+        rar_br_consume(br, bits);
+      }
+      if (distance >= 0x101) {
+        length++;
+        if (distance >= 0x2000) {
+          length++;
+          if (distance >= 0x40000)
+            length++;
+        }
+      }
+    } else {
+      number = (unsigned int)symbol - 261;
+      if (number >= sizeof(shortbases)) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                          "Bad RAR v20 short distance symbol %u", number);
+        goto bad_data;
+      }
+      distance = shortbases[number] + 1;
+      bits = shortbits[number];
+      if (bits > 0) {
+        if (!rar_br_read_ahead(a, br, bits))
+          goto truncated_data;
+        distance += rar_br_bits(br, bits);
+        rar_br_consume(br, bits);
+      }
+      length = 2;
+    }
+
+    rar->lastoffset = distance;
+    rar->oldoffset[rar->oldoffset_ptr++] = distance;
+    rar->oldoffset_ptr &= 3;
+    rar->lastlength = length;
+    lzss_emit_match(rar, (int)distance, (int)length);
+  }
+
+truncated_data:
+  archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                    "Truncated RAR v20 file data at offset %jd of %jd",
+                    (intmax_t)lzss_position(&rar->lzss),
+                    (intmax_t)*end);
+  rar->valid = 0;
+  return (ARCHIVE_FAILED);
+bad_data:
+  if (archive_error_string(&a->archive) == NULL)
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+                      "Bad RAR file data");
+  return (ARCHIVE_FAILED);
+}
+
 static int
 expand(struct archive_read *a, int64_t *end)
 {
@@ -53260,7 +54301,6 @@ expand(struct archive_read *a, int64_t *end)
 
     if ((symbol = read_next_symbol(a, &rar->maincode)) < 0)
       goto bad_data;
-
     if (symbol < 256)
     {
       lzss_emit_literal(rar, (uint8_t)symbol);
@@ -53879,6 +54919,25 @@ clear_filters(struct rar_filters *filters)
   delete_filter(filters->stack);
   delete_program_code(filters->progs);
   free(filters->vm);
+  memset(filters, 0, sizeof(*filters));
+}
+
+static void
+reset_file_filters(struct rar_filters *filters, int solid)
+{
+  if (!solid) {
+    clear_filters(filters);
+    return;
+  }
+
+  delete_filter(filters->stack);
+  filters->stack = NULL;
+  free(filters->vm);
+  filters->vm = NULL;
+  filters->filterstart = INT64_MAX;
+  filters->lastend = 0;
+  filters->bytes = NULL;
+  filters->bytes_ready = 0;
 }
 
 static void
@@ -54212,6 +55271,7 @@ vm_read_32(struct rar_virtual_machine* vm, size_t offset)
 #undef ppmd_read
 #undef read_header
 
+#define find_after_prefix archive_read_support_format_rar5_find_after_prefix
 #define parse_filter archive_read_support_format_rar5_parse_filter
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
@@ -54313,6 +55373,10 @@ enum REDIR_TYPE {
 #define	OWNER_MAXNAMELEN	256
 
 #define	SFX_MAX_READAHEAD	(1024 * 512)
+
+#define	PREFIX_MAX_READAHEAD	(1024 * 64)
+
+#define	PREFIX_BID	2
 
 enum FILTER_TYPE {
 	FILTER_DELTA = 0,
@@ -55141,6 +56205,52 @@ static int bid_standard(struct archive_read* a) {
 	return -1;
 }
 
+static ssize_t find_after_prefix(struct archive_read *a)
+{
+	char signature[sizeof(rar5_signature_xor)];
+	const char *h, *p, *end;
+	ssize_t avail;
+	size_t min = 4096;
+
+	const size_t needed = sizeof(signature) + 4 + 3 + 1;
+
+	rar5_signature(signature);
+
+	for (;;) {
+		h = __archive_read_ahead(a, min, &avail);
+		if (h == NULL) {
+
+			if (avail < (ssize_t)needed ||
+			    (h = __archive_read_ahead(a, avail, NULL)) == NULL)
+				return -1;
+			min = PREFIX_MAX_READAHEAD;
+		}
+		if (avail > PREFIX_MAX_READAHEAD)
+			avail = PREFIX_MAX_READAHEAD;
+		end = h + avail - needed + 1;
+		for (p = h; p < end &&
+		    (p = memchr(p, signature[0], end - p)) != NULL; p++) {
+			const char *q = p + sizeof(signature);
+			size_t header_size = 0, i = 0;
+
+			if (memcmp(p, signature, sizeof(signature)) != 0)
+				continue;
+			do {
+				header_size |= (size_t)(q[4 + i] & 0x7f) << (7 * i);
+			} while ((q[4 + i++] & 0x80) != 0 && i < 3);
+
+			header_size += i;
+			if (header_size <= (size_t)(h + avail - (q + 4)) &&
+			    __archive_crc32(0, q + 4, header_size) ==
+			    archive_le32dec(q))
+				return p - h;
+		}
+		if (min >= PREFIX_MAX_READAHEAD)
+			return -1;
+		min *= 4;
+	}
+}
+
 static int bid_sfx(struct archive_read *a)
 {
 	const char *h;
@@ -55193,6 +56303,12 @@ static int rar5_bid(struct archive_read* a, int best_bid) {
 		return my_bid;
 	}
 	my_bid = bid_sfx(a);
+	if (my_bid > 0) {
+		return my_bid;
+	}
+	if (best_bid < PREFIX_BID && find_after_prefix(a) > 0) {
+		return PREFIX_BID;
+	}
 	if (my_bid > -1) {
 		return my_bid;
 	}
@@ -56516,6 +57632,11 @@ static int try_skip_sfx(struct archive_read *a)
 			__archive_read_consume(a, skip);
 			total += skip;
 		}
+	} else {
+		ssize_t prefix;
+
+		if (bid_standard(a) < 0 && (prefix = find_after_prefix(a)) > 0)
+			__archive_read_consume(a, prefix);
 	}
 
 	return ARCHIVE_OK;
@@ -58144,6 +59265,7 @@ int archive_read_support_format_rar5(struct archive *_a) {
 	return r;
 }
 
+#undef find_after_prefix
 #undef parse_filter
 
 #ifdef HAVE_ERRNO_H
@@ -67350,6 +68472,10 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 		archive_entry_set_birthtime(entry, zip_entry->btime,
 		    zip_entry->btime_ns);
 
+	if ((zip_entry->zip_flags & ZIP_LENGTH_AT_END) == 0)
+		archive_entry_set_compressed_size(entry,
+		    zip_entry->compressed_size);
+
 	if ((zip->entry->mode & AE_IFMT) == AE_IFLNK) {
 		size_t linkname_length;
 
@@ -67469,6 +68595,34 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 	    version / 10, version % 10,
 	    compression_name(zip->entry->compression));
 	a->archive.archive_format_name = zip->format_name.s;
+
+	switch (zip->entry->compression)
+	{
+	case 0:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_STORE);
+		break;
+	case 8:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_DEFLATE);
+		break;
+	case 12:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_BZIP2);
+		break;
+	case 14:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_LZMA);
+		break;
+	case 93:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_ZSTD);
+		break;
+	case 95:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_XZ);
+		break;
+	case 98:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_PPMD);
+		break;
+	default:
+		archive_entry_set_compression(entry, ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED);
+		break;
+	}
 
 	return (ret);
 }

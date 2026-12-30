@@ -28,7 +28,7 @@
 #define	ARCHIVE_ENTRY_H_INCLUDED
 
 /* Note: Compiler will complain if this does not match archive.h! */
-#define	ARCHIVE_VERSION_NUMBER 3008012
+#define	ARCHIVE_VERSION_NUMBER 3009000
 
 /*
  * Note: archive_entry.h is for use outside of libarchive; the
@@ -316,6 +316,8 @@ __LA_DECL const char	*archive_entry_sourcepath(struct archive_entry *);
 __LA_DECL const wchar_t	*archive_entry_sourcepath_w(struct archive_entry *);
 __LA_DECL la_int64_t	 archive_entry_size(struct archive_entry *);
 __LA_DECL int		 archive_entry_size_is_set(struct archive_entry *);
+__LA_DECL la_int64_t	 archive_entry_compressed_size(struct archive_entry *);
+__LA_DECL int		 archive_entry_compressed_size_is_set(struct archive_entry *);
 __LA_DECL const char	*archive_entry_strmode(struct archive_entry *);
 __LA_DECL void		 archive_entry_set_link_to_symlink(struct archive_entry *);
 __LA_DECL const char	*archive_entry_symlink(struct archive_entry *);
@@ -396,6 +398,8 @@ __LA_DECL void	archive_entry_set_rdevmajor(struct archive_entry *, __LA_DEV_T);
 __LA_DECL void	archive_entry_set_rdevminor(struct archive_entry *, __LA_DEV_T);
 __LA_DECL void	archive_entry_set_size(struct archive_entry *, la_int64_t);
 __LA_DECL void	archive_entry_unset_size(struct archive_entry *);
+__LA_DECL void	archive_entry_set_compressed_size(struct archive_entry *, la_int64_t);
+__LA_DECL void	archive_entry_unset_compressed_size(struct archive_entry *);
 __LA_DECL void	archive_entry_copy_sourcepath(struct archive_entry *, const char *);
 __LA_DECL void	archive_entry_copy_sourcepath_w(struct archive_entry *, const wchar_t *);
 __LA_DECL void	archive_entry_set_symlink(struct archive_entry *, const char *);
@@ -450,6 +454,22 @@ __LA_DECL void archive_entry_copy_mac_metadata(struct archive_entry *, const voi
 
 __LA_DECL const unsigned char * archive_entry_digest(struct archive_entry *, int /* type */);
 __LA_DECL int archive_entry_set_digest(struct archive_entry *, int, const unsigned char *);
+
+/*
+ * Compression type routines.
+ */
+#define ARCHIVE_ENTRY_COMPRESSION_UNSPECIFIED 0x00000000
+#define ARCHIVE_ENTRY_COMPRESSION_STORE       0x00000001 /* Uncompressed */
+#define ARCHIVE_ENTRY_COMPRESSION_DEFLATE     0x00000002
+#define ARCHIVE_ENTRY_COMPRESSION_BZIP2       0x00000003
+#define ARCHIVE_ENTRY_COMPRESSION_LZMA        0x00000004
+#define ARCHIVE_ENTRY_COMPRESSION_LZMA2       0x00000005
+#define ARCHIVE_ENTRY_COMPRESSION_XZ          0x00000006
+#define ARCHIVE_ENTRY_COMPRESSION_ZSTD        0x00000007
+#define ARCHIVE_ENTRY_COMPRESSION_PPMD        0x00000008
+
+__LA_DECL int archive_entry_compression(struct archive_entry *);
+__LA_DECL int archive_entry_set_compression(struct archive_entry *, int);
 
 /*
  * ACL routines.  This used to simply store and return text-format ACL
