@@ -5833,6 +5833,7 @@ void ExitFullScreen(MainWindow* win) {
         AppShellPreventSleep(false);
     }
     bool wasPresentation = win->InPresentation();
+    StopSlideshow(win);
     if (wasPresentation) {
         win->windowMode = WindowMode::Normal;
         if (win->IsDocLoaded()) {
@@ -6786,6 +6787,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ToggleMenuBar(win, false);
             break;
 
+        case CmdStartSlideshow:
+            StartSlideshowCommand(win, cmd);
+            break;
         case CmdTogglePresentationMode:
             TogglePresentationMode(win);
             break;

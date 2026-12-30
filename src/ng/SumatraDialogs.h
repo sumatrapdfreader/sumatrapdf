@@ -188,6 +188,10 @@ void CloseCustomZoomDialog();
 bool IsCustomZoomDialogVisible();
 gpui::El* CustomZoomDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
+void CloseSlideshowDialog();
+bool IsSlideshowDialogVisible();
+gpui::El* SlideshowDialogBuild(MainWindow* win, gpui::Ctx* cx);
+
 void ShowChangeScrollbarDialog(MainWindow* win);
 bool ChangeScrollbarMoveSelection(int dir);
 void ChangeScrollbarOk();

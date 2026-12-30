@@ -1,6 +1,8 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
+#include "Slideshow.h"
+
 struct DoubleBuffer;
 struct LaserTrail;
 struct ContentEditState;
@@ -621,6 +623,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     // chrome-less always-on-top preview from Explorer Space (issue #2568)
     bool isQuickLook = false;
     WindowMode windowMode = WindowMode::Normal;
+    SlideshowState slideshow;
     int windowStateBeforePresentation = 0;
     bool suppressFrameRedraw = false;
     // whether BeginFrameRedrawSuppression sent WM_SETREDRAW FALSE (it doesn't

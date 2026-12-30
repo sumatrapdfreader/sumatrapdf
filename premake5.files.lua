@@ -424,6 +424,8 @@ function sumatrapdf_files()
     "ReadAloud_win.*",
     "ReadingAutoScroll.*",
     "ReadingAutoScrollCommon.*",
+    "Slideshow.*",
+    "SlideshowDialog.*",
     "ReadingBar.*",
     "RefHover.h",
     "RefHover.cpp",

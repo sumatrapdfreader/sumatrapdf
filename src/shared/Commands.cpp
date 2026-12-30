@@ -519,6 +519,7 @@ const CommandInfo gCommands[] = {
     {CmdFindSidebar, "CmdFindSidebar\0", StrL("Dock Find on Left")},
     {CmdPdfHeadersFooters, "CmdPdfHeadersFooters\0", StrL("Add Headers and Footers...")},
     {CmdPdfPoster, "CmdPdfPoster\0", StrL("Poster Printing...")},
+    {CmdStartSlideshow, "CmdStartSlideshow\0", StrL("Start Slideshow...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -590,6 +591,11 @@ static const ArgSpec argSpecs[] = {
     // pages side by side: 1 single page, 2 facing, 3..kMaxPageColumns fixed
     // columns, e.g. [CmdSetColumns 4]
     {CmdSetColumns, kCmdArgN, CommandArg::Type::Int}, // default
+
+    {CmdStartSlideshow, StrL("seconds"), CommandArg::Type::Int}, // default
+    {CmdStartSlideshow, StrL("reverse"), CommandArg::Type::Bool},
+    {CmdStartSlideshow, StrL("repeat"), CommandArg::Type::Bool},
+    {CmdStartSlideshow, StrL("corner"), CommandArg::Type::Int},
 
     {CmdSignDocument, kCmdArgCertify, CommandArg::Type::Bool},
 

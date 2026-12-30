@@ -1588,6 +1588,7 @@
     <ClInclude Include="..\src\shared\ShortcutParse.h" />
     <ClInclude Include="..\src\shared\SignDocumentDialogCommon.h" />
     <ClInclude Include="..\src\shared\SignatureUICommon.h" />
+    <ClInclude Include="..\src\shared\Slideshow.h" />
     <ClInclude Include="..\src\shared\SmartMargins.h" />
     <ClInclude Include="..\src\shared\SplitView.h" />
     <ClInclude Include="..\src\shared\StressTesting.h" />
@@ -1745,6 +1746,7 @@
     <ClCompile Include="..\src\SignDocumentDialog.cpp" />
     <ClCompile Include="..\src\SignatureUI.cpp" />
     <ClCompile Include="..\src\SimpleBrowserWindow.cpp" />
+    <ClCompile Include="..\src\SlideshowDialog.cpp" />
     <ClCompile Include="..\src\StripGroupDialog.cpp" />
     <ClCompile Include="..\src\SumatraControl.cpp" />
     <ClCompile Include="..\src\SumatraDialogs.cpp" />
@@ -2312,6 +2314,7 @@
     <ClCompile Include="..\src\shared\ShortcutParse.cpp" />
     <ClCompile Include="..\src\shared\SignDocumentDialogCommon.cpp" />
     <ClCompile Include="..\src\shared\SignatureUICommon.cpp" />
+    <ClCompile Include="..\src\shared\Slideshow.cpp" />
     <ClCompile Include="..\src\shared\SmartMargins.cpp" />
     <ClCompile Include="..\src\shared\SplitView.cpp" />
     <ClCompile Include="..\src\shared\StressTesting.cpp" />

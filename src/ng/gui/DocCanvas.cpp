@@ -4042,6 +4042,13 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
     PaintFindFlash(win, ctx);
     PaintKeyboardTextCaret(win, ctx);
     PaintKeyboardLinkTargets(win, ctx);
+    if (TempStr msg = SlideshowProgressTemp(win)) {
+        Size text = CanvasMeasureText(ctx, msg, 14.f);
+        Rect box = SlideshowProgressRect(win, vp, text, 10);
+        Color bg = MkRgb(32, 32, 32);
+        CanvasFillRoundRect(ctx, box, 4, bg, bg);
+        CanvasDrawText(ctx, msg, Point(box.x + 10, box.y + 5), kColWhite, 14.f);
+    }
     // on top of the page's marks: the presenter is pointing at them
     PaintLaserTrail(win, ctx);
     Rect done, rest;

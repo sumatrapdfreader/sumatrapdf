@@ -1,6 +1,8 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
+#include "Slideshow.h"
+
 namespace gpui {
 struct Window;
 struct InputState;
@@ -630,6 +632,7 @@ struct MainWindow {
     // -quicklook: a chrome-less always-on-top preview window (Explorer Space)
     bool isQuickLook = false;
     WindowMode windowMode = WindowMode::Normal;
+    SlideshowState slideshow;
     int windowStateBeforePresentation = 0;
     // ng: orig arms kHideCursorTimerID on the canvas; the shell's tick counts
     // this down instead

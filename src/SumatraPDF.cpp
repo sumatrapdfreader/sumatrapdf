@@ -8935,6 +8935,7 @@ void ExitFullScreen(MainWindow* win) {
     }
 
     bool wasPresentation = win->InPresentation();
+    StopSlideshow(win);
     if (wasPresentation) {
         win->windowMode = WindowMode::Normal;
         if (win->IsDocLoaded()) {
@@ -12290,6 +12291,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             OnMenuGoToPage(win);
             break;
 
+        case CmdStartSlideshow:
+            StartSlideshowCommand(win, cmd);
+            break;
         case CmdTogglePresentationMode:
             TogglePresentationMode(win);
             break;
@@ -16236,6 +16240,10 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
         WPARAM key = msg.wParam;
         MainWindow* win = FindMainWindowByHwnd(msg.hwnd);
         if (AnnotationPlacementOnKeyDown(win, key)) {
+            return true;
+        }
+        if (win && (msg.hwnd == win->hwndCanvas || msg.hwnd == win->hwndFrame) &&
+            SlideshowOnKey(win, (int)key, (msg.lParam & (1 << 30)) != 0)) {
             return true;
         }
         if (ReadingAutoScrollOnKey(win, (int)key, IsCtrlPressed(), IsShiftPressed(), IsAltPressed())) {

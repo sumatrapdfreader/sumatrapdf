@@ -231,6 +231,8 @@ export const sharedFiles = [
   "src/shared/ReadAloud_win.cpp",
   "src/shared/ReadingAutoScrollCommon.cpp",
   "src/shared/ReadingAutoScrollCommon.h",
+  "src/shared/Slideshow.cpp",
+  "src/shared/Slideshow.h",
   "src/shared/RefHoverPopupCommon.cpp",
   "src/shared/RefHoverPopupCommon.h",
   "src/shared/ScreenshotCommon.cpp",

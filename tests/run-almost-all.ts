@@ -321,6 +321,7 @@ import { testit as refhoverColumn } from "./refhover-column.ts";
 import { testit as refhoverFlushleft } from "./refhover-flushleft.ts";
 import { testit as autoReloadBackground } from "./auto-reload-background.ts";
 import { testit as sessionRestoreBrokenFile } from "./session-restore-broken-file.ts";
+import { testit as slideshow } from "./slideshow.ts";
 import { testit as tabSwitchPresentation } from "./tab-switch-presentation.ts";
 import { testit as reloadKeepsFullscreenLayout } from "./reload-keeps-fullscreen-layout.ts";
 import { testit as fullscreenDisplayChange } from "./fullscreen-display-change.ts";
@@ -1674,6 +1675,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["next-file-save-prompt", nextFileSavePrompt],
   ["save-prompt-fails", savePromptFails],
   ["session-restore-broken-file", sessionRestoreBrokenFile],
+  ["slideshow", slideshow],
   ["tab-switch-presentation", tabSwitchPresentation],
   ["reload-keeps-fullscreen-layout", reloadKeepsFullscreenLayout],
   ["fullscreen-display-change", fullscreenDisplayChange],

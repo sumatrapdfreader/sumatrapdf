@@ -263,6 +263,7 @@ static const i32 removeIfNoInternetPerms[] = {
 
 static const i32 removeIfNoFullscreenPerms[] = {
     CmdTogglePresentationMode,
+    CmdStartSlideshow,
     CmdToggleFullscreen,
     0,
 };
@@ -425,6 +426,7 @@ static const i32 removeIfChm[] = {
     CmdRotateLeft,
     CmdRotateRight,
     CmdTogglePresentationMode,
+    CmdStartSlideshow,
     CmdZoomFitPage,
     CmdZoomActualSize,
     CmdZoomFitWidth,
@@ -827,6 +829,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId >= CmdToggleSplitView && cmdId <= CmdCloseSplitView) {
         return CanSplitCommand(ctx.win, cmdId) ? CommandVisibility::Show
                                                : MapForSurface(CommandVisibility::Disable, surface);
+    }
+    if (cmdId == CmdStartSlideshow && !ctx.isFixedPage) {
+        return CommandVisibility::Hide;
     }
     if (cmdId == CmdToggleReadMode) {
         return ctx.canToggleReadMode ? CommandVisibility::Show : CommandVisibility::Hide;

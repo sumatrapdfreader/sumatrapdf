@@ -1549,6 +1549,8 @@ export const targets: Target[] = [
       "src/ng/ReadingBar.cpp",
       "src/ng/ReadingAutoScroll.cpp",
       "src/ng/ReadingAutoScrollCommon.cpp",
+      "src/ng/Slideshow.cpp",
+      "src/ng/SlideshowDialog.cpp",
       "src/ng/ReadAloud.cpp",
       "src/ng/ReadAloud_linux.cpp",
       "src/ng/ReadAloudSession.cpp",

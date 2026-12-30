@@ -3562,6 +3562,15 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea, DisplayModel* pr
         gfx.DrawText(msg, label, flags, font, ThemeWindowTextColor());
         shouldPaint = true;
     }
+    if (TempStr msg = SlideshowProgressTemp(win)) {
+        PlatformFont* font = GetUserGuiFont(StrL("MS Shell Dlg"), DpiScale(14));
+        Size text = PlatformFontMeasureText(font, msg);
+        Rect box = SlideshowProgressRect(win, Size(screen.dx, screen.dy), text, DpiScale(10));
+        Color bg = MkRgb(32, 32, 32);
+        gfx.FillRoundedRect(box, DpiScale(4), bg, bg);
+        gfx.DrawText(msg, box, gfxTextCenter | gfxTextVCenter | gfxTextEllipsis, font, kColWhite);
+        shouldPaint = true;
+    }
     // on top of everything: the presenter is pointing at it
     PaintLaserTrail(win, hdc);
     // Empty viewport (narrow page on a canvas sized by a wider one): the last
@@ -5610,6 +5619,10 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
             } else {
                 KillTimer(hwnd, kSelectSmoothScrollTimerID);
             }
+            break;
+
+        case kSlideshowTimerID:
+            SlideshowTick(win);
             break;
 
         case kReadingAutoScrollTimerID:

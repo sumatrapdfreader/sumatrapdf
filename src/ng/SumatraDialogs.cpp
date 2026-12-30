@@ -818,6 +818,9 @@ gp::El* DialogsBuild(MainWindow* win, gp::Ctx* cx) {
     if (gp::El* e = ConfigureViewDialogBuild(win, cx)) {
         return e;
     }
+    if (gp::El* e = SlideshowDialogBuild(win, cx)) {
+        return e;
+    }
     if (gp::El* e = ChangeScrollbarDialogBuild(win, cx)) {
         return e;
     }
@@ -989,12 +992,12 @@ DialogAccels DialogsAccelTable(MainWindow* win) {
                IsCustomizeToolbarDialogVisible() || IsFindInFilesVisible() || IsManageStampsDialogVisible() ||
                IsOpenFromUrlDialogVisible() || IsSumatraPDFWebDialogVisible() || IsGoToPageDialogVisible() ||
                IsTabGroupsDialogVisible() || IsCustomAISettingsVisible() || IsGetPasswordDialogVisible() ||
-               IsCustomZoomDialogVisible() || IsConfigureViewDialogVisible() || IsChangeScrollbarDialogVisible() ||
-               IsChangeLanguageDialogVisible() || IsChangeThemeDialogVisible() || IsChangeColorDialogVisible() ||
-               IsBrightnessContrastDialogVisible() || IsSignatureDialogVisible() || IsPDFScriptDialogVisible() ||
-               IsInverseSearchDialogVisible() || IsSignDocumentDialogVisible() || IsPdfToolDialogVisible() ||
-               IsImageEditWindowVisible() || IsSetScreenshotHotkeyDialogVisible() || IsEbookSettingsDialogVisible() ||
-               IsSettingsDialogVisible() || IsAdvancedSettingsDialogVisible() ||
+               IsSlideshowDialogVisible() || IsCustomZoomDialogVisible() || IsConfigureViewDialogVisible() ||
+               IsChangeScrollbarDialogVisible() || IsChangeLanguageDialogVisible() || IsChangeThemeDialogVisible() ||
+               IsChangeColorDialogVisible() || IsBrightnessContrastDialogVisible() || IsSignatureDialogVisible() ||
+               IsPDFScriptDialogVisible() || IsInverseSearchDialogVisible() || IsSignDocumentDialogVisible() ||
+               IsPdfToolDialogVisible() || IsImageEditWindowVisible() || IsSetScreenshotHotkeyDialogVisible() ||
+               IsEbookSettingsDialogVisible() || IsSettingsDialogVisible() || IsAdvancedSettingsDialogVisible() ||
                IsConfigureRestrictedUseDialogVisible() || IsPageGridDialogVisible() || IsKeyboardHelpVisible() ||
                IsUnsavedAnnotationsDialogVisible() || IsSavePathDialogVisible() || IsRenameStripGroupDialogVisible() ||
                IsCaj2pdfDownloadDialogVisible();
@@ -1434,6 +1437,10 @@ bool DialogsOnEscape(MainWindow* win) {
     }
     if (IsConfigureViewDialogVisible()) {
         CloseConfigureViewDialog();
+        return true;
+    }
+    if (IsSlideshowDialogVisible()) {
+        CloseSlideshowDialog();
         return true;
     }
     if (IsChangeScrollbarDialogVisible()) {

@@ -528,6 +528,10 @@ MenuDef menuDefView[] = {
         CmdTogglePresentationMode,
     },
     {
+        TrN("Start Slideshow..."),
+        CmdStartSlideshow,
+    },
+    {
         TrN("Fulls&creen"),
         CmdToggleFullscreen,
     },

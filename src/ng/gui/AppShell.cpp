@@ -3768,6 +3768,12 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         gp::Notify(cx);
         return;
     }
+    if (!editFocused && !self->dialogUp && !self->overlayUp && !ev->ctrl && !ev->alt && !ev->shift && !ev->platform &&
+        SlideshowOnKey(win, (int)ev->vk, ev->held)) {
+        mut->propagate = false;
+        gp::Notify(cx);
+        return;
+    }
     // orig's FrameOnKeydown / FrameOnChar: a black or white presentation screen
     // swallows a key that is not an accelerator and goes back to the slide
     if (win->InBlankPresentation()) {
@@ -4264,6 +4270,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
     AutoReloadTick(win, ms);
     DocCanvasAutoScrollTick(win, ms);
     CanvasTickPresentation(win, ms);
+    SlideshowTick(win);
     LaserTrailTick(win, ms);
     ReadingAutoScrollTick(win, ms);
     ReadAloudTick(win, ms);
