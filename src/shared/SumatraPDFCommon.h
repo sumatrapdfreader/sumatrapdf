@@ -204,6 +204,10 @@ void NotifyUrlSelectionTruncated(WindowTab* tab);
 void ReopenLastClosedFile(MainWindow* win);
 void RememberClosedWindow(MainWindow* win);
 
+#if OS_WIN
+TempStr InstanceMappingNameTemp(bool elevated);
+bool IsInstanceRunningAtOtherElevation();
+#endif
 bool SendOpenFilesToExistingInstance(HWND targetHwnd, StrVec& paths, u32 newWindow);
 
 // implemented by each app

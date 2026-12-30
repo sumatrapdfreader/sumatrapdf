@@ -3503,6 +3503,26 @@ void SwitchToFullScreen(MainWindow* win, bool presentation) {
 
 #if OS_WIN
 
+// Windows blocks messages from a normal process to an elevated window. Give
+// each elevation its own reuse target for the same executable and profile (#6819).
+TempStr InstanceMappingNameTemp(bool elevated) {
+    TempStr combinedPath = str::JoinTemp(GetSelfExePathTemp(), StrL("|"), GetAppDataDirTemp());
+    str::ToLowerInPlace(combinedPath);
+    u32 hash = MurmurHash2(combinedPath);
+    return fmt(elevated ? "SumatraPDF-%08x-elevated" : "SumatraPDF-%08x-normal", hash);
+}
+
+// Both targets share the saved session. Only the first should restore it.
+bool IsInstanceRunningAtOtherElevation() {
+    TempStr name = InstanceMappingNameTemp(!IsProcessRunningElevated());
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, CWStrTemp(name));
+    if (!mapping) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    CloseHandle(mapping);
+    return true;
+}
+
 // Send just the path + newWindow flag to an already-running SumatraPDF via
 // WM_COPYDATA. Receiver (OnCopyData) handles it asynchronously so this
 // SendMessageW returns fast. Returns true if the message was handled.

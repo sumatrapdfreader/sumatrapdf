@@ -799,6 +799,7 @@ import { testit as mergeClosePaint } from "./merge-close-paint.ts";
 import { testit as mergeHistory } from "./merge-history.ts";
 import { testit as mergeStructParents } from "./merge-struct-parents.ts";
 import { testit as reuseInstanceFullscreen } from "./reuse-instance-fullscreen.ts";
+import { testit as issue6819 } from "./issue-6819.ts";
 import { testit as attachmentOpenExternal } from "./attachment-open-external.ts";
 import { testit as cbrNetworkUnrar } from "./cbr-network-unrar.ts";
 import { testit as fileLinkNoDest } from "./file-link-no-dest.ts";
@@ -1597,6 +1598,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["merge-history", mergeHistory],
   ["merge-struct-parents", mergeStructParents],
   ["reuse-instance-fullscreen", reuseInstanceFullscreen],
+  ["issue-6819", issue6819],
   ["attachment-open-external", attachmentOpenExternal],
   ["cbr-network-unrar", cbrNetworkUnrar],
   ["file-link-no-dest", fileLinkNoDest],
