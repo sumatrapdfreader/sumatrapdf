@@ -1440,7 +1440,8 @@ static bool IsTheoremLabelAt(WStr text, const Rect* coords, int idx) {
 // lines. Display formulas inside the statement are centered, so they neither
 // end it (as an aligned line ends a list entry) nor start a paragraph.
 // Empty when the statement can't be measured.
-static RectF TheoremBox(WStr text, const Rect* coords, RectF mediabox, EntryColumn column, int startIdx) {
+static RectF TheoremBox(WStr text, const Rect* coords, RectF mediabox, EntryColumn column, int startIdx,
+                        int lineRunRightX) {
     // indent of a paragraph's first line; centered formulas start further right
     constexpr int kMinParaIndentPt = 4;
     constexpr int kMaxParaIndentPt = 30;
@@ -1449,8 +1450,10 @@ static RectF TheoremBox(WStr text, const Rect* coords, RectF mediabox, EntryColu
     int labelY = coords[startIdx].y;
     int lineDy = std::max(coords[startIdx].dy, 6);
     int pageW = (int)mediabox.dx;
-    // the label line fills the column: its right edge is the column's
+    // A wide space after the label can look like a gutter. Keep at least
+    // the first line's run, which already respects the detected column (#6820).
     int right = FindColumnRight(text, coords, labelX, labelY, labelY + lineDy, pageW);
+    right = std::max(right, lineRunRightX);
     right = std::min(right, column.right - 1);
     if (right < labelX + 50) {
         return {};
@@ -1638,7 +1641,7 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
     // A numbered statement isn't a list entry: its lines start at the margin
     // like list siblings do, and display formulas break its line pitch.
     if (IsTheoremLabelAt(text, coords, startIdx)) {
-        RectF box = TheoremBox(text, coords, mediabox, column, startIdx);
+        RectF box = TheoremBox(text, coords, mediabox, column, startIdx, lineRunRightX);
         if (box.dx > 0.f && box.dy > 0.f) {
             return box;
         }

@@ -500,6 +500,34 @@ static void TheoremStatementFitted() {
     utassert(box.y + box.dy < 232.f + 6.f);
 }
 
+// #6820: A 12pt gap after the label can look like a column gutter when
+// the second line is absent or ends before the gap.
+static void TheoremWithWideLabelGap() {
+    WCHAR text[512];
+    Rect coords[512];
+    for (bool shortLine : {false, true}) {
+        int n = 0;
+        AddText(text, coords, n, 512, L"Theorem 1.1.", 72, 200);
+        int bodyX = coords[n - 1].Right() + 12;
+        AddText(text, coords, n, 512, L"Every group has an identity.", bodyX, 200);
+        int bodyEnd = coords[n - 1].Right();
+        if (shortLine) {
+            AddText(text, coords, n, 512, L"Groups, p. 7", 72, 215);
+        }
+        AddText(text, coords, n, 512, L"Proof. By definition.", 72, 240);
+        RectF box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+        utassert(box.x <= 72 && box.Right() >= bodyEnd);
+        utassert(box.Bottom() >= (shortLine ? 227 : 212) && box.Bottom() < 240);
+
+        // A real gutter of the same width leads to repeated column starts.
+        int nextColumn = bodyEnd + 12;
+        AddText(text, coords, n, 512, L"Unrelated text in the next column", nextColumn, 200);
+        AddText(text, coords, n, 512, L"continues here.", nextColumn, 215);
+        box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+        utassert(box.Right() >= bodyEnd && box.Right() < nextColumn);
+    }
+}
+
 // (4) Equation label "(14)" at right column edge near destY: DetectEquationBox
 // returns a tight, full-width strip near the label.
 static void EquationLabelDetected() {
@@ -1514,6 +1542,7 @@ void RefHoverTest() {
     SingleLineEntryList();
     FlushLeftEntryList();
     TheoremStatementFitted();
+    TheoremWithWideLabelGap();
     EmptyInputsHandled();
     EquationLabelDetected();
     BibYearParenNotEquationLabel();
