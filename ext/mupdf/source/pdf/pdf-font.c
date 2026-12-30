@@ -35,6 +35,9 @@
 #endif
 #include FT_TRUETYPE_TABLES_H
 
+#include "hb.h"
+#include "hb-ft.h"
+
 #ifndef FT_SFNT_HEAD
 #define FT_SFNT_HEAD ft_sfnt_head
 #endif
@@ -205,60 +208,11 @@ static int ft_cid_to_gid(fz_context *ctx, pdf_font_desc *fontdesc, int cid)
 	{
 		cid = pdf_lookup_cmap(fontdesc->to_ttf_cmap, cid);
 
-		/* vertical presentation forms */
-		if (fontdesc->font->flags.ft_substitute && fontdesc->wmode)
+		if (fontdesc->vertical_gids)
 		{
-			switch (cid)
-			{
-			case 0x0021: cid = 0xFE15; break; /* ! */
-			case 0x0028: cid = 0xFE35; break; /* ( */
-			case 0x0029: cid = 0xFE36; break; /* ) */
-			case 0x002C: cid = 0xFE10; break; /* , */
-			case 0x003A: cid = 0xFE13; break; /* : */
-			case 0x003B: cid = 0xFE14; break; /* ; */
-			case 0x003F: cid = 0xFE16; break; /* ? */
-			case 0x005B: cid = 0xFE47; break; /* [ */
-			case 0x005D: cid = 0xFE48; break; /* ] */
-			case 0x005F: cid = 0xFE33; break; /* _ */
-			case 0x007B: cid = 0xFE37; break; /* { */
-			case 0x007D: cid = 0xFE38; break; /* } */
-			case 0x2013: cid = 0xFE32; break; /* EN DASH */
-			case 0x2014: cid = 0xFE31; break; /* EM DASH */
-			case 0x2025: cid = 0xFE30; break; /* TWO DOT LEADER */
-			case 0x2026: cid = 0xFE19; break; /* HORIZONTAL ELLIPSIS */
-			case 0x3001: cid = 0xFE11; break; /* IDEOGRAPHIC COMMA */
-			case 0x3002: cid = 0xFE12; break; /* IDEOGRAPHIC FULL STOP */
-			case 0x3008: cid = 0xFE3F; break; /* OPENING ANGLE BRACKET */
-			case 0x3009: cid = 0xFE40; break; /* CLOSING ANGLE BRACKET */
-			case 0x300A: cid = 0xFE3D; break; /* LEFT DOUBLE ANGLE BRACKET */
-			case 0x300B: cid = 0xFE3E; break; /* RIGHT DOUBLE ANGLE BRACKET */
-			case 0x300C: cid = 0xFE41; break; /* LEFT CORNER BRACKET */
-			case 0x300D: cid = 0xFE42; break; /* RIGHT CORNER BRACKET */
-			case 0x300E: cid = 0xFE43; break; /* LEFT WHITE CORNER BRACKET */
-			case 0x300F: cid = 0xFE44; break; /* RIGHT WHITE CORNER BRACKET */
-			case 0x3010: cid = 0xFE3B; break; /* LEFT BLACK LENTICULAR BRACKET */
-			case 0x3011: cid = 0xFE3C; break; /* RIGHT BLACK LENTICULAR BRACKET */
-			case 0x3014: cid = 0xFE39; break; /* LEFT TORTOISE SHELL BRACKET */
-			case 0x3015: cid = 0xFE3A; break; /* RIGHT TORTOISE SHELL BRACKET */
-			case 0x3016: cid = 0xFE17; break; /* LEFT WHITE LENTICULAR BRACKET */
-			case 0x3017: cid = 0xFE18; break; /* RIGHT WHITE LENTICULAR BRACKET */
-
-			case 0xFF01: cid = 0xFE15; break; /* FULLWIDTH EXCLAMATION MARK */
-			case 0xFF08: cid = 0xFE35; break; /* FULLWIDTH LEFT PARENTHESIS */
-			case 0xFF09: cid = 0xFE36; break; /* FULLWIDTH RIGHT PARENTHESIS */
-			case 0xFF0C: cid = 0xFE10; break; /* FULLWIDTH COMMA */
-			case 0xFF1A: cid = 0xFE13; break; /* FULLWIDTH COLON */
-			case 0xFF1B: cid = 0xFE14; break; /* FULLWIDTH SEMICOLON */
-			case 0xFF1F: cid = 0xFE16; break; /* FULLWIDTH QUESTION MARK */
-			case 0xFF3B: cid = 0xFE47; break; /* FULLWIDTH LEFT SQUARE BRACKET */
-			case 0xFF3D: cid = 0xFE48; break; /* FULLWIDTH RIGHT SQUARE BRACKET */
-			case 0xFF3F: cid = 0xFE33; break; /* FULLWIDTH LOW LINE */
-			case 0xFF5B: cid = 0xFE37; break; /* FULLWIDTH LEFT CURLY BRACKET */
-			case 0xFF5D: cid = 0xFE38; break; /* FULLWIDTH RIGHT CURLY BRACKET */
-
-			case 0x30FC: cid = 0xFE31; break; /* KATAKANA-HIRAGANA PROLONGED SOUND MARK */
-			case 0xFF0D: cid = 0xFE31; break; /* FULLWIDTH HYPHEN-MINUS */
-			}
+			int gid = pdf_lookup_cmap(fontdesc->vertical_gids, cid);
+			if (gid > 0)
+				return gid;
 		}
 
 		if (ctx)
@@ -644,6 +598,7 @@ pdf_drop_font_imp(fz_context *ctx, fz_storable *fontdesc_)
 	fz_drop_font(ctx, fontdesc->font);
 	pdf_drop_cmap(ctx, fontdesc->encoding);
 	pdf_drop_cmap(ctx, fontdesc->to_ttf_cmap);
+	pdf_drop_cmap(ctx, fontdesc->vertical_gids);
 	pdf_drop_cmap(ctx, fontdesc->to_unicode);
 	fz_free(ctx, fontdesc->cid_to_gid);
 	fz_free(ctx, fontdesc->cid_to_ucs);
@@ -673,6 +628,7 @@ pdf_new_font_desc(fz_context *ctx)
 
 	fontdesc->encoding = NULL;
 	fontdesc->to_ttf_cmap = NULL;
+	fontdesc->vertical_gids = NULL;
 	fontdesc->cid_to_gid_len = 0;
 	fontdesc->cid_to_gid = NULL;
 
@@ -1264,6 +1220,109 @@ pdf_load_hail_mary_font(fz_context *ctx, pdf_document *doc)
  * CID Fonts
  */
 
+/* Some Japanese fonts (MS Mincho, MS Gothic) provide vertical glyphs
+ * through OpenType vert rather than encoding the Unicode presentation
+ * forms. Resolve these once when loading the substitute, before the font
+ * is shared. Only replace glyph IDs: the PDF supplies positions and text. */
+static void
+load_vertical_gids(fz_context *ctx, pdf_font_desc *fontdesc)
+{
+	static const struct { unsigned short ucs, presentation; } forms[] =
+	{
+		{ 0x0021, 0xFE15 }, /* ! */
+		{ 0x0028, 0xFE35 }, /* ( */
+		{ 0x0029, 0xFE36 }, /* ) */
+		{ 0x002C, 0xFE10 }, /* , */
+		{ 0x003A, 0xFE13 }, /* : */
+		{ 0x003B, 0xFE14 }, /* ; */
+		{ 0x003F, 0xFE16 }, /* ? */
+		{ 0x005B, 0xFE47 }, /* [ */
+		{ 0x005D, 0xFE48 }, /* ] */
+		{ 0x005F, 0xFE33 }, /* _ */
+		{ 0x007B, 0xFE37 }, /* { */
+		{ 0x007D, 0xFE38 }, /* } */
+		{ 0x2013, 0xFE32 }, /* EN DASH */
+		{ 0x2014, 0xFE31 }, /* EM DASH */
+		{ 0x2025, 0xFE30 }, /* TWO DOT LEADER */
+		{ 0x2026, 0xFE19 }, /* HORIZONTAL ELLIPSIS */
+		{ 0x3001, 0xFE11 }, /* IDEOGRAPHIC COMMA */
+		{ 0x3002, 0xFE12 }, /* IDEOGRAPHIC FULL STOP */
+		{ 0x3008, 0xFE3F }, /* OPENING ANGLE BRACKET */
+		{ 0x3009, 0xFE40 }, /* CLOSING ANGLE BRACKET */
+		{ 0x300A, 0xFE3D }, /* LEFT DOUBLE ANGLE BRACKET */
+		{ 0x300B, 0xFE3E }, /* RIGHT DOUBLE ANGLE BRACKET */
+		{ 0x300C, 0xFE41 }, /* LEFT CORNER BRACKET */
+		{ 0x300D, 0xFE42 }, /* RIGHT CORNER BRACKET */
+		{ 0x300E, 0xFE43 }, /* LEFT WHITE CORNER BRACKET */
+		{ 0x300F, 0xFE44 }, /* RIGHT WHITE CORNER BRACKET */
+		{ 0x3010, 0xFE3B }, /* LEFT BLACK LENTICULAR BRACKET */
+		{ 0x3011, 0xFE3C }, /* RIGHT BLACK LENTICULAR BRACKET */
+		{ 0x3014, 0xFE39 }, /* LEFT TORTOISE SHELL BRACKET */
+		{ 0x3015, 0xFE3A }, /* RIGHT TORTOISE SHELL BRACKET */
+		{ 0x3016, 0xFE17 }, /* LEFT WHITE LENTICULAR BRACKET */
+		{ 0x3017, 0xFE18 }, /* RIGHT WHITE LENTICULAR BRACKET */
+		{ 0x30FC, 0xFE31 }, /* KATAKANA-HIRAGANA PROLONGED SOUND MARK */
+		{ 0xFF01, 0xFE15 }, /* FULLWIDTH EXCLAMATION MARK */
+		{ 0xFF08, 0xFE35 }, /* FULLWIDTH LEFT PARENTHESIS */
+		{ 0xFF09, 0xFE36 }, /* FULLWIDTH RIGHT PARENTHESIS */
+		{ 0xFF0C, 0xFE10 }, /* FULLWIDTH COMMA */
+		{ 0xFF0D, 0xFE31 }, /* FULLWIDTH HYPHEN-MINUS */
+		{ 0xFF1A, 0xFE13 }, /* FULLWIDTH COLON */
+		{ 0xFF1B, 0xFE14 }, /* FULLWIDTH SEMICOLON */
+		{ 0xFF1F, 0xFE16 }, /* FULLWIDTH QUESTION MARK */
+		{ 0xFF3B, 0xFE47 }, /* FULLWIDTH LEFT SQUARE BRACKET */
+		{ 0xFF3D, 0xFE48 }, /* FULLWIDTH RIGHT SQUARE BRACKET */
+		{ 0xFF3F, 0xFE33 }, /* FULLWIDTH LOW LINE */
+		{ 0xFF5B, 0xFE37 }, /* FULLWIDTH LEFT CURLY BRACKET */
+		{ 0xFF5D, 0xFE38 }, /* FULLWIDTH RIGHT CURLY BRACKET */
+	};
+	FT_Face face = fontdesc->font->ft_face;
+	hb_face_t *hb_face;
+	hb_font_t *font;
+	hb_buffer_t *buf;
+	int gids[nelem(forms)];
+	int i;
+
+	/* No MuPDF allocations that can throw while holding the font lock. */
+	fz_hb_lock(ctx);
+	hb_face = hb_ft_face_create(face, NULL);
+	font = hb_font_create(hb_face);
+	buf = hb_buffer_create();
+	for (i = 0; i < (int)nelem(forms); ++i)
+	{
+		uint32_t ucs = forms[i].ucs;
+		unsigned int count;
+		hb_glyph_info_t *info;
+
+		gids[i] = ft_char_index(face, forms[i].presentation);
+		/* U+FE31 is an em dash, only an approximation for U+30FC. */
+		if (gids[i] && ucs != 0x30FC)
+			continue;
+
+		hb_buffer_clear_contents(buf);
+		hb_buffer_set_direction(buf, HB_DIRECTION_TTB);
+		hb_buffer_set_script(buf, HB_SCRIPT_HAN);
+		hb_buffer_add_utf32(buf, &ucs, 1, 0, 1);
+		hb_shape(font, buf, NULL, 0);
+		info = hb_buffer_get_glyph_infos(buf, &count);
+		if (count == 1 && info[0].codepoint && info[0].codepoint != FT_Get_Char_Index(face, ucs))
+			gids[i] = info[0].codepoint;
+	}
+	hb_buffer_destroy(buf);
+	hb_font_destroy(font);
+	hb_face_destroy(hb_face);
+	fz_hb_unlock(ctx);
+
+	/* Without either vertical form, use the normal character lookup. */
+	fontdesc->vertical_gids = pdf_new_cmap(ctx);
+	pdf_add_codespace(ctx, fontdesc->vertical_gids, 0, 0xffff, 2);
+	for (i = 0; i < (int)nelem(forms); ++i)
+		if (gids[i])
+			pdf_map_range_to_range(ctx, fontdesc->vertical_gids, forms[i].ucs, forms[i].ucs, gids[i]);
+	pdf_sort_cmap(ctx, fontdesc->vertical_gids);
+	fontdesc->size += pdf_cmap_size(ctx, fontdesc->vertical_gids);
+}
+
 static pdf_font_desc *
 load_cid_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj *encoding, pdf_obj *to_unicode, pdf_obj *fftype)
 {
@@ -1460,6 +1519,9 @@ load_cid_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj *encodi
 		{
 			int dw2y = 880;
 			int dw2w = -1000;
+
+			if (fontdesc->to_ttf_cmap && fontdesc->font->flags.ft_substitute && face)
+				load_vertical_gids(ctx, fontdesc);
 
 			obj = pdf_dict_get(ctx, dict, PDF_NAME(DW2));
 			if (obj)

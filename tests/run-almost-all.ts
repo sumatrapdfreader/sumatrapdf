@@ -431,6 +431,7 @@ import { testit as issue893 } from "./issue-893.ts";
 import { testit as findF4Shortcut } from "./find-f4-shortcut.ts";
 import { testit as issue6706 } from "./issue-6706.ts";
 import { testit as issue6715 } from "./issue-6715.ts";
+import { testit as verticalPunctuation } from "./vertical-punctuation.ts";
 import { testit as issue6721 } from "./issue-6721.ts";
 import { testit as issue6722 } from "./issue-6722.ts";
 import { testit as issue6723 } from "./issue-6723.ts";
@@ -1456,6 +1457,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6575", issue6575],
   parallelTest("issue-6500"),
   parallelTest("font-download"),
+  ["vertical-punctuation", verticalPunctuation],
   parallelTest("font-system-substitutes"),
   ["print-preferred-printer", printPreferredPrinter],
   ["print-dialog-multi-file", printDialogMultiFile],

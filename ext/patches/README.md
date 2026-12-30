@@ -136,6 +136,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0133-pdf-ink-highlight` | retain Multiply blending for freehand highlighters (#6700) |
 | `0134-convert-catch-unreadable-stylesheet` | `convert -U` reports a stylesheet it can't read instead of aborting |
 | `0135-zxing-3` | use ZXing-C++ 3 writer options and recognize barcode format variants |
+| `0136-pdf-vertical-punctuation` | use the font’s OpenType vertical punctuation when a substitute CID font lacks Unicode presentation forms |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.7` plus these
 patches, and nothing else.
