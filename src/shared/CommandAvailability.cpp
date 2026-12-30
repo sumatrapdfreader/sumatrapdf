@@ -48,6 +48,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdToggleBoolSetting,
     CmdNavigateFilesInFolder,
     CmdNavigateTabs,
+    CmdTabOverview,
     CmdExit,
     CmdDefaultEsc,
     CmdNewWindow,
@@ -787,6 +788,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             return ctx.hasDocTabs ? CommandVisibility::Show : CommandVisibility::Hide;
         }
         return ctx.hasOpenDocuments ? CommandVisibility::Show : CommandVisibility::Disable;
+    }
+    if (cmdId == CmdTabOverview) {
+        return SettingsUseTabs() && ctx.hasDocTabs ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdGoToHomePage || cmdId == CmdNewTab || cmdId == CmdToggleVerticalTabs) {
         return SettingsUseTabs() ? CommandVisibility::Show : CommandVisibility::Hide;

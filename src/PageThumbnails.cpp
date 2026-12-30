@@ -27,6 +27,7 @@
 #include "Theme.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
+#include "Tabs.h"
 #include "SumatraPDF.h"
 #include "PagePosition.h"
 #include "PdfTools.h"
@@ -47,6 +48,7 @@ constexpr Color kCurrentPageColor = MkRgb(0, 120, 215);
 static Pixmap* const kThumbnailRenderFailed = (Pixmap*)(intptr_t)-1;
 
 struct PageThumbnailsCache {
+    TabOverview* overview = nullptr;
     Vec<Pixmap*> thumbnails;
     // shown until re-rendered, after the document changed (an annotation)
     Vec<u8> stale;
@@ -115,6 +117,7 @@ static void DeleteThumbnailCache(PageThumbnailsCache* cache) {
     }
     VecReset(cache->thumbnails);
     FreeThumbnailRenderEngine(cache);
+    delete cache->overview;
     delete cache;
 }
 
@@ -198,7 +201,13 @@ static void RenderAndPostThumbnail(ThumbnailRenderWorker* worker, EngineBase* en
     task->pageNo = pageNo;
     task->loc = loc;
     task->generation = worker->generation;
-    task->bitmap = RenderPageThumbnail(engine, pageNo, loc, worker->rotation, worker->thumbDx, worker->thumbDy, true);
+    if (worker->cache->overview) {
+        auto& item = worker->cache->overview->items[pageNo - 1];
+        task->bitmap = item.Render(worker->thumbDx, worker->thumbDy);
+    } else {
+        task->bitmap =
+            RenderPageThumbnail(engine, pageNo, loc, worker->rotation, worker->thumbDx, worker->thumbDy, true);
+    }
     uitask::Post(MkFunc0<ThumbnailRenderTask>(FinishThumbnailRender, task));
 }
 
@@ -215,7 +224,7 @@ static void RenderThumbnailsInBackground(ThumbnailRenderWorker* worker) {
         worker->sourceEngine = nullptr;
     }
     EngineBase* engine = cache->renderEngine;
-    if (engine) {
+    if (engine || cache->overview) {
         int n = len(worker->pages);
         for (int i = 0; i < n; i++) {
             if (cache->job.IsCanceled()) {
@@ -265,7 +274,10 @@ PageThumbnailsCtrl::PageThumbnailsCtrl(MainWindow* win, PlatformFont* font, int 
         MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbDoubleClick>(this);
     VirtCtrl::onKeyDown = MkMethod1<PageThumbnailsCtrl, VirtKeyEvent*, &PageThumbnailsCtrl::OnThumbKeyDown>(this);
 
-    SetTab(win->CurrentTab());
+    if (host == ThumbnailsHost::Palette) {
+        onGetTooltip = MkMethod1<PageThumbnailsCtrl, VirtTooltipEvent*, &PageThumbnailsCtrl::OnThumbTooltip>(this);
+    }
+    SetTab(host == ThumbnailsHost::Palette ? nullptr : win->CurrentTab());
 }
 
 PageThumbnailsCtrl::~PageThumbnailsCtrl() {
@@ -275,7 +287,7 @@ PageThumbnailsCtrl::~PageThumbnailsCtrl() {
 
 // (Re)start from the tab's document: its pages, the current page and the dpi.
 // Rendered thumbnails are dropped; also called after the pages changed
-void PageThumbnailsCtrl::SetTab(WindowTab* newTab) {
+void PageThumbnailsCtrl::SetTab(WindowTab* newTab, TabOverview* overview) {
     tab = newTab;
     thumbDx = DpiScaleByDpi(dpi, kThumbnailDx);
     thumbDy = DpiScaleByDpi(dpi, kThumbnailDy);
@@ -288,15 +300,22 @@ void PageThumbnailsCtrl::SetTab(WindowTab* newTab) {
     dm = tab ? tab->AsFixed() : nullptr;
     pageCount = dm ? dm->PageCount() : 0;
     selectedPage = dm ? ClampI(dm->CurrentPageNo(), 1, std::max(pageCount, 1)) : 1;
+    if (overview) {
+        pageCount = len(overview->items);
+        selectedPage = overview->selected;
+    }
     VecClear(ocrPages);
     ocrAnchor = 0;
 
-    rowsModel->rows = (pageCount + cols - 1) / cols;
-    SetModel(rowsModel);
     ResetCache();
+    cache->overview = overview;
+    rowsModel->rows = overview && !pageCount ? 1 : (pageCount + cols - 1) / cols;
+    SetModel(rowsModel);
     EnsureVisible((selectedPage - 1) / cols);
     Invalidate();
-    if (active) {
+    if (active && host == ThumbnailsHost::Palette) {
+        SetBounds(bounds);
+    } else if (active) {
         StartRendering();
     }
 }
@@ -340,10 +359,13 @@ void PageThumbnailsCtrl::SetBounds(Rect r) {
     int reservedScrollbarDx = DpiScaleByDpi(dpi, 10);
     int availableDx = r.dx - padding.left - padding.right - reservedScrollbarDx;
     int newCols = (availableDx + gap) / (thumbDx + gap);
+    if (cache->overview) {
+        newCols = std::min(newCols, pageCount);
+    }
     newCols = ClampI(newCols, 1, kThumbnailMaxCols);
     if (newCols != cols) {
         cols = newCols;
-        rowsModel->rows = (pageCount + cols - 1) / cols;
+        rowsModel->rows = cache->overview && !pageCount ? 1 : (pageCount + cols - 1) / cols;
         SetModel(rowsModel);
     }
 
@@ -382,6 +404,11 @@ Rect PageThumbnailsCtrl::PageRect(int pageNo) {
 }
 
 void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
+    if (cache->overview && !pageCount) {
+        ev->gfx->DrawText(Tr("No result found"), ev->itemRect, gfxTextCenter | gfxTextVCenter, font,
+                          ThemeWindowTextColor());
+        return;
+    }
     int gridDx = (cols * thumbDx) + ((cols - 1) * gap);
     int left = ev->itemRect.x + std::max(0, (ev->itemRect.dx - gridDx) / 2);
     int firstPage = (ev->itemIndex * cols) + 1;
@@ -394,21 +421,39 @@ void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
         int x = left + (col * (thumbDx + gap));
         Rect pageRect{x, ev->itemRect.y, thumbDx, thumbDy};
         bool isCurrent = len(ocrPages) ? VecContains(ocrPages, pageNo) : pageNo == selectedPage;
-        ev->gfx->FillRect(pageRect, kColWhite);
+        auto* preview = cache->overview ? &cache->overview->items[pageNo - 1] : nullptr;
+        Rect image = pageRect;
+        if (preview) {
+            image.dy -= DpiScaleByDpi(dpi, 24);
+        }
+        ev->gfx->FillRect(image, kColWhite);
 
         Pixmap* thumbnail = ThumbnailToDraw(cache, pageNo - 1);
         if (thumbnail) {
             int drawDx = std::min(thumbnail->width, thumbDx);
             int drawDy = std::min(thumbnail->height, thumbDy);
-            Rect target{x + ((thumbDx - drawDx) / 2), pageRect.y + ((thumbDy - drawDy) / 2), drawDx, drawDy};
+            if (preview && thumbnail->width > 0 && thumbnail->height > 0) {
+                float scale = std::min((float)image.dx / thumbnail->width, (float)image.dy / thumbnail->height);
+                drawDx = (int)(thumbnail->width * scale);
+                drawDy = (int)(thumbnail->height * scale);
+            }
+            Rect target{x + ((image.dx - drawDx) / 2), image.y + ((image.dy - drawDy) / 2), drawDx, drawDy};
             ev->gfx->DrawPixmap(thumbnail, target);
         }
 
         if (isCurrent) {
             ev->gfx->DrawRect(pageRect, kCurrentPageColor, 3);
+        } else if (preview) {
+            ev->gfx->DrawRect(pageRect, ThemeEdgeColor());
         }
 
-        TempStr label = fmt("%d", pageNo);
+        if (preview) {
+            int pad = DpiScaleByDpi(dpi, 5);
+            Rect caption{x + pad, image.y + image.dy, thumbDx - 2 * pad, thumbDy - image.dy};
+            ev->gfx->DrawText(preview->title, caption, gfxTextCenter | gfxTextVCenter | gfxTextEllipsis, font,
+                              ThemeWindowTextColor());
+        }
+        TempStr label = fmt("%d", preview ? preview->number : pageNo);
         if (chapters) {
             Location loc = engine->LocationFromPageNo(pageNo);
             if (loc.IsValid()) {
@@ -426,10 +471,16 @@ void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
         if (boxY < pageRect.y + inset) {
             boxY = pageRect.y + inset;
         }
+        if (preview) {
+            boxX = x + inset;
+            boxY = pageRect.y + inset;
+        }
         Rect box{boxX, boxY, boxDx, boxDy};
         // a pill: half the height rounds the short sides into semicircles
-        ev->gfx->FillRoundedRect(box, boxDy / 2, ThemeWindowBackgroundColor());
-        ev->gfx->DrawText(label, box, gfxTextCenter | gfxTextVCenter, font, ThemeWindowTextColor());
+        Color badge = isCurrent ? kCurrentPageColor : MkRgb(51, 65, 85);
+        ev->gfx->FillRoundedRect(box, boxDy / 2, preview ? badge : ThemeWindowBackgroundColor());
+        ev->gfx->DrawText(label, box, gfxTextCenter | gfxTextVCenter, font,
+                          preview ? kColWhite : ThemeWindowTextColor());
     }
 }
 
@@ -484,6 +535,11 @@ void PageThumbnailsCtrl::SetCurrentPage(int pageNo) {
 }
 
 void PageThumbnailsCtrl::OpenSelectedPage() {
+    if (cache->overview) {
+        cache->overview->Activate(win, selectedPage);
+        onPageOpened.Call();
+        return;
+    }
     DisplayModel* dm = CurrentDoc(this);
     if (!dm) {
         return;
@@ -503,6 +559,15 @@ void PageThumbnailsCtrl::ShowFocusRing(bool show) {
     }
     showFocusRing = show;
     Invalidate();
+}
+
+void PageThumbnailsCtrl::OnThumbTooltip(VirtTooltipEvent* ev) {
+    if (cache->overview) {
+        int page = PageAtPoint(ev->ptLocal);
+        if (page > 0) {
+            ev->tip = str::DupTemp(cache->overview->items[page - 1].tooltip);
+        }
+    }
 }
 
 void PageThumbnailsCtrl::OnThumbMouseDown(VirtMouseEvent* ev) {
@@ -545,6 +610,11 @@ void PageThumbnailsCtrl::OnThumbMouseDown(VirtMouseEvent* ev) {
 
 void PageThumbnailsCtrl::OnThumbMouseUp(VirtMouseEvent* ev) {
     VirtListBox::OnMouseUp(ev);
+    if (cache->overview && ev->button == 0 && PageAtPoint(ev->pt) == selectedPage) {
+        ev->didHandle = true;
+        OpenSelectedPage();
+        return;
+    }
     if (host != ThumbnailsHost::Sidebar || ev->button != 1 || !CanRecognizePages(tab)) {
         return;
     }
@@ -721,14 +791,9 @@ void PageThumbnailsCtrl::StartRendering() {
         return;
     }
     DisplayModel* dm = CurrentDoc(this);
-    if (!dm || dm->PageCount() != pageCount) {
-        return;
-    }
-    if (host == ThumbnailsHost::Palette && dm->GetRotation() != cache->rotation) {
-        return;
-    }
-    EngineBase* engine = dm->GetEngine();
-    if (!engine) {
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!cache->overview && (!engine || dm->PageCount() != pageCount ||
+                             (host == ThumbnailsHost::Palette && dm->GetRotation() != cache->rotation))) {
         return;
     }
 
@@ -759,7 +824,9 @@ void PageThumbnailsCtrl::StartRendering() {
             return;
         }
         VecAppend(worker->pages, pageNo);
-        VecAppend(worker->locs, engine->LocationFromPageNo(pageNo));
+        if (engine) {
+            VecAppend(worker->locs, engine->LocationFromPageNo(pageNo));
+        }
     };
     for (int pageNo = firstVisible; pageNo <= lastVisible; pageNo++) {
         queuePage(pageNo);
@@ -780,7 +847,7 @@ void PageThumbnailsCtrl::StartRendering() {
     worker->thumbDx = cache->thumbDx;
     worker->thumbDy = cache->thumbDy;
     worker->generation = cache->generation;
-    if (!cache->renderEngine) {
+    if (engine && !cache->renderEngine) {
         worker->sourceEngine = engine;
         engine->AddRef();
     }

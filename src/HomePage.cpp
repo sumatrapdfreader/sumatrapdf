@@ -944,7 +944,7 @@ HomePageLayout::~HomePageLayout() = default;
 
 struct HomeViewIconCtrl : VirtCtrl {
     Pixmap* pixmap = nullptr; // not owned, from GetCachedPixmapForSvg()
-    // true for the "show as list" button, false for "show as thumbnails"
+    bool tabOverview = false;
     bool listView = false;
 
     HomeViewIconCtrl();
@@ -1055,6 +1055,7 @@ struct HomeChromeCtrl : VirtCtrl {
     VirtText* hdr = nullptr;
     HomeLogoRow* logoRow = nullptr;
     SumatraLogo* logo = nullptr;
+    HomeViewIconCtrl* overview = nullptr;
     HomeViewIconCtrl* thumbView = nullptr;
     HomeViewIconCtrl* listView = nullptr;
     HomeOpenDocCtrl* openDoc = nullptr;
@@ -1267,6 +1268,7 @@ struct HomePageLayoutCache {
     int scrollY = 0;
     int nFiles = 0;
     bool listView = false;
+    bool showOverview = false;
     HomePageSort sort = HomePageSort::Opened;
     bool showTips = false;
     bool isRtl = false;
@@ -1377,7 +1379,7 @@ static bool HomeLayoutCacheMatches(MainWindow* win, const Rect& rc, Str filterTe
     if (c.canvasRc != rc) {
         return false;
     }
-    if (c.listView != HomePageIsListView()) {
+    if (c.listView != HomePageIsListView() || c.showOverview != (SettingsUseTabs() && HasOpenedDocuments(win))) {
         return false;
     }
     if (c.sort != GetHomePageSort()) {
@@ -1422,6 +1424,7 @@ static void SaveHomeLayoutCache(const HomePageLayout& l, Str filterText, int scr
     c.scrollY = scrollY;
     c.nFiles = len(l.thumbnails);
     c.listView = HomePageIsListView();
+    c.showOverview = SettingsUseTabs() && HasOpenedDocuments(l.win);
     c.sort = GetHomePageSort();
     c.showTips = gSettings && gSettings->showTips;
     c.isRtl = IsUIRtl();
@@ -1586,6 +1589,9 @@ static void LayoutHomePage(HomePageLayout& l) {
     // row's vertical centerline
     int centerY = hdrY + (rowDy / 2);
     int viewIconsDx = (2 * rcIconView.dx) + iconGap;
+    if (SettingsUseTabs() && HasOpenedDocuments(win)) {
+        viewIconsDx += rcIconView.dx + iconGap;
+    }
 
     VirtText* openDoc = chrome->openDoc->text;
     openDoc->SetText(Tr("Open..."));
@@ -2123,6 +2129,12 @@ static bool HomeVScrollShown(MainWindow* win) {
     return (GetWindowLongW(win->hwndCanvas, GWL_STYLE) & WS_VSCROLL) != 0;
 }
 
+// The Open Tabs button follows List in either layout direction.
+static Rect HomeTabOverviewRect(Rect thumbnails, Rect list) {
+    list.x += list.x - thumbnails.x;
+    return list;
+}
+
 // The home page's keyboard state: which entry the arrows have selected, how
 // many entries are currently shown (the search box filters them) and whether
 // the search box has the focus. A test driving the home page with keys waits on
@@ -2176,6 +2188,9 @@ TempStr HomeSelectionResultTemp(int* exitCodeOut) {
     // the header row's items, which must not overlap (issue #6367)
     Rect open = c.rcIconOpen.Union(c.rcOpenDoc);
     Rect views = c.rcIconThumbnailView.Union(c.rcIconListView);
+    if (c.showOverview) {
+        views = views.Union(HomeTabOverviewRect(c.rcIconThumbnailView, c.rcIconListView));
+    }
     Rect tipText = c.hasTip ? c.rcTipText : Rect{};
     TempStr header = fmt("vbar=%d logo=%s open=%s views=%s tipText=%s", HomeVScrollShown(win) ? 1 : 0,
                          RectCsvTemp(c.rcLogo), RectCsvTemp(open), RectCsvTemp(views), RectCsvTemp(tipText));
@@ -2261,7 +2276,7 @@ HomeViewIconCtrl::HomeViewIconCtrl() {
 }
 
 void HomeViewIconCtrl::Paint(VirtPaintCtx& ctx) {
-    bool selected = (listView == HomePageIsListView());
+    bool selected = !tabOverview && listView == HomePageIsListView();
     DrawHomeViewButton(ctx.gfx, pixmap, ctx.bounds, selected, HasFlag(vwfHovered));
 }
 
@@ -2416,6 +2431,10 @@ static void HomeEntryOpenClicked(MainWindow* win, VirtMouseEvent* ev) {
 
 static void HomeViewModeClicked(MainWindow* win, VirtMouseEvent* ev) {
     auto* btn = (HomeViewIconCtrl*)ev->target;
+    if (btn->tabOverview) {
+        HwndSendCommand(win->hwndFrame, CmdTabOverview);
+        return;
+    }
     if (btn->listView == HomePageIsListView()) {
         return;
     }
@@ -2812,6 +2831,12 @@ static HomeChromeCtrl* EnsureHomeChrome(MainWindow* win) {
     chrome->entries->flags |= vwfClipChildren;
     chrome->AddChild(chrome->entries);
 
+    chrome->overview = new HomeViewIconCtrl();
+    chrome->overview->tabOverview = true;
+    chrome->overview->SetTooltip(Tr("Open Tabs Overview"));
+    chrome->overview->onClick = MkFunc1(HomeViewModeClicked, win);
+    chrome->AddChild(chrome->overview);
+
     chrome->thumbView = new HomeViewIconCtrl();
     chrome->thumbView->listView = false;
     chrome->thumbView->SetTooltip(Tr("Show as thumbnails"));
@@ -3036,6 +3061,13 @@ static void HomePageSyncChrome(HomePageLayout& l) {
     chrome->thumbView->SetBounds(l.rcIconThumbnailView);
     chrome->listView->pixmap = GetCachedPixmapForSvg(Str(gIconHomeList), iconSize.dx, iconSize.dy);
     chrome->listView->SetBounds(l.rcIconListView);
+    bool showOverview = SettingsUseTabs() && HasOpenedDocuments(win);
+    chrome->overview->SetIsVisible(showOverview);
+    if (showOverview) {
+        Rect r = HomeTabOverviewRect(l.rcIconThumbnailView, l.rcIconListView);
+        chrome->overview->pixmap = GetCachedPixmapForSvg(Str(gIconTabOverview), iconSize.dx, iconSize.dy);
+        chrome->overview->SetBounds(r);
+    }
 
     // re-apply: the bounds were set before the parent was positioned
     chrome->hdr->SetBounds(l.freqRead->lastBounds);
@@ -3209,6 +3241,7 @@ void HomePageLanguageChanged(MainWindow* win) {
     if (chrome) {
         chrome->thumbView->SetTooltip(Tr("Show as thumbnails"));
         chrome->listView->SetTooltip(Tr("Show as list"));
+        chrome->overview->SetTooltip(Tr("Open Tabs Overview"));
         for (auto* child : chrome->entries->children) {
             auto* entry = (HomeEntryCtrl*)child;
             entry->removeBtn->SetTooltip(Tr("Remove from Frequently Read"));

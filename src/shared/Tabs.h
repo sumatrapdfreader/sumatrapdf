@@ -10,6 +10,33 @@ void ToggleVerticalTabs();
 
 struct MenuModel;
 
+class EngineBase;
+struct Pixmap;
+
+// A snapshot for the palette's @@ grid. Rows keep their original numbers when
+// filtered. A worker can render them without touching the window or its tabs.
+struct TabPreview {
+    u64 tabId = 0;
+    int number = 0;
+    Str title;
+    Str tooltip;
+    EngineBase* engine = nullptr;
+    int page = 1;
+    int rotation = 0;
+    Str cachedPath;
+
+    Pixmap* Render(int dx, int dy) const;
+};
+
+struct TabOverview {
+    Vec<TabPreview> items;
+    int selected = 1;
+
+    TabOverview(MainWindow*, Str filter);
+    ~TabOverview();
+    void Activate(MainWindow*, int item) const;
+};
+
 #if OS_WIN
 int GetTabbarHeight(HWND, float factor = 1.f);
 void CreateTabbar(MainWindow*);

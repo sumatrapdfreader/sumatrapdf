@@ -9,6 +9,7 @@ extern const char* gIconChapterPrev;
 extern const char* gIconChapterNext;
 extern const char* gIconTabPrev;
 extern const char* gIconTabList;
+extern const char* gIconTabOverview;
 extern const char* gIconTabNext;
 extern const char* gIconLayoutContinuous;
 extern const char* gIconLayoutSinglePage;

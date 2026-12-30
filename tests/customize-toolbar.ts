@@ -14,11 +14,18 @@ import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { IS_WIN } from "./host.ts";
 import { assemblePdf, cmdId, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
-import { clickAt, findChildByClass, killAndWait, launchControlled, paletteState } from "./win-automation.ts";
-import { sleep } from "./winapi.ts";
+import {
+  clickAt,
+  findChildByClass,
+  killAndWait,
+  launchControlled,
+  paletteState,
+  waitForPalette,
+} from "./win-automation.ts";
+import { postMessage, sleep, VK_ESCAPE, WM_KEYDOWN } from "./winapi.ts";
 
 const kWaitMs = 10_000 * SLOW_BUILD_FACTOR;
-const tabButtons = ["CmdPrevTab", "CmdNavigateTabs", "CmdNextTab"];
+const tabButtons = ["CmdPrevTab", "CmdNavigateTabs", "CmdTabOverview", "CmdNextTab"];
 
 // the standard toolbar as the dialog lists it (tests/issue-5095.ts has the same)
 const DEFAULT_LAYOUT =
@@ -203,7 +210,11 @@ async function checkTabButtons(client: ControlClient, frame: number, appdata: st
   await dlg(client, "ok");
   const want = DEFAULT_LAYOUT.replace("CmdOpenFile", "CmdOpenFile " + tabButtons.join(" "));
   await waitSaved(appdata, want, "after adding tab navigation");
-  await waitToolbar(client, "tab navigation out of order", (c) => c.slice(1, 4).join() === tabButtons.join());
+  await waitToolbar(
+    client,
+    "tab navigation out of order",
+    (c) => c.slice(1, 1 + tabButtons.length).join() === tabButtons.join(),
+  );
 
   const toolbar = findChildByClass(frame, "SUMATRA_VIRT_TOOLBAR");
   async function click(name: string) {
@@ -229,6 +240,19 @@ async function checkTabButtons(client: ControlClient, frame: number, appdata: st
       },
     );
   }
+  await click("CmdTabOverview");
+  const { palette } = await waitForPalette(client, frame);
+  await pollUntil(
+    () => paletteState(client),
+    (p) => p.open && p.thumb === 1 && p.rendered === 2,
+    { error: (p) => `Open Tabs Overview on Home: ${p.raw}` },
+  );
+  postMessage(palette, WM_KEYDOWN, VK_ESCAPE, 0);
+  await pollUntil(
+    () => paletteState(client),
+    (p) => !p.open,
+    { error: (p) => `tab overview still open: ${p.raw}` },
+  );
   await click("CmdNavigateTabs");
   await pollUntil(
     () => paletteState(client),

@@ -88,7 +88,13 @@ async function checkKeypadMultiply(client: ControlClient, frame: number, canvas:
     throw new Error("palette-prefix-keys: keypad '*' opened the palette");
   }
   // the main keyboard's '*' right after it does open the palette
-  postMessage(frame, WM_KEYDOWN, VK_SHIFT, 0);
+  if (USE_NG) {
+    // GPUI tracks modifiers separately. Send the actual Shift+8 keydown
+    // before its character so the last key is no longer keypad multiply.
+    await client.request(ControlCommand.TestInput, ["key", "8".charCodeAt(0), 2, 0, 0]);
+  } else {
+    postMessage(frame, WM_KEYDOWN, VK_SHIFT, 0);
+  }
   postMessage(canvas, WM_CHAR, "*".charCodeAt(0), 0);
   await waitFor(client, "'*' after keypad '*' did not open the palette", (p) => p.open && p.queryLen === 1);
   await closePalette(client, frame);
@@ -108,6 +114,14 @@ export async function testit(): Promise<void> {
           `'${k.key}' did not open the palette with queryLen ${k.queryLen}, thumb ${k.thumb}`,
           (p) => p.open && p.queryLen === k.queryLen && (p.thumb === 1) === k.thumb,
         );
+        if (k.key === "@") {
+          postMessage(findPalette(frame).edit || getFocusedHwnd(frame), WM_CHAR, "@".charCodeAt(0), 0);
+          await waitFor(
+            client,
+            "'@@' did not show the open tab",
+            (p) => p.open && p.queryLen === 2 && p.thumb === 1 && p.rendered === 1,
+          );
+        }
         await closePalette(client, frame);
       }
 

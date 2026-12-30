@@ -1,6 +1,7 @@
 /* Copyright 2026 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
+struct TabOverview;
 struct PageThumbnailsCache;
 struct ThumbnailRowsModel;
 struct Location;
@@ -40,9 +41,10 @@ struct PageThumbnailsCtrl : VirtListBox {
     PageThumbnailsCtrl(MainWindow*, PlatformFont*, int dpi, ThumbnailsHost);
     ~PageThumbnailsCtrl() override;
 
-    void SetTab(WindowTab*);
+    void SetTab(WindowTab*, TabOverview* overview = nullptr);
     void SetBounds(Rect) override;
     void DrawRow(DrawItemEvent*);
+    void OnThumbTooltip(VirtTooltipEvent*);
     void OnThumbMouseDown(VirtMouseEvent*);
     void OnThumbMouseUp(VirtMouseEvent*);
     void OnThumbMouseMove(VirtMouseEvent*);

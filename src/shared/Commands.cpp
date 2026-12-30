@@ -520,6 +520,7 @@ const CommandInfo gCommands[] = {
     {CmdPdfHeadersFooters, "CmdPdfHeadersFooters\0", StrL("Add Headers and Footers...")},
     {CmdPdfPoster, "CmdPdfPoster\0", StrL("Poster Printing...")},
     {CmdStartSlideshow, "CmdStartSlideshow\0", StrL("Start Slideshow...")},
+    {CmdTabOverview, "CmdTabOverview\0", StrL("Open Tabs Overview")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -1297,6 +1298,8 @@ PaletteMode ParsePaletteMode(Str& query) {
     PaletteMode mode = PaletteMode::Commands;
     if (str::TrimPrefix(query, Str(kPalettePrefixEverything))) {
         mode = PaletteMode::Everything;
+    } else if (str::TrimPrefix(query, Str(kPalettePrefixTabOverview))) {
+        mode = PaletteMode::Thumbnails;
     } else if (str::TrimPrefix(query, Str(kPalettePrefixTabs))) {
         mode = PaletteMode::Tabs;
     } else if (str::TrimPrefix(query, Str(kPalettePrefixFileHistory))) {

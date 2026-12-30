@@ -105,6 +105,7 @@ struct PaletteThumb {
 };
 
 struct ThumbnailCache {
+    TabOverview* overview = nullptr;
     Vec<PaletteThumb> thumbs;
     EngineBase* renderEngine = nullptr;
     BgJob job;
@@ -204,7 +205,15 @@ static void DeleteThumbnailCache(ThumbnailCache* cache) {
         cache->renderEngine->Release();
         cache->renderEngine = nullptr;
     }
+    delete cache->overview;
     delete cache;
+}
+
+static void DetachThumbCache(CommandPaletteWnd* wnd) {
+    if (wnd->thumbCache && wnd->thumbCache->job.Detach()) {
+        DeleteThumbnailCache(wnd->thumbCache);
+    }
+    wnd->thumbCache = nullptr;
 }
 
 struct ThumbRenderTask {
@@ -265,7 +274,7 @@ static void RenderThumbsInBackground(ThumbRenderWorker* worker) {
         worker->sourceEngine = nullptr;
     }
     EngineBase* engine = cache->renderEngine;
-    while (engine && worker->next < len(worker->pages)) {
+    while ((engine || cache->overview) && worker->next < len(worker->pages)) {
         if (cache->job.IsCanceled()) {
             break;
         }
@@ -278,7 +287,11 @@ static void RenderThumbsInBackground(ThumbRenderWorker* worker) {
         auto* task = new ThumbRenderTask;
         task->cache = cache;
         task->pageNo = worker->pages[i];
-        task->bitmap = RenderPageThumb(engine, worker->pages[i], loc, worker->rotation);
+        if (cache->overview) {
+            task->bitmap = cache->overview->items[task->pageNo - 1].Render(kThumbDx, kThumbDy);
+        } else {
+            task->bitmap = RenderPageThumb(engine, worker->pages[i], loc, worker->rotation);
+        }
         uitask::Post(MkFunc0<ThumbRenderTask>(FinishThumbRender, task));
     }
     uitask::Post(MkFunc0<ThumbnailCache>(FinishThumbWorker, cache));
@@ -317,15 +330,12 @@ static void StartThumbnailRendering() {
     if (!wnd || !wnd->thumbnailMode || !wnd->thumbCache || wnd->thumbCache->job.IsRunning()) {
         return;
     }
-    DisplayModel* dm = wnd->win ? wnd->win->AsFixed() : nullptr;
-    if (!dm || dm->PageCount() != wnd->pageCount) {
-        return;
-    }
-    EngineBase* engine = dm->GetEngine();
-    if (!engine) {
-        return;
-    }
     ThumbnailCache* cache = wnd->thumbCache;
+    DisplayModel* dm = wnd->win && !cache->overview ? wnd->win->AsFixed() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!cache->overview && (!engine || dm->PageCount() != wnd->pageCount)) {
+        return;
+    }
     if (wnd->thumbViewDy <= 0) {
         // not laid out yet; the first build starts the rendering
         return;
@@ -354,7 +364,9 @@ static void StartThumbnailRendering() {
             return;
         }
         VecAppend(worker->pages, pageNo);
-        VecAppend(worker->locs, engine->LocationFromPageNo(pageNo));
+        if (engine) {
+            VecAppend(worker->locs, engine->LocationFromPageNo(pageNo));
+        }
     };
     for (int pageNo = firstVisible; pageNo <= lastVisible; pageNo++) {
         queuePage(pageNo);
@@ -371,7 +383,7 @@ static void StartThumbnailRendering() {
     }
     worker->cache = cache;
     worker->rotation = cache->rotation;
-    if (!cache->renderEngine) {
+    if (engine && !cache->renderEngine) {
         worker->sourceEngine = engine;
         engine->AddRef();
     }
@@ -384,9 +396,13 @@ static void StartThumbnailRendering() {
     }
 }
 
-static void SetThumbnailMode(bool enabled) {
+static void SetThumbnailMode(bool enabled, Str tabFilter = {}) {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
-    if (wnd->thumbnailMode == enabled) {
+    bool overview = len(tabFilter) > 0;
+    if (overview || (wnd->thumbCache && wnd->thumbCache->overview)) {
+        DetachThumbCache(wnd);
+        wnd->thumbScrollY = 0;
+    } else if (wnd->thumbnailMode == enabled) {
         return;
     }
     wnd->thumbnailMode = enabled;
@@ -397,15 +413,21 @@ static void SetThumbnailMode(bool enabled) {
         return;
     }
     DisplayModel* dm = wnd->win->AsFixed();
-    if (!dm) {
+    if (!overview && !dm) {
         wnd->thumbnailMode = false;
         return;
     }
     if (!wnd->thumbCache) {
-        wnd->pageCount = dm->PageCount();
-        wnd->selectedPage = limitValue(dm->CurrentPageNo(), 1, std::max(wnd->pageCount, 1));
         auto* cache = new ThumbnailCache();
-        cache->rotation = dm->GetRotation();
+        if (overview) {
+            cache->overview = new TabOverview(wnd->win, tabFilter);
+            wnd->pageCount = len(cache->overview->items);
+            wnd->selectedPage = cache->overview->selected;
+        } else {
+            wnd->pageCount = dm->PageCount();
+            wnd->selectedPage = limitValue(dm->CurrentPageNo(), 1, std::max(wnd->pageCount, 1));
+            cache->rotation = dm->GetRotation();
+        }
         for (int i = 0; i < wnd->pageCount; i++) {
             PaletteThumb t;
             t.pageNo = i + 1;
@@ -442,11 +464,7 @@ void CloseCommandPalette() {
         InputBlurWhereFocused(wnd->editQuery, win->gpuiWin);
     }
     delete wnd->editQuery;
-    if (wnd->thumbCache) {
-        if (wnd->thumbCache->job.Detach()) {
-            DeleteThumbnailCache(wnd->thumbCache);
-        }
-    }
+    DetachThumbCache(wnd);
     delete wnd;
     AppShellInvalidate(win);
 }
@@ -624,6 +642,13 @@ static void ThumbnailHandleKey(int vkey) {
 
 static void OpenSelectedThumbnailPage() {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
+    if (wnd->thumbCache && wnd->thumbCache->overview) {
+        if (wnd->pageCount) {
+            wnd->thumbCache->overview->Activate(wnd->win, wnd->selectedPage);
+            ScheduleDeleteAndExecCommand();
+        }
+        return;
+    }
     DisplayModel* dm = wnd->win ? wnd->win->AsFixed() : nullptr;
     if (!dm) {
         return;
@@ -950,7 +975,7 @@ bool CommandPaletteOnKeyDown(MainWindow* win, int vkey, bool ctrl, bool shift) {
     }
     if (vkey == VK_DELETE) {
         // not a removable list item: let the edit control process Delete
-        return RemoveSelectedItem();
+        return !wnd->thumbnailMode && RemoveSelectedItem();
     }
     if (vkey == VK_TAB) {
         if (ctrl) {
@@ -1375,6 +1400,11 @@ bool CommandPaletteSetText(MainWindow* win, const WCHAR* text) {
 static void QueryChanged() {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
     TempStr filter = CommandPaletteSkipWS(QueryTemp());
+    if (!wnd->toolsOnly && str::StartsWith(filter, Str(kPalettePrefixTabOverview))) {
+        SetThumbnailMode(true, filter);
+        AppShellInvalidate(wnd->win);
+        return;
+    }
     if (!wnd->toolsOnly && wnd->win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(true);
         AppShellInvalidate(wnd->win);
@@ -1433,7 +1463,9 @@ void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance, bool to
 
     CollectStrings(win);
     FilterPaletteStrings(*wnd, prefix, wnd->items);
-    if (str::StartsWith(prefix, Str(kPalettePrefixThumbnails))) {
+    if (str::StartsWith(prefix, Str(kPalettePrefixTabOverview))) {
+        SetThumbnailMode(true, prefix);
+    } else if (str::StartsWith(prefix, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(true);
     }
 
@@ -1484,6 +1516,7 @@ void PaletteView::OnRowClick(PaletteView*, gp::Ctx* cx, const gp::ClickEvent* ev
 static const char* gSwitchPrefixes[] = {
     kPalettePrefixCommands,
     kPalettePrefixTabs,
+    kPalettePrefixTabOverview,
     kPalettePrefixFileHistory,
     kPalettePrefixFavorites,
     kPalettePrefixTOC,
@@ -1513,7 +1546,7 @@ void PaletteView::OnThumbClick(PaletteView*, gp::Ctx* cx, const gp::ClickEvent* 
         return;
     }
     ThumbSelectPage((int)pageNo);
-    if (ev->clickCount >= 2) {
+    if (ev->clickCount >= 2 || (wnd->thumbCache && wnd->thumbCache->overview)) {
         OpenSelectedThumbnailPage();
         return;
     }
@@ -1656,6 +1689,9 @@ static gp::El* BuildThumbnails(CommandPaletteWnd* wnd, gp::Ctx* cx, float listDx
     const gp::Theme& th = gp::ThemeNow(cx->app);
     int availableDx = (int)listDx - (2 * kThumbPadding) - kThumbScrollbarDx;
     int cols = limitValue((availableDx + kThumbGap) / (kThumbDx + kThumbGap), 1, kThumbMaxCols);
+    if (wnd->thumbCache && wnd->thumbCache->overview) {
+        cols = std::min(cols, std::max(wnd->pageCount, 1));
+    }
     bool relayout = cols != wnd->thumbCols || listDy != wnd->thumbViewDy;
     wnd->thumbCols = cols;
     wnd->thumbViewDy = listDy;
@@ -1684,6 +1720,10 @@ static gp::El* BuildThumbnails(CommandPaletteWnd* wnd, gp::Ctx* cx, float listDx
     ThumbnailCache* cache = wnd->thumbCache;
     if (!cache) {
         return grid->H(listDy);
+    }
+    if (cache->overview && !wnd->pageCount) {
+        return grid->H(listDy)->ItemsCenter()->JustifyCenter()->Child(
+            gp::TextEl(cx->a, ToGpui(Tr("No result found")))->Fg(th.foreground));
     }
     // ng: only the rows in view are built, between two spacers that stand in
     // for the rest. Row i is at rowGap + i * itemDy, as orig's padding.top
@@ -1718,25 +1758,66 @@ static gp::El* BuildThumbnails(CommandPaletteWnd* wnd, gp::Ctx* cx, float listDx
                                ->PathClick(GpuiDup(cx->a, fmt("palette-thumb-%d", pageNo)))
                                ->OnClick(gp::ListenTo(gPaletteView, &PaletteView::OnThumbClick, (intptr_t)pageNo))
                                ->OnMouseMove(gp::ListenTo(gPaletteView, &PaletteView::OnThumbMove, (intptr_t)pageNo));
+            auto* preview = cache->overview ? &cache->overview->items[pageNo - 1] : nullptr;
+            if (preview) {
+                cell->Tip(GpuiDup(cx->a, preview->tooltip));
+            }
             if (t->bitmap) {
                 gp::ImageSource src = gp::ImageSource::FromCustom(ThumbLoad, t);
-                cell->Child(gp::ImageEl(cx->a, src, GStrL(""))->SizeFull()->ObjectFitMode(gp::ObjectFit::Contain));
+                auto* image = gp::ImageEl(cx->a, src, GStrL(""))->SizeFull()->ObjectFitMode(gp::ObjectFit::Contain);
+                if (preview) {
+                    image->Absolute()->Top(0)->H(kThumbDy - 24);
+                }
+                cell->Child(image);
+            }
+            if (preview) {
+                cell->Child(gp::Div(cx->a)
+                                ->Absolute()
+                                ->Bottom(0)
+                                ->W(kThumbDx)
+                                ->H(24)
+                                ->PadX(5)
+                                ->ClipX()
+                                ->Bg(th.tokens.background)
+                                ->FlexRow()
+                                ->ItemsCenter()
+                                ->JustifyCenter()
+                                ->Child(gp::TextEl(cx->a, GpuiDup(cx->a, preview->title))
+                                            ->Font(12)
+                                            ->Fg(th.foreground)
+                                            ->W(kThumbDx - 10)
+                                            ->MinW(0)
+                                            ->TextCenter()
+                                            ->Truncate()));
             }
             if (pageNo == wnd->selectedPage) {
                 // over the image, as orig's DrawRect after DrawPixmap
                 gp::El* frame = gp::Div(cx->a)->SizeFull()->Border(3, gp::Rgba{0, 120, 215, 0xff});
                 frame->Absolute()->Left(0)->Top(0);
                 cell->Child(frame);
+            } else if (preview) {
+                cell->Child(
+                    gp::Div(cx->a)->Absolute()->Left(0)->Top(0)->SizeFull()->Border(1, ToGpui(ThemeEdgeColor())));
             }
             // a pill inside the thumbnail, at its bottom
-            gp::El* label = gp::TextEl(cx->a, GpuiDup(cx->a, fmt("%d", pageNo)))
+            gp::El* label = gp::TextEl(cx->a, GpuiDup(cx->a, fmt("%d", preview ? preview->number : pageNo)))
                                 ->Font(12)
                                 ->Fg(th.foreground)
                                 ->Bg(th.tokens.background)
                                 ->Radius(999)
                                 ->PadX((float)kThumbLabelPadX)
                                 ->PadY((float)kThumbLabelPadY);
-            label->Absolute()->Bottom((float)kThumbLabelInset);
+            if (preview) {
+                auto bg = pageNo == wnd->selectedPage ? gp::Rgba8(0, 120, 215, 255) : gp::Rgba8(51, 65, 85, 255);
+                label->Bg(bg)
+                    ->Fg(gp::Rgba8(255, 255, 255, 255))
+                    ->TextCenter()
+                    ->Absolute()
+                    ->Top(kThumbLabelInset)
+                    ->Left(kThumbLabelInset);
+            } else {
+                label->Absolute()->Bottom((float)kThumbLabelInset);
+            }
             cell->Child(label);
             rowEl->Child(cell);
         }
@@ -1776,7 +1857,7 @@ static gp::El* BuildSwitchRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
                       ->Gap(18)
                       ->Shrink0();
     PaletteSwitch switches[kPaletteMaxSwitches];
-    int n = PaletteSwitches(*wnd, wnd->win->AsFixed() != nullptr, switches);
+    int n = PaletteSwitches(*wnd, wnd->win, switches);
     for (int i = 0; i < n; i++) {
         PaletteSwitch& sw = switches[i];
         int prefixIdx = -1;

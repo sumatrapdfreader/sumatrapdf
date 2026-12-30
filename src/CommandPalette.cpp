@@ -29,6 +29,7 @@
 #include "Theme.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
+#include "Tabs.h"
 #include "SumatraConfig.h"
 #include "Commands.h"
 #include "SumatraPDF.h"
@@ -69,6 +70,7 @@ struct Annotation;
 enum class ThumbnailMode {
     Disabled,
     Enabled,
+    Tabs,
 };
 
 struct ListBoxModelCP : ListBoxModel {
@@ -144,7 +146,7 @@ struct CommandPaletteWnd : WindowBase, PaletteSources {
     bool IsEditingSettingValue();
     TempStr EditedSettingPathTemp();
     void SelectSetting(Str path);
-    void SetThumbnailMode(ThumbnailMode mode);
+    void SetThumbnailMode(ThumbnailMode mode, Str filter = {});
     void OnSelectionChange();
     void OnListDoubleClick(Point);
     void DrawListBoxItem(VirtListBox::DrawItemEvent* ev);
@@ -233,9 +235,17 @@ static void ClosePaletteAfterThumbnail() {
     ScheduleDeleteAndExecCommand();
 }
 
-void CommandPaletteWnd::SetThumbnailMode(ThumbnailMode mode) {
-    bool enabled = mode == ThumbnailMode::Enabled;
-    if (!thumbnailCtrl || thumbnailMode == enabled) {
+void CommandPaletteWnd::SetThumbnailMode(ThumbnailMode mode, Str filter) {
+    bool enabled = mode != ThumbnailMode::Disabled;
+    if (!thumbnailCtrl) {
+        return;
+    }
+    if (mode == ThumbnailMode::Tabs) {
+        thumbnailCtrl->SetTab(nullptr, new TabOverview(win, filter));
+    } else if (enabled && !thumbnailCtrl->tab) {
+        thumbnailCtrl->SetTab(win->CurrentTab());
+    }
+    if (thumbnailMode == enabled) {
         return;
     }
     if (enabled) {
@@ -631,7 +641,7 @@ void CommandPaletteWnd::OnKeyDown(KeyEvent* ev) {
     }
 
     if (ev->vkey == VK_DELETE) {
-        if (RemoveSelectedItem()) {
+        if (!thumbnailMode && RemoveSelectedItem()) {
             ev->didHandle = true;
         }
         // not a removable list item: let the edit control process Delete
@@ -887,7 +897,7 @@ void CommandPaletteWnd::FillSwitchRow() {
     Color colTxt = ThemeWindowTextColor();
     Color colMuted = ThemeWindowDarkerTextColor();
     PaletteSwitch switches[kPaletteMaxSwitches];
-    int n = PaletteSwitches(*this, win && win->AsFixed(), switches);
+    int n = PaletteSwitches(*this, win, switches);
     for (int i = 0; i < n; i++) {
         PaletteSwitch& sw = switches[i];
         bool active = PaletteSwitchIsActive(filter, sw.prefix);
@@ -1110,7 +1120,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         listBox = c;
         overlay->AddChild(c);
 
-        if (win->AsFixed()) {
+        if (win->AsFixed() || SettingsUseTabs()) {
             thumbnailCtrl = new PageThumbnailsCtrl(win, font, GetDpi(), ThumbnailsHost::Palette);
             thumbnailCtrl->onPageOpened = MkFunc0Void(ClosePaletteAfterThumbnail);
             thumbnailCtrl->SetIsVisible(false);
@@ -1159,7 +1169,9 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
     // the help rows are virtual controls: pick them up so we paint them and
     // they get their input
     DoLayout();
-    if (str::StartsWith(prefix, Str(kPalettePrefixThumbnails))) {
+    if (str::StartsWith(prefix, Str(kPalettePrefixTabOverview))) {
+        SetThumbnailMode(ThumbnailMode::Tabs, prefix);
+    } else if (str::StartsWith(prefix, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(ThumbnailMode::Enabled);
     }
     PositionCommandPalette(hwnd, win->hwndFrame);
@@ -1894,6 +1906,11 @@ void CommandPaletteWnd::ResizeToFitList() {
 
 void CommandPaletteWnd::QueryChanged() {
     Str filter = CommandPaletteSkipWS(Str(editQuery->GetTextTemp()));
+    if (!toolsOnly && str::StartsWith(filter, Str(kPalettePrefixTabOverview))) {
+        SetThumbnailMode(ThumbnailMode::Tabs, filter);
+        UpdateHelpRow();
+        return;
+    }
     if (!toolsOnly && win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(ThumbnailMode::Enabled);
         UpdateHelpRow();

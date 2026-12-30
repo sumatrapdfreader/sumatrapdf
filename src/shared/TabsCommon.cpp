@@ -34,10 +34,97 @@
 #include "Tabs.h"
 #include "TabsCommon.h"
 #include "StripGroups.h"
+#include "FilterUtil.h"
+#include "ImageReader.h"
 #if defined(SUMATRA_NG)
 #include "gui/AppShell.h"
 #include "gui/TabsUI.h"
 #endif
+
+TabOverview::TabOverview(MainWindow* win, Str filter) {
+    str::TrimPrefix(filter, Str(kPalettePrefixTabOverview));
+    StrVec words;
+    SplitFilterToWords(filter, words);
+    int number = 0;
+    for (WindowTab* tab : win->Tabs()) {
+        if (tab->IsAboutTab() || tab->IsFavoritesTab()) {
+            continue;
+        }
+        number++;
+        Str title = tab->GetTabTitle();
+        bool exactNumber = len(words) == 1 && str::Eq(words[0], fmt("%d", number));
+        if (len(words) && !exactNumber && !FilterMatches(title, words)) {
+            continue;
+        }
+        TabPreview item;
+        item.tabId = tab->lifetimeId;
+        item.number = number;
+        item.title = str::Dup(title);
+        Str tip = len(tab->filePath) > 0 ? PathForDisplayTemp(tab->filePath) : title;
+        if (auto* dm = tab->AsFixed()) {
+            item.engine = dm->GetEngine();
+            item.engine->AddRef();
+            item.page = dm->CurrentPageNo();
+            item.rotation = dm->GetRotation();
+            tip = fmt("%s  %s", tip, fmt(Tr("Page %d of %d").s, item.page, dm->PageCount()));
+        } else if (tab->filePath) {
+            // A restored tab can still be unloaded. Don't open it just for a preview.
+            item.cachedPath = str::Dup(GetThumbnailPathTemp(tab->filePath));
+        }
+        item.tooltip = str::Dup(tip);
+        VecAppend(items, item);
+        if (exactNumber || (len(words) == 0 && tab == win->CurrentTab())) {
+            selected = len(items);
+        }
+    }
+}
+
+TabOverview::~TabOverview() {
+    for (auto& item : items) {
+        if (item.engine) {
+            item.engine->Release();
+        }
+        str::Free(item.title);
+        str::Free(item.tooltip);
+        str::Free(item.cachedPath);
+    }
+}
+
+Pixmap* TabPreview::Render(int dx, int dy) const {
+    if (!engine) {
+        if (len(cachedPath) == 0) {
+            return nullptr;
+        }
+        Str data = file::ReadFile(cachedPath);
+        Pixmap* bmp = data ? PixmapFromData(data) : nullptr;
+        str::Free(data);
+        return bmp;
+    }
+    if (page < 1 || page > engine->PageCount()) {
+        return nullptr;
+    }
+    RectF box = engine->Transform(engine->PageMediabox(page), page, 1.f, rotation);
+    if (box.IsEmpty()) {
+        return nullptr;
+    }
+    float zoom = std::min((float)dx / box.dx, (float)dy / box.dy);
+    RenderPageArgs args(page, zoom, rotation, nullptr, RenderTarget::View);
+    return engine->RenderPage(args);
+}
+
+void TabOverview::Activate(MainWindow* win, int item) const {
+    if (item < 1 || item > len(items) || !IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    // The tab order can change while the palette is open. Paths can repeat.
+    u64 id = items[item - 1].tabId;
+    for (int i = 0; i < win->TabCount(); i++) {
+        if (win->GetTab(i)->lifetimeId == id) {
+            TabsSelect(win, i);
+            return;
+        }
+    }
+}
 
 // Match the top-row virtual keys, including on layouts where typing a digit
 // requires Shift. Leave the numeric keypad for Windows Alt codes.

@@ -17,6 +17,7 @@ enum {
     kHelpToc,
     kHelpEverything,
     kHelpThumbnails,
+    kHelpTabOverview,
 };
 
 // separates a setting from the value being typed for it in the "= settings"
@@ -92,8 +93,8 @@ struct PaletteSwitch {
     Str label; // the prefix character, a space, the name
     Str prefix;
 };
-constexpr int kPaletteMaxSwitches = 8;
-int PaletteSwitches(PaletteSources& src, bool hasPageThumbnails, PaletteSwitch* out);
+constexpr int kPaletteMaxSwitches = 9;
+int PaletteSwitches(PaletteSources& src, MainWindow* win, PaletteSwitch* out);
 bool PaletteSwitchIsActive(Str filter, Str prefix);
 
 // one "Enter run command" hint in the row under the list

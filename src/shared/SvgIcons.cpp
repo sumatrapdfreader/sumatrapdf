@@ -62,6 +62,12 @@ const char* gIconTabList =
   <path d="M7 10h10M7 13h10M7 16h10" stroke-width="1.5"/>
 </svg>)";
 
+const char* gIconTabOverview =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 7h3l2-4h10l2 4h3v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>
+  <path d="M6 10h5v7H6zM14 10h4v7h-4z" stroke-width="1.5"/>
+</svg>)";
+
 const char* gIconTabNext =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2 7h3l2-4h10l2 4h3v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>

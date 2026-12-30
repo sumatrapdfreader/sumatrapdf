@@ -11397,6 +11397,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             RunCommandPalette(win, Str(kPalettePrefixFavorites), 0);
             break;
 
+        case CmdTabOverview:
+            RunCommandPalette(win, Str(kPalettePrefixTabOverview), 0);
+            break;
+
         case CmdNavigateTabs:
             RunCommandPalette(win, Str(kPalettePrefixTabs), 0);
             break;

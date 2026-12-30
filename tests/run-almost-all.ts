@@ -599,6 +599,7 @@ import { testit as commandPaletteShortcutFilter } from "./command-palette-shortc
 import { testit as commandPaletteTyping } from "./command-palette-typing.ts";
 import { testit as commandPaletteAltNames } from "./command-palette-alt-names.ts";
 import { testit as commandPaletteThumbnails } from "./command-palette-thumbnails.ts";
+import { testit as tabOverview } from "./tab-overview.ts";
 import { testit as sidebarThumbnails } from "./sidebar-thumbnails.ts";
 import { testit as sidebarThumbnailsWheel } from "./sidebar-thumbnails-wheel.ts";
 import { testit as issue6070 } from "./issue-6070.ts";
@@ -1446,6 +1447,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["command-palette-typing", commandPaletteTyping],
   ["command-palette-alt-names", commandPaletteAltNames],
   ["command-palette-thumbnails", commandPaletteThumbnails],
+  ["tab-overview", tabOverview],
   ["wheel-while-closing", wheelWhileClosing],
   ["hwheel-home", hwheelHome],
   ["tab-menu-close", tabMenuClose],

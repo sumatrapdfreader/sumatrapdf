@@ -480,6 +480,12 @@ static TempStr HomeSearchQueryTemp(MainWindow* win) {
 
 // --- the view ----------------------------------------------------------------
 
+enum class HomeButton {
+    Thumbnails,
+    List,
+    TabOverview
+};
+
 struct HomeView {
     MainWindow* win = nullptr;
 
@@ -755,7 +761,11 @@ void HomeView::OnEntryPin(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, in
 }
 
 void HomeView::OnViewMode(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t listView) {
-    bool wantList = listView != 0;
+    if ((HomeButton)listView == HomeButton::TabOverview) {
+        ExecuteCmd(self->win, CmdTabOverview);
+        return;
+    }
+    bool wantList = (HomeButton)listView == HomeButton::List;
     if (wantList == HomePageIsListView()) {
         return;
     }
@@ -1279,11 +1289,13 @@ static gp::El* HomeBrandEl(gp::Ctx* cx, Str name, float fontPx) {
     return row;
 }
 
-static gp::El* HomeViewModeBtn(MainWindow* win, gp::Ctx* cx, bool listView) {
+static gp::El* HomeViewModeBtn(MainWindow* win, gp::Ctx* cx, HomeButton button) {
+    bool overview = button == HomeButton::TabOverview;
+    bool listView = button == HomeButton::List;
     Color colBg = ThemeMainWindowBackgroundColor();
-    bool selected = listView == HomePageIsListView();
-    Str tip = listView ? Tr("Show as list") : Tr("Show as thumbnails");
-    const char* svg = listView ? gIconHomeList : gIconHomeThumbnails;
+    bool selected = !overview && listView == HomePageIsListView();
+    Str tip = overview ? Tr("Open Tabs Overview") : listView ? Tr("Show as list") : Tr("Show as thumbnails");
+    const char* svg = overview ? gIconTabOverview : listView ? gIconHomeList : gIconHomeThumbnails;
     gp::El* btn = gp::Div(cx->a)
                       ->W((float)HomePageIconSize() + 6)
                       ->H((float)HomePageIconSize() + 6)
@@ -1293,8 +1305,11 @@ static gp::El* HomeViewModeBtn(MainWindow* win, gp::Ctx* cx, bool listView) {
                       ->AriaLabel(ToGpui(tip))
                       ->Radius(4)
                       ->HoverBg(ToGpui(AccentColor(colBg, 14)))
-                      ->PathClick(listView ? GStrL("home-view-list") : GStrL("home-view-thumbs"))
-                      ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnViewMode, listView ? 1 : 0));
+                      ->Tip(ToGpui(tip))
+                      ->PathClick(overview   ? GStrL("home-tab-overview")
+                                  : listView ? GStrL("home-view-list")
+                                             : GStrL("home-view-thumbs"))
+                      ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnViewMode, (int64_t)button));
     if (listView) {
         btn->BoundsOut(&Ui(win)->listIconBounds);
     }
@@ -1804,7 +1819,8 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     Str openTxt = Tr("Open...");
     int iconGap = 4;
     int viewBtnDx = HomePageIconSize() + 6;
-    int viewIconsDx = (2 * viewBtnDx) + iconGap;
+    bool showOverview = SettingsUseTabs() && HasOpenedDocuments(win);
+    int viewIconsDx = (2 * viewBtnDx) + iconGap + (showOverview ? viewBtnDx + iconGap : 0);
     int openTextDx = (int)h->openTextBounds.w;
     if (openTextDx <= 0) {
         // first frame: not measured yet
@@ -1890,8 +1906,11 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     toolRow->Child(gp::Div(cx->a)->W((float)(hdrRow.openX - searchEnd))->Shrink0());
     gp::El* viewBtns =
         gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap((float)iconGap)->Shrink0()->BoundsOut(&h->viewBtnsBounds);
-    viewBtns->Child(HomeViewModeBtn(win, cx, false));
-    viewBtns->Child(HomeViewModeBtn(win, cx, true));
+    viewBtns->Child(HomeViewModeBtn(win, cx, HomeButton::Thumbnails));
+    viewBtns->Child(HomeViewModeBtn(win, cx, HomeButton::List));
+    if (showOverview) {
+        viewBtns->Child(HomeViewModeBtn(win, cx, HomeButton::TabOverview));
+    }
     toolRow->Child(
         gp::Div(cx->a)->FlexRow()->Flex1()->ItemsCenter()->JustifyBetween()->Child(openGroup)->Child(viewBtns));
     root->Child(gp::Div(cx->a)
