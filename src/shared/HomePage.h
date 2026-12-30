@@ -47,6 +47,7 @@ void HomePageContextMenuFromKey(MainWindow* win, gpui::Ctx* cx);
 void CopyAboutInfoToClipboard(MainWindow* win);
 
 #if OS_WIN
+void AboutWindowLanguageChanged();
 void DrawAboutPage(MainWindow* win, Gfx* gfx);
 void DrawHomePage(MainWindow* win, Gfx* gfx);
 void HomePageCreate(MainWindow* win);

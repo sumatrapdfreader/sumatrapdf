@@ -784,6 +784,8 @@ static void AppendSanitized(str::Builder& out, Str s) {
     }
 }
 
+static Kind kindVirtRichText = "virtRichText";
+
 static void AppendVirtLine(str::Builder& out, Str cls, HWND hwnd, VirtCtrl* w) {
     Rect r = w->BoundsInWindow();
     if (r.dx <= 0 || r.dy <= 0) {
@@ -797,6 +799,8 @@ static void AppendVirtLine(str::Builder& out, Str cls, HWND hwnd, VirtCtrl* w) {
                    kindName, name, r.x, r.y, r.dx, r.dy));
     if (text) {
         AppendSanitized(out, text->s);
+    } else if (k == kindVirtRichText) {
+        AppendSanitized(out, ((VirtRichText*)w)->PlainTextTemp());
     }
     out.AppendChar('\n');
 }
@@ -3812,8 +3816,6 @@ void (*gTipOpenUrl)(Str url) = nullptr;
 TempStr (*gTipCommandShortcutTemp)(Str cmdName) = nullptr;
 TempStr (*gTipLinkTooltipTemp)(Str target) = nullptr;
 void (*gTipRunCommand)(HWND hwnd, Str cmd) = nullptr;
-
-static Kind kindVirtRichText = "virtRichText";
 
 VirtRichText::VirtRichText() {
     onMouseDown = MkMethod1<VirtRichText, VirtMouseEvent*, &VirtRichText::OnMouseDown>(this);

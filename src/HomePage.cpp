@@ -157,6 +157,7 @@ static Kind kindAboutCtrl = "aboutCtrl";
 struct SumatraLogo;
 
 struct AboutCtrl : VirtCtrl {
+    Str lang = trans::GetCurrentLangCode();
     SumatraLogo* logo = nullptr;
     VirtText* version = nullptr;
     Vec<VirtText*> labels;
@@ -246,12 +247,14 @@ static AboutCtrl* EnsureAboutCtrl(VirtRoot** rootPtr, HWND hwnd, Rect clientRc) 
         root = new VirtRoot(hwnd);
         *rootPtr = root;
     }
-    if (!IsVirtCtrlOfKind(root->owned, kindAboutCtrl)) {
-        root->SetChild(new AboutCtrl());
+    // The window, home tab and logo popup all retain their translated links.
+    auto* about = IsVirtCtrlOfKind(root->owned, kindAboutCtrl) ? (AboutCtrl*)root->owned : nullptr;
+    if (!about || !str::Eq(about->lang, trans::GetCurrentLangCode())) {
+        about = new AboutCtrl();
+        root->SetChild(about);
     }
     root->bounds = clientRc;
     root->needsLayout = false;
-    auto* about = (AboutCtrl*)root->owned;
     about->SetBounds(clientRc);
     return about;
 }
@@ -694,6 +697,27 @@ static LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 
 constexpr const WCHAR* kAboutClassName = L"SUMATRA_PDF_ABOUT";
 
+// This is a raw HWND, so RefreshDialogLanguages can't update it.
+void AboutWindowLanguageChanged() {
+    if (!gHwndAbout) {
+        return;
+    }
+    DeleteInfotip();
+    HwndSetText(gHwndAbout, Tr("About SumatraPDF"));
+    HwndSetRtl(gHwndAbout, IsUIRtl());
+    Rect client = HwndClientRect(gHwndAbout);
+    AboutCtrl* about = UpdateAboutLayout(&gAboutRoot, gHwndAbout, client);
+    Rect rc = HwndWindowRect(gHwndAbout);
+    rc.dx += about->aboutRect.dx - client.dx;
+    rc.dy += about->aboutRect.dy - client.dy;
+    SetWindowPos(gHwndAbout, nullptr, 0, 0, rc.dx, rc.dy,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (IsWindowVisible(gHwndAbout)) {
+        HwndEnsureOnScreen(gHwndAbout);
+        HwndInvalidate(gHwndAbout, true);
+    }
+}
+
 void ShowAboutWindow(MainWindow* win) {
     if (gHwndAbout) {
         SetActiveWindow(gHwndAbout);
@@ -709,32 +733,15 @@ void ShowAboutWindow(MainWindow* win) {
         ReportIf(!gAtomAbout);
     }
 
-    WCHAR* title = CWStrTemp(Tr("About SumatraPDF"));
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    int x = CW_USEDEFAULT;
-    int y = CW_USEDEFAULT;
-    int dx = CW_USEDEFAULT;
-    int dy = CW_USEDEFAULT;
     HINSTANCE h = GetModuleHandleW(nullptr);
-    gHwndAbout = CreateWindowExW(0, kAboutClassName, title, style, x, y, dx, dy, win->hwndFrame, nullptr, h, nullptr);
+    gHwndAbout = CreateWindowExW(0, kAboutClassName, nullptr, style, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                                 CW_USEDEFAULT, win->hwndFrame, nullptr, h, nullptr);
     if (!gHwndAbout) {
         return;
     }
 
-    HwndSetRtl(gHwndAbout, IsUIRtl());
-
-    // the client area is the box
-    AboutCtrl* about = UpdateAboutLayout(&gAboutRoot, gHwndAbout, HwndClientRect(gHwndAbout));
-    dx = about->aboutRect.dx;
-    dy = about->aboutRect.dy;
-
-    // resize the new window to just match these dimensions
-    Rect wRc = HwndWindowRect(gHwndAbout);
-    Rect cRc = HwndClientRect(gHwndAbout);
-    wRc.dx += dx - cRc.dx;
-    wRc.dy += dy - cRc.dy;
-    MoveWindow(gHwndAbout, wRc.x, wRc.y, wRc.dx, wRc.dy, FALSE);
-
+    AboutWindowLanguageChanged();
     HwndPositionInCenterOf(gHwndAbout, win->hwndFrame);
     ShowWindow(gHwndAbout, SW_SHOW);
 }

@@ -281,6 +281,26 @@ static void SidebarViewSettingTest() {
     }
 }
 
+// Chinese instructions can have no spaces, but the key still needs its own keycap.
+static void PaletteHintTest() {
+    Str lang = trans::GetCurrentLangCode();
+    trans::SetCurrentLangByCode(StrL("cn"));
+    defer {
+        trans::SetCurrentLangByCode(lang);
+    };
+    PaletteHint hints[kPaletteMaxHints];
+    PaletteHelpHints(kHelpSettings, hints);
+    utassert(str::Eq(hints[0].key, Tr("Enter")));
+    utassert(str::Eq(hints[0].desc, Tr("Change")));
+    utassert(str::Eq(hints[1].desc, Tr("Reset to Default")));
+    PaletteHelpHints(kHelpSettingValue, hints);
+    utassert(str::Eq(hints[0].key, Tr("Enter")));
+    utassert(str::Eq(hints[0].desc, Tr("Apply")));
+    PaletteHelpHints(kHelpSmartTab, hints);
+    utassert(str::Eq(hints[2].key, StrL("Space")));
+    utassert(len(hints[2].desc) > 0);
+}
+
 // a color setting's row gets a swatch of its value, or of the value being typed
 static void PaletteRowColorTest() {
     Settings* prevSettings = gSettings;
@@ -1256,6 +1276,7 @@ static void SumatraPDF_UnitTests() {
     utassert(TouchpadGesture_UnitTest());
     CachedObjects_UnitTests();
     CommandPaletteModel_UnitTests();
+    PaletteHintTest();
     PaletteRowColorTest();
     SidebarViewSettingTest();
     FileUriTest();

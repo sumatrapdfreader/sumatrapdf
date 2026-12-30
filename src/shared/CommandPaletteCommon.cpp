@@ -36,6 +36,7 @@
 #include "AnnotPlacement.h"
 #include "CommandPalette.h"
 #include "CommandPaletteCommon.h"
+#include "AdvancedSettingsDialogCommon.h"
 
 bool IsSettingRow(const ItemDataCP* d) {
     return d->settingType != SettingType::Comment;
@@ -700,17 +701,9 @@ bool PaletteSwitchIsActive(Str filter, Str prefix) {
     return len(prefix) > 0 && filter.s[0] == prefix.s[0];
 }
 
-static Str RestoreDefaultHelp() {
-#if OS_DARWIN
-    return Tr("Cmd+Backspace restore default");
-#else
-    return Tr("Del restore default");
-#endif
-}
-
 // "Ctrl+Tab navigate" → "Ctrl+Tab" and "navigate"; the key is the first word,
 // or the first two for "Release Ctrl select"
-static PaletteHint SplitHint(Str s, int keyWords = 1) {
+static PaletteHint SplitHint(Str s, Str fallbackKey, int keyWords = 1) {
     int keyLen = 0;
     for (int w = 0; w < keyWords && keyLen < len(s); w++) {
         keyLen += (w > 0);
@@ -718,9 +711,13 @@ static PaletteHint SplitHint(Str s, int keyWords = 1) {
             keyLen++;
         }
     }
+    // Some translations are whole sentences with no spaces between words.
+    if (keyLen >= len(s)) {
+        return {fallbackKey, s};
+    }
     PaletteHint h;
     h.key = Str(s.s, keyLen);
-    h.desc = keyLen < len(s) ? Str(s.s + keyLen + 1, len(s) - keyLen - 1) : Str();
+    h.desc = Str(s.s + keyLen + 1, len(s) - keyLen - 1);
     return h;
 }
 
@@ -729,49 +726,49 @@ int PaletteHelpHints(int kind, PaletteHint* out) {
     int n = 0;
     switch (kind) {
         case kHelpSmartTab:
-            out[n++] = SplitHint(Tr("Ctrl+Tab navigate"));
-            out[n++] = SplitHint(Tr("Release Ctrl select"), 2);
-            out[n++] = SplitHint(Tr("Space for sticky mode"));
-            out[n++] = SplitHint(Tr("Del close tab"));
+            out[n++] = SplitHint(Tr("Ctrl+Tab navigate"), StrL("Ctrl+Tab"));
+            out[n++] = SplitHint(Tr("Release Ctrl select"), StrL("Ctrl"), 2);
+            out[n++] = SplitHint(Tr("Space for sticky mode"), StrL("Space"));
+            out[n++] = SplitHint(Tr("Del close tab"), Tr("Del"));
             break;
         case kHelpHistory:
-            out[n++] = SplitHint(Tr("Enter open file"));
-            out[n++] = SplitHint(Tr("Del remove from history"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter open file"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Del remove from history"), Tr("Del"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         case kHelpTabs:
-            out[n++] = SplitHint(Tr("Enter switch to tab"));
-            out[n++] = SplitHint(Tr("Del close tab"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter switch to tab"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Del close tab"), Tr("Del"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         case kHelpFavorites:
-            out[n++] = SplitHint(Tr("Enter go to favorite"));
-            out[n++] = SplitHint(Tr("Del remove favorite"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter go to favorite"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Del remove favorite"), Tr("Del"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         case kHelpAnnotations:
         case kHelpThumbnails:
         case kHelpToc:
-            out[n++] = SplitHint(Tr("Enter go to"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter go to"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         case kHelpSettings:
-            out[n++] = SplitHint(Tr("Enter change"));
-            out[n++] = SplitHint(RestoreDefaultHelp());
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = {Tr("Enter"), Tr("Change")};
+            out[n++] = {ResetSettingKey(), Tr("Reset to Default")};
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         case kHelpSettingValue:
-            out[n++] = SplitHint(Tr("Enter apply"));
-            out[n++] = SplitHint(RestoreDefaultHelp());
-            out[n++] = SplitHint(Tr("Esc go back"));
+            out[n++] = {Tr("Enter"), Tr("Apply")};
+            out[n++] = {ResetSettingKey(), Tr("Reset to Default")};
+            out[n++] = SplitHint(Tr("Esc go back"), StrL("Esc"));
             break;
         case kHelpEverything:
-            out[n++] = SplitHint(Tr("Enter select"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter select"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
         default:
-            out[n++] = SplitHint(Tr("Enter run command"));
-            out[n++] = SplitHint(Tr("Esc close"));
+            out[n++] = SplitHint(Tr("Enter run command"), Tr("Enter"));
+            out[n++] = SplitHint(Tr("Esc close"), StrL("Esc"));
             break;
     }
     return n;

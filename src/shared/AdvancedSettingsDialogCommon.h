@@ -92,16 +92,10 @@ Str SettingLeafName(Str path);
 Str SettingRowName(Vec<SettingItem*>& items, const SettingRow& row);
 TempStr AdvSettingsCountTemp(int shown, int total);
 TempStr AdvSettingsDefaultTemp(SettingItem* item);
+Str ResetSettingKey();
 int AdvSettingsHints(int editState, AdvHint* out);
 
 constexpr const char* kSettingsDocsUrl = "https://www.sumatrapdfreader.org/settings/settings3-7.html";
 
 // smallest client width the user can drag the dialog to (96 dpi pixels)
 constexpr int kAdvSettingsMinClientDx = 480;
-
-// the key that restores a setting's default, for the help line
-#if OS_DARWIN
-#define kRestoreDefaultKeyName "Cmd+Backspace"
-#else
-#define kRestoreDefaultKeyName "Del"
-#endif

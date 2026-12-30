@@ -89,6 +89,8 @@ export async function testit(): Promise<void> {
     const options = await open("CmdOptions", "Settings");
     const props = await open("CmdProperties", "Document Properties");
     await open("CmdShowErrors", "Errors");
+    const about = USE_NG ? 0 : await open("CmdHelpAbout", "About SumatraPDF");
+    const advanced = USE_NG ? 0 : await open("CmdAdvancedSettings", "Advanced Settings");
     for (const lang of ["cn", "ar", "en"]) {
       const tr = (s: string) => perLang.get(lang)?.get(s) || s;
       const [code, result] = await client.request(C.TestFindUiState, ["language-" + lang]);
@@ -118,7 +120,19 @@ export async function testit(): Promise<void> {
         assert.equal(getControlText(query), "a");
         assert.equal(getControlText(mode), tr("Match case"));
         assert.equal(!!(getWindowLong(replace, GWL_EXSTYLE) & 0x400000), lang === "ar");
-        assert((await client.virtTree()).some((t) => t.hwnd === replace && t.text === tr("Replace with")));
+        const tree = await client.virtTree();
+        assert(tree.some((t) => t.hwnd === replace && t.text === tr("Replace with")));
+        assert.equal(!!(getWindowLong(about, GWL_EXSTYLE) & 0x400000), lang === "ar");
+        for (const label of ["manual", "SumatraPDF manual", "more software by me"]) {
+          assert(
+            tree.some((t) => t.hwnd === about && t.text === tr(label)),
+            tr(label),
+          );
+        }
+        // A combined translation used to put all of 输入更改 inside the keycap.
+        const hints = tree.filter((t) => t.hwnd === advanced && t.kind === "virtRichText").map((t) => t.text);
+        assert(hints.includes(`${tr("Enter")} ${tr("Change")}`), JSON.stringify(hints));
+        assert(hints.includes(`${tr("Del")} ${tr("Reset to Default")}`), JSON.stringify(hints));
         assert(children(options, "ComboBox").some((h) => getControlText(h) === tr("Automatic")));
       }
       const text = USE_NG

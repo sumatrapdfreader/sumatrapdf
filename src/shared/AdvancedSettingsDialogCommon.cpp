@@ -21,18 +21,6 @@
 #include "SumatraDialogs.h"
 #include "AdvancedSettingsDialogCommon.h"
 
-// "Enter change" => "Enter" and "change": the key is the first word
-static AdvHint SplitAdvHint(Str s) {
-    int keyLen = 0;
-    while (keyLen < len(s) && s.s[keyLen] != ' ') {
-        keyLen++;
-    }
-    AdvHint h;
-    h.key = Str(s.s, keyLen);
-    h.desc = keyLen < len(s) ? Str(s.s + keyLen + 1, len(s) - keyLen - 1) : Str();
-    return h;
-}
-
 static bool CompactIsAllInts(const StructInfo* info) {
     if (!info || info->fieldCount == 0) {
         return false;
@@ -445,22 +433,23 @@ TempStr AdvSettingsDefaultTemp(SettingItem* item) {
     return fmt(Tr("default: %s").s, def);
 }
 
-// the footer's key hints for what the keys do now
+// Key that restores a setting's default in Advanced Settings and the Command Palette.
+Str ResetSettingKey() {
+#if OS_DARWIN
+    return StrL("Cmd+Backspace");
+#else
+    return Tr("Del");
+#endif
+}
+
+// A translated phrase need not put the key first or even contain a space (#6812).
 int AdvSettingsHints(int editState, AdvHint* out) {
-    int n = 0;
-    switch (editState) {
-        case kAdvEditValue:
-            out[n++] = SplitAdvHint(Tr("Enter confirm"));
-            out[n++] = SplitAdvHint(Tr("Esc cancel"));
-            break;
-        case kAdvEditEnum:
-            out[n++] = SplitAdvHint(Tr("Enter select"));
-            out[n++] = SplitAdvHint(Tr("Esc cancel"));
-            break;
-        default:
-            out[n++] = SplitAdvHint(Tr("Enter change"));
-            out[n++] = SplitAdvHint(fmt(Tr("%s restore default").s, StrL(kRestoreDefaultKeyName)));
-            break;
+    if (editState == kAdvEditNone) {
+        out[0] = {Tr("Enter"), Tr("Change")};
+        out[1] = {ResetSettingKey(), Tr("Reset to Default")};
+    } else {
+        out[0] = {Tr("Enter"), editState == kAdvEditEnum ? Tr("Select") : Tr("OK")};
+        out[1] = {StrL("Esc"), Tr("Cancel")};
     }
-    return n;
+    return 2;
 }

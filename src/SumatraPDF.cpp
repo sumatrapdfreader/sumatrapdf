@@ -8480,6 +8480,7 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
 // the current language changed: update everything that shows text
 void RefreshUIForLanguage() {
     HomePageInvalidateLayoutCache();
+    AboutWindowLanguageChanged();
     NavFilesLanguageChanged();
     RefreshDialogLanguages();
 

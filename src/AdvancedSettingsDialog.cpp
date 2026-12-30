@@ -172,6 +172,8 @@ struct AdvancedSettingsWnd : WindowBase {
         EditSetCueText(editFilter, Tr("Filter settings"));
         countText->SetText(AdvSettingsCountTemp(CountSettingRows(model->rows), len(items)));
         OnSelectionChanged();
+        hintState = -1;
+        UpdateHints();
         UpdateUnsavedRow();
     }
     void UpdateUnsavedRow();
