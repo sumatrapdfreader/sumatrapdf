@@ -5192,6 +5192,13 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
             return 0;
 
         case WM_MOUSEMOVE:
+            if (TabHasSignatures(win->CurrentTab())) {
+                int idx = SignatureAtPoint(win, {x, y});
+                SetHoveredSignature(win, idx);
+                if (idx >= 0) {
+                    CanvasTrackMouseLeave(win);
+                }
+            }
             OnMouseMove(win, x, y, wp);
             return 0;
 
@@ -5202,6 +5209,7 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
             win->DeleteToolTip();
             HideAnnotationHoverOverlay(win);
             ReadingBarOnMouseLeave(win);
+            SetHoveredSignature(win, -1);
             ScheduleRepaint(win, 0);
             RefHoverOnCanvasMouseLeave(win->refHover, win->hwndCanvas, gSettings->citationHoverDelay);
             return 0;

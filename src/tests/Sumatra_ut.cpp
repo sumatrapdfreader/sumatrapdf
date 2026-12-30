@@ -53,6 +53,7 @@
 #include "NavFilesInFolder.h"
 #include "Translations.h"
 #include "SvgIcons.h"
+#include "SignatureUICommon.h"
 #include "StripGroups.h"
 #include "AppUnitTests.h"
 #include "Theme.h"
@@ -1812,6 +1813,39 @@ static void SetupForAi() {
     SetUnhandledExceptionFilter(ForAiCrashHandler);
 }
 
+static void SignatureMarkTest() {
+    PdfSigEntry entry;
+    utassert(str::Eq(SignatureMarkLabel(&entry), Tr("Validity unknown")));
+    entry.verdict = SigVerdict::Invalid;
+    utassert(str::Eq(SignatureMarkLabel(&entry), Tr("Invalid signature")));
+    for (SigVerdict v : {SigVerdict::Valid, SigVerdict::ValidQualified}) {
+        entry.verdict = v;
+        utassert(str::Eq(SignatureMarkLabel(&entry), Tr("Signature verified")));
+    }
+    entry.isDocTimestamp = true;
+    utassert(str::Eq(SignatureMarkLabel(&entry), Tr("Timestamp verified")));
+
+    Rect field(50, 20, 200, 60);
+    Size label(110, 18);
+    SignatureMark mark = LayoutSignatureMark(field, 1.f, label, false);
+    utassert(!mark.badge.IsEmpty() && mark.icon.dx > 20);
+    utassert(mark.badge.Intersect(field) == mark.badge);
+    utassert(mark.text.Intersect(mark.badge) == mark.text);
+    utassert(mark.text.Intersect(mark.icon).IsEmpty());
+
+    // Zoom, DPI, a long translation, hover and a very small field.
+    SignatureMark large = LayoutSignatureMark(Rect(50, 20, 400, 120), 1.f, label, false);
+    utassert(large.icon.dx > mark.icon.dx);
+    SignatureMark scaled = LayoutSignatureMark(Rect(100, 40, 400, 120), 2.f, Size(220, 36), false);
+    utassert(scaled.badge.dx == mark.badge.dx * 2 && scaled.icon.dx == mark.icon.dx * 2);
+    utassert(LayoutSignatureMark(field, 1.f, Size(210, 18), false).badge.IsEmpty());
+    SignatureMark hover = LayoutSignatureMark(field, 1.f, label, true);
+    utassert(hover.badge.IsEmpty() && hover.icon.dx == 20);
+    Rect tiny(10, 10, 12, 8);
+    SignatureMark compact = LayoutSignatureMark(tiny, 1.f, label, false);
+    utassert(compact.badge.IsEmpty() && compact.icon.Intersect(tiny) == compact.icon);
+}
+
 // #6785: logical prefix widths put the highlight over a different word in
 // bidirectional text. Paint white on white so only the match is visible.
 static void FilterHighlightPositionTest() {
@@ -1976,6 +2010,7 @@ int RunAppUnitTests(bool forAi) {
     Layout_UnitTests();
     LayoutWin_UnitTests();
     VirtCtrl_UnitTests();
+    SignatureMarkTest();
     FilterHighlightPositionTest();
     utassert(TableOfContents_UnitTestSnapshotNamedDest());
     utassert(TableOfContents_UnitTestFavoriteTooltip());

@@ -471,6 +471,7 @@ struct PdfSigResult {
     Vec<PdfSigEntry*> entries;
     // closed for this tab
     bool barDismissed = false;
+    int hoveredMark = -1;
     ~PdfSigResult();
 };
 

@@ -62,6 +62,58 @@ int SignatureAtPoint(MainWindow* win, Point pt) {
     return -1;
 }
 
+void SetHoveredSignature(MainWindow* win, int idx) {
+    PdfSigResult* res = CurrentSignatures(win);
+    if (res && res->hoveredMark != idx) {
+        res->hoveredMark = idx;
+        ScheduleRepaint(win, 0);
+    }
+}
+
+Str SignatureMarkLabel(const PdfSigEntry* e) {
+    switch (e->verdict) {
+        case SigVerdict::Valid:
+        case SigVerdict::ValidQualified:
+            return e->isDocTimestamp ? Tr("Timestamp verified") : Tr("Signature verified");
+        case SigVerdict::Invalid:
+            return Tr("Invalid signature");
+        default:
+            return Tr("Validity unknown");
+    }
+}
+
+// Use a few sizes so zooming doesn't fill the SVG cache. Keep the badge
+// inside the field and collapse it on hover to reveal the signer's artwork.
+SignatureMark LayoutSignatureMark(Rect field, float scale, Size label, bool hovered) {
+    auto px = [scale](int n) { return (int)(n * scale + 0.5f); };
+    int side = std::min(field.dx, field.dy);
+    int pad = std::min(px(2), side / 8);
+    int dx = std::min(px(20), side - 2 * pad);
+    SignatureMark mark;
+    mark.icon = Rect(field.x + pad, field.y + pad, dx, dx);
+    int gap = px(3);
+    int textWidth = gap + label.dx + px(10);
+    int room = std::min(side / 2, field.dx - textWidth - 2 * pad);
+    if (hovered || room < px(28)) {
+        return mark;
+    }
+    dx = room >= px(44) ? px(44) : room >= px(36) ? px(36) : px(28);
+    if (label.dy + 2 * pad > dx) {
+        return mark;
+    }
+    mark.icon.dx = mark.icon.dy = dx;
+    int width = dx + textWidth;
+    mark.badge = Rect(mark.icon.x, mark.icon.y, width, dx);
+    mark.radius = px(10);
+    mark.text = Rect(mark.icon.x + dx + gap, mark.icon.y + (dx - label.dy) / 2, label.dx, label.dy);
+    if (trans::IsCurrLangRtl()) {
+        mark.icon.x = mark.badge.x + width - dx;
+        mark.text.x = mark.badge.x + px(10);
+    }
+    mark.icon.Inflate(-pad, -pad);
+    return mark;
+}
+
 struct SigMarkClick {
     MainWindow* win = nullptr;
     int idx = 0;
@@ -121,6 +173,13 @@ const char* SigVerdictIcon(SigVerdict v) {
         default:
             return gIconSigValid;
     }
+}
+
+const char* SignatureMarkIcon(SigVerdict v, bool expanded) {
+    if (expanded && (v == SigVerdict::Valid || v == SigVerdict::ValidQualified)) {
+        return gIconSigCheck;
+    }
+    return SigVerdictIcon(v);
 }
 
 Color SigVerdictColor(SigVerdict v) {

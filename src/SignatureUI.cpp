@@ -432,15 +432,28 @@ void PaintSignatureMarks(MainWindow* win, Gfx* gfx) {
     if (!res || !dm) {
         return;
     }
-    int dx = DpiScaleByDpi(DpiGetForHwnd(win->hwndCanvas), kSigMarkDx);
-    for (const PdfSigEntry* e : res->entries) {
+    int dpi = DpiGetForHwnd(win->hwndCanvas);
+    PlatformFont* font = GetUserGuiFont(StrL("Segoe UI"), DpiScaleByDpi(dpi, kSigMarkFontPx));
+    for (int i = 0; i < len(res->entries); i++) {
+        const PdfSigEntry* e = res->entries[i];
         Rect r = SignatureScreenRect(dm, e);
         if (r.IsEmpty()) {
             continue;
         }
-        Rect rc = {r.x + 2, r.y + 2, dx, dx};
-        gfx->FillEllipse(rc, MkRgb(0xff, 0xff, 0xff));
-        gfx->DrawPixmap(VerdictPixmap(e->verdict, dx), rc);
+        Str label = SignatureMarkLabel(e);
+        SignatureMark mark =
+            LayoutSignatureMark(r, (float)dpi / 96, gfx->MeasureText(label, font), i == res->hoveredMark);
+        Color col = SigVerdictColor(e->verdict);
+        bool expanded = !mark.badge.IsEmpty();
+        if (expanded) {
+            gfx->FillRoundedRect(mark.badge, mark.radius, kColWhite, col);
+            u32 flags = gfxTextSingleLine | gfxTextVCenter | (trans::IsCurrLangRtl() ? gfxTextRtl : 0);
+            gfx->DrawText(label, mark.text, flags, font, MkRgb(0x20, 0x20, 0x20));
+        } else {
+            gfx->FillEllipse(mark.icon, kColWhite);
+        }
+        Str svg = Str(SignatureMarkIcon(e->verdict, expanded));
+        gfx->DrawPixmap(GetCachedPixmapForSvg(svg, mark.icon.dx, mark.icon.dy, col), mark.icon);
     }
 }
 

@@ -317,15 +317,24 @@ void PaintSignatureMarks(MainWindow* win, gp::PaintCtx* ctx) {
     if (!res || !dm) {
         return;
     }
-    int dx = (int)((float)kSigMarkDx / CanvasScale(win));
-    for (const PdfSigEntry* e : res->entries) {
+    for (int i = 0; i < len(res->entries); i++) {
+        const PdfSigEntry* e = res->entries[i];
         Rect r = SignatureScreenRect(dm, e);
         if (r.IsEmpty()) {
             continue;
         }
-        Rect rc = {r.x + 2, r.y + 2, dx, dx};
-        CanvasDrawEllipse(ctx, rc, MkRgb(0xff, 0xff, 0xff), 0);
-        CanvasDrawSvg(ctx, Str(SigVerdictIcon(e->verdict)), rc, SigVerdictColor(e->verdict));
+        Str label = SignatureMarkLabel(e);
+        Size size = CanvasMeasureText(ctx, label, kSigMarkFontPx);
+        SignatureMark mark = LayoutSignatureMark(r, 1.f / CanvasScale(win), size, i == res->hoveredMark);
+        Color col = SigVerdictColor(e->verdict);
+        bool expanded = !mark.badge.IsEmpty();
+        if (expanded) {
+            CanvasFillRoundRect(ctx, mark.badge, mark.radius, kColWhite, col);
+            CanvasDrawText(ctx, label, Point(mark.text.x, mark.text.y), MkRgb(0x20, 0x20, 0x20), kSigMarkFontPx);
+        } else {
+            CanvasDrawEllipse(ctx, mark.icon, kColWhite, 0);
+        }
+        CanvasDrawSvg(ctx, Str(SignatureMarkIcon(e->verdict, expanded)), mark.icon, col);
     }
 }
 

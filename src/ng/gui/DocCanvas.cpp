@@ -3663,6 +3663,9 @@ void CanvasCancelDrag(MainWindow* win) {
 constexpr int kHideCursorDelayInMs = 3000;
 
 static void OnMouseMove(MainWindow* win, int x, int y) {
+    if (TabHasSignatures(win->CurrentTab())) {
+        SetHoveredSignature(win, SignatureAtPoint(win, {x, y}));
+    }
     if (EpubPreviewMove(win, {x, y})) {
         return;
     }
@@ -4772,6 +4775,7 @@ static void CanvasOnMouseLeave(MainWindow* win) {
     }
     HideAnnotationHoverOverlay(win);
     ReadingBarOnMouseLeave(win);
+    SetHoveredSignature(win, -1);
 }
 
 // ng: gpui tells an element that the pointer left it through its hover
