@@ -437,6 +437,25 @@ static void RtlListColumns_Test() {
     utassert(row.dx == 0);
 }
 
+// #6785: in Find, the fallback font can draw "Pages" wider than GDI
+// measured it. The entire gap must fit between the text and the edit.
+static void RtlLabelGap_Test() {
+    PlatformFont* font = GetUserGuiFont(StrL("Microsoft YaHei UI"), 24);
+    for (Str text : {StrL("עמודים"), StrL("الصفحات")}) {
+        Wrap row;
+        row.rtl = true;
+        row.colGap = 12;
+        auto* label = NewVirtText({.s = text, .font = font, .isRtl = true});
+        auto* edit = new VirtSpacer(320, 48);
+        row.AddChild(label);
+        row.AddChild(edit);
+        Size size = row.Layout(ExpandInf());
+        row.SetBounds({0, 0, size.dx, size.dy});
+        int textLeft = label->lastBounds.Right() - GfxMeasureText(font, text).dx;
+        utassert(textLeft - edit->lastBounds.Right() >= row.colGap);
+    }
+}
+
 // #6785
 static void TableRtl_Test() {
     auto* t = new Table();
@@ -462,6 +481,7 @@ void VirtCtrl_UnitTests() {
     RtlEditStyles_Test();
     RtlCombo_Test();
     RtlListColumns_Test();
+    RtlLabelGap_Test();
     TableRtl_Test();
     Slider_HaloFitsTest();
     TipLinkUnderlines_Test();

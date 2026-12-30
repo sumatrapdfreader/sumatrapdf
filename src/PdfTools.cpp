@@ -365,7 +365,7 @@ VirtText* PdfToolDialog::NewLabel(DlgText s, PlatformFont* font, Color col, int 
     }
     if (dx > 0) {
         VecAppend(fieldLabels, t);
-        int textDx = PlatformFontMeasureText(font, s.text).dx;
+        int textDx = t->GetIdealSize().dx;
         t->PadEnd(std::max(0, DpiScale(dx) - textDx));
     }
     return t;
@@ -540,7 +540,7 @@ void PdfToolDialog::OnLanguageChanged() {
     }
     for (auto* label : fieldLabels) {
         label->padding.left = label->padding.right = 0;
-        int textDx = PlatformFontMeasureText(label->font, label->s).dx;
+        int textDx = label->GetIdealSize().dx;
         label->PadEnd(std::max(0, DpiScale(kToolDlgLabelDx) - textDx));
     }
     RefreshLabels();

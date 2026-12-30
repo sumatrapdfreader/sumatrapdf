@@ -2743,7 +2743,13 @@ Size VirtText::GetIdealSize(bool onlyIfEmpty) {
         sz = {0, PlatformFontLineHeight(font)};
         return sz;
     }
-    sz = PlatformFontMeasureText(font, TextToDraw(this, nullptr));
+    Str text = TextToDraw(this, nullptr);
+    sz = PlatformFontMeasureText(font, text);
+    if (isRtl) {
+        // GDI can pick narrower fallback glyphs than the renderer for Hebrew
+        // and Arabic. A right-aligned label then spills into the edit (#6785).
+        sz.dx = std::max(sz.dx, GfxMeasureText(font, text).dx);
+    }
     return sz;
 }
 

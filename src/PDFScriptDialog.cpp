@@ -162,7 +162,7 @@ VirtText* PDFScriptWnd::NewLabel(Str s, PlatformFont* font, Color col, int dy, i
         t->padding.bottom = std::max(0, DpiScale(dy) - lineDy - t->padding.top);
     }
     if (dx > 0) {
-        int textDx = PlatformFontMeasureText(font, s).dx;
+        int textDx = t->GetIdealSize().dx;
         t->PadEnd(std::max(0, DpiScale(dx) - textDx));
     }
     return t;
@@ -206,9 +206,9 @@ void PDFScriptWnd::SetArgLabel(ScriptArgRow* row, int idx, Str hint) {
     Str s = len(hint) > 0 ? hint : fmt(Tr("Argument %d").s, idx + 1);
     s = FitTextTemp(fontText, s, DpiScale(kScriptLabelMaxDx));
     row->label->SetText(s);
-    int textDx = PlatformFontMeasureText(fontText, s).dx;
     row->label->padding.right = 0;
     row->label->padding.left = 0;
+    int textDx = row->label->GetIdealSize().dx;
     row->label->PadEnd(std::max(0, DpiScale(kScriptLabelDx) - textDx));
     EditSetCueText(row->edit, hint);
 }
