@@ -3,7 +3,7 @@
 
 // ng: orig's FindBar.cpp - the Chrome-style compact find bar and the
 // dispatcher that picks between it and the floating window (FindWindow.cpp)
-// on SearchUIFloating. orig builds the bar as a WS_POPUP window owned by the
+// on SearchUI. orig builds the bar as a WS_POPUP window owned by the
 // frame, laid out with HBox / Padding and drawn with virtual controls; here it
 // is one gpui card, absolutely positioned at the right edge of the frame the
 // way orig's PositionFindBar places the popup. Same contents and order: find

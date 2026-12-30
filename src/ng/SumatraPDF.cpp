@@ -5166,7 +5166,7 @@ void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites, 
     }
 
     // TODO: make this a per-window setting as well?
-    gSettings->showFavorites = requestedFavorites;
+    gSettings->showSidebarBottom = requestedFavorites;
 
     if (win->sidebarHidden) {
         tocVisible = middleVisible = showFavorites = false;
@@ -5204,7 +5204,7 @@ void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites, 
 }
 
 void SetTocVisibility(MainWindow* win, bool tocVisible, SidebarResizeFrame resizeFrame) {
-    SetSidebarVisibility(win, tocVisible, gSettings->showFavorites, resizeFrame);
+    SetSidebarVisibility(win, tocVisible, gSettings->showSidebarBottom, resizeFrame);
 }
 
 // --- view and zoom ----------------------------------------------------------
@@ -5797,8 +5797,8 @@ void EnterFullScreen(MainWindow* win, bool presentation) {
     }
 
     // TODO: make showFavorites a per-window pref
-    bool showFavoritesTmp = gSettings->showFavorites;
-    if (presentation && (win->uiState.tocVisible || gSettings->showFavorites)) {
+    bool showFavoritesTmp = gSettings->showSidebarBottom;
+    if (presentation && (win->uiState.tocVisible || gSettings->showSidebarBottom)) {
         SetSidebarVisibility(win, false, false);
     }
     win->menuBarVisibleBeforeFS = win->isMenuBarVisible;
@@ -5813,7 +5813,7 @@ void EnterFullScreen(MainWindow* win, bool presentation) {
         dm->ApplyFullscreenDisplayMode(true);
         UpdateToolbarState(win);
     }
-    gSettings->showFavorites = showFavoritesTmp;
+    gSettings->showSidebarBottom = showFavoritesTmp;
     RebuildMenuBar(win);
     if (gSettings->preventSleepInFullscreen) {
         AppShellPreventSleep(true);

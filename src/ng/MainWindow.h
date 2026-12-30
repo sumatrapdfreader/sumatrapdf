@@ -425,7 +425,7 @@ struct MainWindow {
     // a gpui text field. `findBar` is the bar's own state (visible, status).
     gpui::InputState* findEdit = nullptr;
     FindBar* findBar = nullptr;
-    // the floating variant (SearchUIFloating) and its page range box
+    // the floating variant (SearchUI) and its page range box
     FindWindowWnd* findWindow = nullptr;
     gpui::InputState* findPagesEdit = nullptr;
 

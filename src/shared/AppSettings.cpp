@@ -182,16 +182,58 @@ static bool MigrateDocumentColorsFollowThemeSetting(Str prefsData) {
 }
 
 static constexpr SeqStrings kObsoleteSettings =
-    "ShowMenubarWithTabs\0SidebarOnRight\0CustomAI.IncludeCurrentPage\0ToolbarShowReadAloud\0";
+    "ShowMenubarWithTabs\0SidebarOnRight\0CustomAI.IncludeCurrentPage\0ToolbarShowReadAloud\0"
+    "HomePageSortByFrequentlyRead\0SearchUISidebar\0SearchUIFloating\0ShowFavorites\0SortFavoritesByName\0"
+    "FavoritesManualOrder\0ShowAnnotationNotification\0FixedPageUI.HideScrollbars\0";
 
-// 3.6 had only the ShowToolbar bools. Toolbar and Fullscreen.Toolbar have
-// defaults, so whether the file sets them has to be checked in the file (#6714).
-static bool MigrateWindowLayoutSettings(Str prefsData) {
+// Read the source keys before the next save removes obsolete settings.
+static bool MigrateUiSettings(Str prefsData, bool hasSettingsFile) {
     SquareTreeNode* root = len(prefsData) > 0 ? ParseSquareTree(prefsData) : nullptr;
-    if (!root) {
-        return false;
+    // A missing file means a fresh install or a reset. An existing file (even
+    // an empty one) without ThumbnailsType predates the full-page default.
+    bool migrated = hasSettingsFile && (!root || str::IsNull(root->GetValue(StrL("ThumbnailsType"))));
+    if (migrated) {
+        str::ReplaceWithCopy(&gSettings->thumbnailsType, StrL("legacy"));
     }
-    bool migrated = false;
+    if (!root) {
+        return migrated;
+    }
+    auto has = [root](Str key) { return !str::IsNull(root->GetValue(key)); };
+    auto enabled = [root](Str key) { return ParseSettingBool(root->GetValue(key)); };
+
+    // Old builds wrote both home-page settings. Frequency took precedence
+    // even when HomePageSortBy was explicitly set to opened or closed.
+    if (enabled(StrL("HomePageSortByFrequentlyRead"))) {
+        str::ReplaceWithCopy(&gSettings->homePageSortBy, StrL("frequency"));
+        migrated = true;
+    }
+    if (!has(StrL("FavoritesOrder"))) {
+        if (enabled(StrL("FavoritesManualOrder"))) {
+            str::ReplaceWithCopy(&gSettings->favoritesOrder, StrL("manual"));
+            migrated = true;
+        } else if (enabled(StrL("SortFavoritesByName"))) {
+            str::ReplaceWithCopy(&gSettings->favoritesOrder, StrL("name"));
+            migrated = true;
+        }
+    }
+    if (!has(StrL("SearchUI"))) {
+        if (enabled(StrL("SearchUISidebar"))) {
+            str::ReplaceWithCopy(&gSettings->searchUI, StrL("sidebar"));
+            migrated = true;
+        } else if (enabled(StrL("SearchUIFloating"))) {
+            str::ReplaceWithCopy(&gSettings->searchUI, StrL("floating"));
+            migrated = true;
+        }
+    }
+    if (!has(StrL("ShowSidebarBottom")) && enabled(StrL("ShowFavorites"))) {
+        gSettings->showSidebarBottom = true;
+        migrated = true;
+    }
+    auto* fixed = root->GetChild(StrL("FixedPageUI"));
+    if (!has(StrL("Scrollbars")) && fixed && ParseSettingBool(fixed->GetValue(StrL("HideScrollbars")))) {
+        str::ReplaceWithCopy(&gSettings->scrollbars, StrL("hidden"));
+        migrated = true;
+    }
     Str showReadAloud = root->GetValue(StrL("ToolbarShowReadAloud"));
     if (!str::IsNull(showReadAloud)) {
         MigrateReadAloudToolbar(ParseSettingBool(showReadAloud));
@@ -890,7 +932,7 @@ bool LoadSettings() {
         ReportIf(!gSettings);
         gprefs = gSettings;
         settingsMigrated = MigrateDocumentColorsFollowThemeSetting(prefsData);
-        settingsMigrated |= MigrateWindowLayoutSettings(prefsData);
+        settingsMigrated |= MigrateUiSettings(prefsData, file::Exists(settingsPath));
         settingsMigrated |= MigrateLegacyFileTime(&gSettings->timeOfLastUpdateCheck);
         // the settings file is still empty or cut short: write the restored settings to it
         settingsMigrated |= usedBackup;

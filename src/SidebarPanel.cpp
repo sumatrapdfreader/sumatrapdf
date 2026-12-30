@@ -270,7 +270,7 @@ void ShowSidebarView(MainWindow* win, SidebarView v) {
         gSettings->showSidebarMiddle = true;
     }
     bool top = p == win->sidebarTop || RequestedTopVisible(win);
-    bool bottom = p == win->sidebarBottom || gSettings->showFavorites;
+    bool bottom = p == win->sidebarBottom || gSettings->showSidebarBottom;
     SetSidebarVisibility(win, top, bottom, SidebarResizeFrame::Adjust);
     FocusSidebarPanel(p);
 }
@@ -293,7 +293,7 @@ static void HideSidebarPanel(SidebarPanel* p) {
         return;
     }
     bool top = p != win->sidebarTop && RequestedTopVisible(win);
-    bool bottom = p != win->sidebarBottom && gSettings->showFavorites;
+    bool bottom = p != win->sidebarBottom && gSettings->showSidebarBottom;
     SetSidebarVisibility(win, top, bottom, SidebarResizeFrame::Adjust);
 }
 

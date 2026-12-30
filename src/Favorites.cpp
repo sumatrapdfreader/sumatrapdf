@@ -568,7 +568,7 @@ static void FavTreeContextMenu(ContextMenuEvent* ev) {
         pt = {ev->mouseScreen.x, ev->mouseScreen.y};
     }
     HMENU popup = BuildMenuFromDef(menuDefContextFav, CreatePopupMenu(), nullptr);
-    MenuSetChecked(popup, CmdToggleFavoritesSort, gSettings->sortFavoritesByName);
+    MenuSetChecked(popup, CmdToggleFavoritesSort, FavoritesSortedByName());
     if (!ti) {
         // Sort By Name works with no selection; Remove needs a favorite row.
         MenuRemove(popup, CmdFavoriteDel);

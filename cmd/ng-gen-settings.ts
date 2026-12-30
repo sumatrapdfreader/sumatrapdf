@@ -2,7 +2,7 @@
 // Generates src/ng/Settings.h, src/ng/Settings.cpp, website HTML docs, and markdown docs from settings definitions
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { zoomValues } from "./helper/settings-descriptions";
+import { sidebarViews, zoomValues } from "./helper/settings-descriptions";
 import { gLangs } from "./regenerate-translation-languages.ts";
 import { join, dirname, resolve } from "node:path";
 import { extractSumatraVersion, clangFormatFiles, runLogged, isGitClean } from "./helper/ng-gen-util";
@@ -841,7 +841,7 @@ const codexBuild: Field[] = [
     "extra Codex model IDs for the dropdown, comma-separated; used in addition to models reported by Codex",
   ),
   field("Sandbox", Int, 1, "Codex sandbox mode: 0=read-only, 1=workspace-write, 2=danger-full-access"),
-  field("SkipSandbox", Bool, false, "if true, pass --dangerously-bypass-approvals-and-sandbox to Codex"),
+  field("SkipSandbox", Bool, false, "if true, bypass both approvals and the sandbox, overriding CodexBuild.Sandbox"),
   field("BgColor", Color, "#ffffff", "background color of the OpenAI Codex chat panel"),
 ];
 
@@ -1427,8 +1427,13 @@ const fileState: Field[] = [
     "Saved window position and size in screen pixels. The window can be on any monitor.",
   ).structName("Rect"),
   field("ShowToc", Bool, true, "if true, show the table of contents (Bookmarks) sidebar when the document has one"),
-  field("SidebarView", Str, null, "what the sidebar's top panel shows: bookmarks (the default) or thumbnails")
-    .enum(["bookmarks", "thumbnails"])
+  field(
+    "SidebarView",
+    Str,
+    null,
+    "what the sidebar's top panel shows: bookmarks (the default), thumbnails, favorites, signatures or layers",
+  )
+    .enum(sidebarViews)
     .emptyMeans("bookmarks")
     .ver("3.7"),
   field("SidebarDx", Int, 0, "width of the bookmarks / favorites sidebar in screen pixels, as last resized"),
@@ -1628,8 +1633,13 @@ const tabState: Field[] = [
     "PointF",
   ),
   field("ShowToc", Bool, true, "if true, the table of contents was shown when the document was closed"),
-  field("SidebarView", Str, null, "what the sidebar's top panel showed: bookmarks or thumbnails")
-    .enum(["bookmarks", "thumbnails"])
+  field(
+    "SidebarView",
+    Str,
+    null,
+    "what the sidebar's top panel showed: bookmarks, thumbnails, favorites, signatures or layers",
+  )
+    .enum(sidebarViews)
     .emptyMeans("bookmarks")
     .ver("3.7"),
   compactArray("TocState", Int, null, "which table of contents items were expanded (see FileStates -> TocState)"),
@@ -1755,20 +1765,13 @@ const globalPrefs: Field[] = [
     "if true, doesn't offer to download the caj2pdf converter. CAJ files open only if it's already downloaded",
   ),
   field(
-    "HomePageSortByFrequentlyRead",
-    Bool,
-    false,
-    "If true, sort the home page by how often files are opened, giving more weight to recent opens. " +
-      "If false, use HomePageSortBy.",
-  ),
-  field(
     "HomePageSortBy",
     Str,
     "opened",
-    "Sort the home page by the most recent opening (opened) or closing (closed) of each file. " +
-      "HomePageSortByFrequentlyRead takes precedence.",
+    "Sort the home page by when you last opened each file (opened), when you last closed it (closed), " +
+      "or how often you open it, giving more weight to recent opens (frequency).",
   )
-    .enum(["opened", "closed"])
+    .enum(["opened", "closed", "frequency"])
     .ver("3.7"),
   field(
     "HomePageViewMode",
@@ -1782,7 +1785,7 @@ const globalPrefs: Field[] = [
     "ThumbnailsType",
     Str,
     "full",
-    "Home page previews. legacy crops the top of the first page to 212 by 150 pixels. full fits the " +
+    "New installations use full. Upgrades keep legacy unless a preview type was already chosen. legacy crops the top of the first page to 212 by 150 pixels. full fits the " +
       "first page into 150 by 212 pixels. lastread fits the last page viewed and updates it when you " +
       "close the document. Changing this setting rebuilds previews for available files in the " +
       "background.",
@@ -1975,11 +1978,11 @@ const globalPrefs: Field[] = [
     "PageInfoLocation",
     Str,
     "notification",
-    "where Toggle Page Info (i) shows the page information: notification (or legacy), a tip over the document; " +
+    "where Toggle Page Info (i) shows the page information: notification, a tip over the document; " +
       "bottom, a bar below the document with more about the file and the page; " +
       "bottom-overlay, the same bar drawn over the bottom of the document",
   )
-    .enum(["notification", "legacy", "bottom", "bottom-overlay"])
+    .enum(["notification", "bottom", "bottom-overlay"])
     .ver("3.7"),
   field(
     "ReadingProgressBarDy",
@@ -1996,23 +1999,19 @@ const globalPrefs: Field[] = [
       "share this list. Search history is never saved to disk",
   ).ver("3.7"),
   field(
-    "SearchUISidebar",
-    Bool,
-    false,
-    "Open Find with the results docked to the left of the document. Takes precedence over SearchUIFloating. Each tab remembers its own choice.",
-  ).ver("3.7"),
+    "SearchUI",
+    Str,
+    "compact",
+    "Open Find in a compact bar (compact), a floating window with results (floating) or a docked results panel (sidebar). Each tab remembers its own choice.",
+  )
+    .enum(["compact", "floating", "sidebar"])
+    .ver("3.7"),
   field(
-    "SearchUIFloating",
-    Bool,
-    false,
-    "If true, Find opens in a floating window with a results list by default. Each tab remembers its own choice.",
-  ).ver("3.7"),
-  field(
-    "ShowFavorites",
+    "ShowSidebarBottom",
     Bool,
     false,
     "If true, show the bottom sidebar panel. SidebarBottomView selects its contents.",
-  ),
+  ).ver("3.7"),
   field(
     "SidebarBottomView",
     Str,
@@ -2029,19 +2028,14 @@ const globalPrefs: Field[] = [
       "with the view neither of them shows",
   ).ver("3.7"),
   field(
-    "SortFavoritesByName",
-    Bool,
-    false,
-    "if true, favorites within each file are sorted alphabetically by name " +
-      "(or page label); if false (the default), they are sorted by page number",
-  ).ver("3.7"),
-  field(
-    "FavoritesManualOrder",
-    Bool,
-    false,
-    "if true, favorites within each file keep the order set in Edit Favorites and new ones are added at the end; " +
-      "set by moving a favorite there, cleared by Sort By Name",
-  ).ver("3.7"),
+    "FavoritesOrder",
+    Str,
+    "page",
+    "Sort favorites within each file by page number (page) or alphabetically by name or page label (name). " +
+      "Moving a favorite in Edit Favorites switches to manual order and adds new favorites at the end.",
+  )
+    .enum(["page", "name", "manual"])
+    .ver("3.7"),
   field("ShowToc", Bool, true, "if true, show the table of contents (Bookmarks) sidebar when the document has one"),
   field(
     "AlwaysShowSidebar",
@@ -2175,12 +2169,6 @@ const globalPrefs: Field[] = [
     Bool,
     false,
     "if true, draw a focus ring around the document when it has keyboard focus (Tab to the page area)",
-  ).ver("3.7"),
-  field(
-    "ShowAnnotationNotification",
-    Bool,
-    true,
-    'if true, show a tip when hovering an annotation (e.g. "Highlight annotation. Ctrl+click to edit.")',
   ).ver("3.7"),
   field(
     "ShowAnnotationWindowOnOpen",
@@ -2421,7 +2409,7 @@ const globalPrefs: Field[] = [
   field(
     "TabsEqualWidth",
     Bool,
-    false,
+    true,
     "If true, horizontal tabs have equal widths. If false, each tab fits its file name up to " + "TabWidth.",
   ).ver("3.7"),
   field(
@@ -2554,7 +2542,7 @@ const globalPrefs: Field[] = [
     "LineWeightLevel",
     Int,
     10,
-    "on-screen stroke width when ShowLineWeights is true. 1 draws one-pixel lines, 10 keeps the original " +
+    "on-screen stroke width when ShowLineWeights is true. 1 turns off ShowLineWeights for one-pixel lines, 10 keeps the original " +
       "widths and 2 to 9 blend the two. Printing and export keep the original widths",
   ).ver("3.7"),
   field(
@@ -2589,7 +2577,7 @@ const globalPrefs: Field[] = [
     "",
     "which built-in buttons the selection toolbar has and in what order, e.g. " +
       "CmdCopySelection | CmdCreateAnnotHighlight. | or Separator inserts a separator. Leave a button " +
-      "out to hide it. Empty (the default) is the standard set. SelectionHandlers with " +
+      "out to hide it. Empty (the default) is the standard set. Use | alone for no built-in buttons. SelectionHandlers with " +
       "SelectToolbarNameOrSvg still come last",
   ).ver("3.7"),
   field(
@@ -3004,7 +2992,6 @@ const globalPrefsLayout = [
   "LazyLoading",
   "NoHomeTab",
   "NoCaj2pdfConverterDownload",
-  "HomePageSortByFrequentlyRead",
   "HomePageSortBy",
   "ReloadModifiedDocuments",
   "ShowSignatureStatus",
@@ -3023,12 +3010,10 @@ const globalPrefsLayout = [
   "ShowChaptersInEbooks",
   "ShowTips",
   "ShowToolbar",
-  "SearchUISidebar",
-  "SearchUIFloating",
-  "ShowFavorites",
+  "SearchUI",
+  "ShowSidebarBottom",
   "ShowSidebarMiddle",
-  "SortFavoritesByName",
-  "FavoritesManualOrder",
+  "FavoritesOrder",
   "ShowToc",
   "AlwaysShowSidebar",
   "ShowThumbnailsIfNoToc",
@@ -3047,7 +3032,6 @@ const globalPrefsLayout = [
   "InvertMouseWheel",
   "ScrollEdgeTurnsPage",
   "ShowDocumentFocusIndicator",
-  "ShowAnnotationNotification",
   "ShowAnnotationWindowOnOpen",
   "ShowFileNavigateHint",
   "ShowAnnotationAuthorInTooltip",

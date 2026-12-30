@@ -344,9 +344,9 @@ Color PopupRuleColor() {
 // find UI the user has chosen (compact overlay or floating window)
 void ShowFindBar(MainWindow* win, bool focus) {
     using Mode = WindowTab::FindMode;
-    Mode mode = gSettings->searchUISidebar    ? Mode::Sidebar
-                : gSettings->searchUIFloating ? Mode::Floating
-                                              : Mode::Compact;
+    Mode mode = str::EqI(gSettings->searchUI, StrL("sidebar"))    ? Mode::Sidebar
+                : str::EqI(gSettings->searchUI, StrL("floating")) ? Mode::Floating
+                                                                  : Mode::Compact;
     if (WindowTab* tab = win->CurrentTab()) {
         if (tab->findMode == Mode::Default) {
             tab->findMode = mode;
@@ -375,7 +375,7 @@ void DockFindOnLeft(MainWindow* win) {
         HideFindBar(win);
     }
     tab->findMode = WindowTab::FindMode::Sidebar;
-    gSettings->searchUISidebar = true;
+    str::ReplaceWithCopy(&gSettings->searchUI, StrL("sidebar"));
     ScheduleSaveSettings();
     ShowFindBar(win);
     FindEditSetText(win, term);
@@ -390,8 +390,7 @@ void SwitchFindUI(MainWindow* win) {
     if (WindowTab* tab = win->CurrentTab()) {
         tab->findMode = floating ? WindowTab::FindMode::Floating : WindowTab::FindMode::Compact;
     }
-    gSettings->searchUISidebar = false;
-    gSettings->searchUIFloating = floating;
+    str::ReplaceWithCopy(&gSettings->searchUI, floating ? StrL("floating") : StrL("compact"));
     ScheduleSaveSettings();
     ShowFindBar(win);
 }

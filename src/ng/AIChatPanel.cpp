@@ -1201,8 +1201,9 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
         optionsRow->Child(DlgGhostButton(cx, GStrL("custom-ai-settings"), Tr("Settings..."),
                                          gp::ListenTo(gAIChatView, &AIChatView::OnSettings), !enableInput));
     } else {
+        bool bypass = provider->backend == AIChatBackend::Codex && p->flagChecked;
         optionsRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
-            p->optionSel.Build(cx, StrL("aichat-option"), gp::kFill, !enableInput)));
+            p->optionSel.Build(cx, StrL("aichat-option"), gp::kFill, !enableInput || bypass)));
     }
     col->Child(optionsRow);
     if (custom) {

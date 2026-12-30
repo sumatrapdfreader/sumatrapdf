@@ -1886,10 +1886,10 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
             on = gSettings->fixedPageUI.nightLight;
             return true;
         case CmdToggleLineWeights:
-            on = gSettings->showLineWeights;
+            on = GetLineWeightLevel() > 1;
             return true;
         case CmdToggleFavoritesSort:
-            on = gSettings->sortFavoritesByName;
+            on = FavoritesSortedByName();
             return true;
         case CmdToggleReadingBarInvert:
             on = gSettings->readingBar.invert;
@@ -4950,7 +4950,15 @@ void OnTemporaryFileNotifClosed(NotificationClosedEvent* ev) {
 
 // Called on settings reload as well as by the line weight commands.
 void ApplyLineWeightSettings() {
+    // Level 1 is the off state. Keep an actual stroke width to restore
+    // when the user turns weights back on.
     setMinMax(gSettings->lineWeightLevel, 1, 10);
+    if (gSettings->lineWeightLevel == 1 && !IsSettingEnforced(&gSettings->lineWeightLevel)) {
+        if (!IsSettingEnforced(&gSettings->showLineWeights)) {
+            gSettings->showLineWeights = false;
+        }
+        gSettings->lineWeightLevel = 10;
+    }
     int level = gSettings->showLineWeights ? gSettings->lineWeightLevel : 1;
     if (level == GetLineWeightLevel()) {
         return;
@@ -4982,8 +4990,10 @@ void ChangeLineWeight(MainWindow* win, int cmdId) {
         if (next == level) {
             return;
         }
-        gSettings->showLineWeights = true;
-        gSettings->lineWeightLevel = next;
+        gSettings->showLineWeights = next > 1;
+        if (next > 1) {
+            gSettings->lineWeightLevel = next;
+        }
     }
     ApplyLineWeightSettings();
     ScheduleSaveSettings();

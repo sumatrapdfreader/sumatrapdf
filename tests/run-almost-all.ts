@@ -553,6 +553,7 @@ import { testit as thumbnailCacheDir } from "./thumbnail-cache-dir.ts";
 import { testit as thumbnailLastRead } from "./thumbnail-last-read.ts";
 import { testit as reuseInstanceSettingsFlags } from "./reuse-instance-settings-flags.ts";
 import { testit as toolbarTooltipDeactivate } from "./toolbar-tooltip-deactivate.ts";
+import { testit as settingsUpgrade } from "./settings-upgrade.ts";
 import { testit as homeSortByClosed } from "./home-sort-by-closed.ts";
 import { testit as clearHistoryFavorites } from "./clear-history-favorites.ts";
 import { testit as synctexPageBreak } from "./synctex-page-break.ts";
@@ -1229,6 +1230,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["thumbnail-last-read", thumbnailLastRead],
   ["reuse-instance-settings-flags", reuseInstanceSettingsFlags],
   ["toolbar-tooltip-deactivate", toolbarTooltipDeactivate],
+  ["settings-upgrade", settingsUpgrade],
   ["home-sort-by-closed", homeSortByClosed],
   ["clear-history-favorites", clearHistoryFavorites],
   ["synctex-page-break", synctexPageBreak],

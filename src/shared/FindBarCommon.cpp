@@ -122,8 +122,8 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
     out.Append(
         fmt("OK windows=%d docs=%d pref=%d compact=%d floating=%d firstTextLen=%d matches=%d hitPage=%d "
             "busy=%d page=%d historyOpen=%d\n",
-            len(gWindows), docs, gSettings->searchUIFloating ? 1 : 0, compact, floating, firstTextLen, matches, hitPage,
-            busy ? 1 : 0, page, IsFindHistoryOpen(first) ? 1 : 0));
+            len(gWindows), docs, str::EqI(gSettings->searchUI, StrL("floating")) ? 1 : 0, compact, floating,
+            firstTextLen, matches, hitPage, busy ? 1 : 0, page, IsFindHistoryOpen(first) ? 1 : 0));
     out.Append(fmt("sidebar=%d\n", IsFindWindowVisible(first) && FindInSidebar(first) ? 1 : 0));
     out.Append(fmt("case=%d whole=%d index=%d range=%s term=%s\n", (int)first->findMatchCase,
                    (int)first->findMatchWholeWord, first->findThread ? -1 : FindCurrentMatchIndex(first),

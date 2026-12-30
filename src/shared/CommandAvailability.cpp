@@ -536,9 +536,12 @@ bool CommandChangesEnforcedSetting(int cmdId) {
         case CmdIncreaseLineWeight:
         case CmdDecreaseLineWeight:
             return IsSettingEnforced(&gSettings->lineWeightLevel) ||
-                   (!gSettings->showLineWeights && IsSettingEnforced(&gSettings->showLineWeights));
+                   (IsSettingEnforced(&gSettings->showLineWeights) &&
+                    (!gSettings->showLineWeights ||
+                     (cmdId == CmdDecreaseLineWeight && gSettings->lineWeightLevel <= 2)));
         case CmdToggleLineWeights:
-            return IsSettingEnforced(&gSettings->showLineWeights);
+            return IsSettingEnforced(&gSettings->showLineWeights) ||
+                   (gSettings->lineWeightLevel == 1 && IsSettingEnforced(&gSettings->lineWeightLevel));
         case CmdSetMouseMode:
             return IsSettingEnforced(&gSettings->mouseMode);
         case CmdChangeLanguage:

@@ -363,7 +363,9 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
         EnableWindow(win->aiChatModelCombo->hwnd, enableInput);
     }
     if (win->aiChatOptionCombo) {
-        EnableWindow(win->aiChatOptionCombo->hwnd, enableInput);
+        bool bypass =
+            win->aiChatProvider == (int)AIChatBackend::Codex && win->aiChatCheckbox && win->aiChatCheckbox->IsChecked();
+        EnableWindow(win->aiChatOptionCombo->hwnd, enableInput && !bypass);
     }
     if (win->aiChatSettingsBtn) {
         win->aiChatSettingsBtn->SetIsEnabled(enableInput);
@@ -1077,6 +1079,7 @@ void CreateAIChatPanel(MainWindow* win) {
         args.isRtl = IsUIRtl();
         win->aiChatCheckbox = new Checkbox();
         win->aiChatCheckbox->Create(args);
+        win->aiChatCheckbox->onStateChanged = MkFunc0(UpdateAIChatPanelForCurrentTab, win);
     }
 
     for (int i = 0; i < dimofi(win->aiChatContext); i++) {
@@ -1138,8 +1141,6 @@ void CreateAIChatPanel(MainWindow* win) {
         optionsRow->AddChild(new Spacer(2, 0));
         optionsRow->AddChild(win->aiChatOptionCombo, 1);
         optionsRow->AddChild(win->aiChatSettingsBtn);
-        optionsRow->AddChild(new Spacer(8, 0));
-        optionsRow->AddChild(win->aiChatCheckbox, 1);
 
         auto* vbox = new VBox();
         vbox->alignCross = CrossAxisAlign::Stretch;
@@ -1150,6 +1151,8 @@ void CreateAIChatPanel(MainWindow* win) {
         vbox->AddChild(inputRow);
         vbox->AddChild(new Spacer(0, 4));
         vbox->AddChild(optionsRow);
+        // Keep the full permissions label visible even in a narrow panel.
+        vbox->AddChild(win->aiChatCheckbox);
         for (int i = 0; i < dimofi(win->aiChatContext); i += 2) {
             auto* row = new HBox();
             row->AddChild(win->aiChatContext[i], 1);

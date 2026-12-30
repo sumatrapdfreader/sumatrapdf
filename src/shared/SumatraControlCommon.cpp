@@ -1142,7 +1142,7 @@ TempStr FavoriteNavResultTemp(Str action, int pageNo, int* exitCodeOut) {
     } else if (str::EqI(action, StrL("list"))) {
         // the current file's favorites in order: "OK manual=1 Intro@2,-@1"
         FileState* fs = FileHistoryFindByPath(win->ctrl->GetFilePath());
-        out.Append(fmt("OK manual=%d ", gSettings->favoritesManualOrder ? 1 : 0));
+        out.Append(fmt("OK manual=%d ", str::EqI(gSettings->favoritesOrder, StrL("manual")) ? 1 : 0));
         int n = (fs && fs->favorites) ? len(*fs->favorites) : 0;
         for (int i = 0; i < n; i++) {
             Favorite* f = (*fs->favorites)[i];

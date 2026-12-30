@@ -4661,7 +4661,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     if (gp::El* findBar = FindBarBuild(win, cx)) {
         root->Child(findBar);
     }
-    // the floating variant (SearchUIFloating): orig's owned tool window
+    // the floating variant (SearchUI): orig's owned tool window
     if (gp::El* findWin = FindInSidebar(win) ? nullptr : FindWindowBuild(win, cx)) {
         root->Child(findWin);
     }

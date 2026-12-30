@@ -157,6 +157,10 @@ export async function testit(): Promise<void> {
 
     // more enums: ThumbnailsType, a nested PageGrid.Units, an optional display mode
     await typeQuery(client, frame, "=ThumbnailsType =", 3);
+    await typeQuery(client, frame, "=HomePageSortBy =", 3);
+    await typeQuery(client, frame, "=SearchUI =", 3);
+    await typeQuery(client, frame, "=FavoritesOrder =", 3);
+    await typeQuery(client, frame, "=PageInfoLocation =", 3);
     await typeQuery(client, frame, "=Units =", 4);
     await typeQuery(client, frame, "=ComicBookUI.DefaultDisplayMode =", 8); // "" is not a row
 

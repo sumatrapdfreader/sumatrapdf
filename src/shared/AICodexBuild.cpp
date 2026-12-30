@@ -521,7 +521,7 @@ struct CodexBuildProvider : AIChatProvider {
         optionItems = options;
         optionCount = dimofi(options);
         optionDefault = 1;
-        checkboxLabel = TrN("Skip Sandbox");
+        checkboxLabel = TrN("Bypass sandbox and approvals");
     }
 
     TempStr TitleTemp() override { return str::DupTemp(Tr("Codex chat")); }

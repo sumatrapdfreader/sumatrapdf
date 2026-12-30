@@ -28,16 +28,12 @@ void AppSettingsTest() {
     // setting on every platform when serializing all fields.
     TempStr expectLoaded = str::ReplaceTemp(golden, StrL("Scrollbars = windows"), StrL("Scrollbars = smart"));
     expectLoaded = str::ReplaceTemp(expectLoaded, StrL("UIFontSize = "), StrL("UiScalePercent = 100\r\nUIFontSize = "));
-    // ng defaults to variable-width tabs and full-page thumbnails. Both
-    // settings retain the original app's values when loading its file.
-    TempStr expect = str::ReplaceTemp(expectLoaded, StrL("TabsEqualWidth = true"), StrL("TabsEqualWidth = false"));
-    expect = str::ReplaceTemp(expect, StrL("ThumbnailsType = legacy"), StrL("ThumbnailsType = full"));
 
     // the defaults serialize to the golden file, with those substitutions
     Settings* def = NewSettings({});
     utassert(def != nullptr);
     Str serialized = SerializeSettings(def, {}, SerializeOpt::All);
-    utassert(str::Eq(serialized, expect));
+    utassert(str::Eq(serialized, expectLoaded));
     str::Free(serialized);
     DeleteSettings(def);
 
@@ -48,6 +44,21 @@ void AppSettingsTest() {
     utassert(str::Eq(out, expectLoaded));
     str::Free(out);
     DeleteSettings(loaded);
+
+    // File history and restored tabs support the same five top panel views.
+    for (Str view : {StrL("bookmarks"), StrL("thumbnails"), StrL("favorites"), StrL("signatures"), StrL("layers")}) {
+        TempStr data =
+            fmt("FileStates [\n [\n SidebarView = %s\n ]\n]\n"
+                "SessionData [\n [\n TabStates [\n [\n SidebarView = %s\n ]\n ]\n ]\n]\n",
+                view, view);
+        loaded = NewSettings(data);
+        utassert(len(*loaded->fileStates) == 1 && len(*loaded->sessionData) == 1);
+        auto* tabs = (*loaded->sessionData)[0]->tabStates;
+        utassert(len(*tabs) == 1);
+        utassert(str::Eq((*loaded->fileStates)[0]->sidebarView, view));
+        utassert(str::Eq((*tabs)[0]->sidebarView, view));
+        DeleteSettings(loaded);
+    }
 
     loaded = NewSettings(StrL("UiScalePercent = 150\n"));
     out = SerializeSettings(loaded, {}, SerializeOpt::All);

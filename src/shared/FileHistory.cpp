@@ -221,7 +221,7 @@ HomePageSort GetHomePageSort() {
     if (!gSettings) {
         return HomePageSort::Opened;
     }
-    if (gSettings->homePageSortByFrequentlyRead) {
+    if (str::EqI(gSettings->homePageSortBy, StrL("frequency"))) {
         return HomePageSort::Frequency;
     }
     if (str::EqI(gSettings->homePageSortBy, StrL("closed"))) {

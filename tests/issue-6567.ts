@@ -99,6 +99,9 @@ async function testLineWeightLevels() {
       await check(level, "CmdDecreaseLineWeight");
     }
     await check(1, "CmdDecreaseLineWeight");
+    // Level 1 means off. Toggling restores the last visible stroke width.
+    await check(2, "CmdToggleLineWeights");
+    await check(1, "CmdToggleLineWeights");
     // Enough fine strokes to trigger CAD detection. Its minimum width at
     // 50% zoom must not spread a snapped hairline into neighboring rows.
     const cad = tmpPath("line-weight-cad.pdf");

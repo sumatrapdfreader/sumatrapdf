@@ -99,6 +99,12 @@ void CollectBuiltInSelectionToolbarCmds(Vec<int>& out) {
             nButtons++;
         }
     }
+    // As on the main toolbar, a lone separator explicitly hides all
+    // built-in buttons. Keep the fallback for misspelled command names.
+    if (len(names) == 1 && len(out) == 1 && out[0] == 0) {
+        VecReset(out);
+        return;
+    }
     if (nButtons == 0) {
         logf("SelectionToolbarLayout: nothing usable in '%s', using the standard layout\n", setting);
         VecReset(out);

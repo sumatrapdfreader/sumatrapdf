@@ -113,7 +113,7 @@ struct AIChatProvider {
     const Str* optionItems = nullptr; // items of the effort / sandbox combo
     int optionCount = 0;
     int optionDefault = 1;
-    Str checkboxLabel; // "Skip Permissions" / "Always Approve" / "Skip Sandbox"
+    Str checkboxLabel; // "Skip Permissions" / "Always Approve" / "Bypass sandbox and approvals"
     // session id is generated before launching the process (Claude);
     // otherwise the provider reports it mid-stream via AIChatStreamSetSessionId
     bool generatesSessionId = false;

@@ -169,10 +169,7 @@ export async function testit(): Promise<void> {
   const appdata = join(dir, "appdata");
   mkdirSync(appdata, { recursive: true });
   writeFileSync(pdf, makePdf(), "latin1");
-  writeFileSync(
-    join(appdata, "SumatraPDF-settings.txt"),
-    "RestoreSession = false\nShowStartPage = false\nShowAnnotationNotification = true\n",
-  );
+  writeFileSync(join(appdata, "SumatraPDF-settings.txt"), "RestoreSession = false\nShowStartPage = false\n");
 
   const { proc, client, frame } = await launchControlled([
     "-appdata",

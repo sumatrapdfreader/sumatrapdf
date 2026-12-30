@@ -925,7 +925,7 @@ void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
 
 //--- public API
 
-// The floating, movable/resizable find UI (see SearchUIFloating).
+// The floating, movable/resizable find UI (see SearchUI).
 FindWindowWnd* CreateFindWindow(MainWindow* win) {
     auto* w = new FindWindowWnd();
     w->onCommand = MkMethod1<FindWindowWnd, WindowBase::CommandEvent*, &FindWindowWnd::OnCommand>(w);
@@ -1257,7 +1257,6 @@ TempStr FindResultsOrderResultTemp(Str term, int startPage, int* exitCodeOut) {
     if (!str::Eq(gFindOrderTerm, term)) {
         str::ReplaceWithCopy(&gFindOrderTerm, term);
         // start the search the way find-as-you-type does, from `startPage`
-        gSettings->searchUIFloating = true;
         if (startPage > 0) {
             win->ctrl->GoToPage(startPage, false);
         }
@@ -1325,7 +1324,6 @@ TempStr FindWindowContentsResultTemp(int* exitCodeOut) {
         return fail(StrL("NOTREADY no-doc"));
     }
 
-    gSettings->searchUIFloating = true;
     ShowFindWindow(win);
 
     TempStr term = win->findEdit ? win->findEdit->GetTextTemp() : TempStr{};

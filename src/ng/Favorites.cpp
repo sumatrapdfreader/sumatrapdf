@@ -212,13 +212,13 @@ void UpdateFavoritesTree(MainWindow* win) {
         if (WindowTab* favTab = FindFavoritesTab(win)) {
             CloseTab(favTab, false);
         }
-        if (gSettings->showFavorites) {
+        if (gSettings->showSidebarBottom) {
             SetSidebarVisibility(win, win->uiState.tocVisible, false);
         }
         return;
     }
     // refresh sidebar visibility only when the sidebar panel is supposed to be open
-    if (gSettings->showFavorites) {
+    if (gSettings->showSidebarBottom) {
         SetSidebarVisibility(win, win->uiState.tocVisible, true);
     }
 }
@@ -246,7 +246,7 @@ void RememberFavTreeExpansionState(MainWindow* win) {
 
 MenuModel* BuildFavContextMenu(MainWindow*, FavTreeItem* fti) {
     MenuModel* popup = BuildMenuFromDef(menuDefContextFav, nullptr);
-    MenuSetChecked(popup, CmdToggleFavoritesSort, gSettings->sortFavoritesByName);
+    MenuSetChecked(popup, CmdToggleFavoritesSort, FavoritesSortedByName());
     if (!fti) {
         // Sort By Name works with no selection; Remove needs a favorite row.
         MenuRemove(popup, CmdFavoriteDel);

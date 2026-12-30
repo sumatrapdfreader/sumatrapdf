@@ -108,6 +108,7 @@ void JumpToFavorite(MainWindow* win, Favorite* fav);
 
 void SetSearchStartFavorite(MainWindow* win);
 
+bool FavoritesSortedByName();
 void ToggleSortFavoritesByName();
 
 // one row of the Edit Favorites list: a file (fav is null) or one of its favorites

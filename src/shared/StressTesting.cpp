@@ -640,8 +640,8 @@ static bool OpenFile(StressTest* st, Str fileName) {
 #else
     bool tocVisible = st->win->uiState.sidebarTopVisible;
 #endif
-    if (tocVisible || gSettings->showFavorites) {
-        SetSidebarVisibility(st->win, tocVisible, gSettings->showFavorites);
+    if (tocVisible || gSettings->showSidebarBottom) {
+        SetSidebarVisibility(st->win, tocVisible, gSettings->showSidebarBottom);
     }
 
     st->maxPagesForFile = kStressTestMaxPagesPerFile;

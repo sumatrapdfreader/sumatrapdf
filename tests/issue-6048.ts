@@ -24,25 +24,45 @@ export async function testit(): Promise<void> {
   const appdata = tmpPath("issue-6048-appdata");
   rmSync(appdata, { recursive: true, force: true });
   mkdirSync(appdata, { recursive: true });
-  writeFileSync(
-    join(appdata, "SumatraPDF-settings.txt"),
-    [
-      "RestoreSession = false",
-      "CheckForUpdates = false",
-      "SelectionToolbar = true",
-      "ToolbarSize = 42",
-      "SelectionToolbarLayout = | CmdCopySelection Separator CmdTranslateSelection | CmdCreateAnnotHighlight",
-      "SelectionHandlers [",
-      "    [",
-      "        Name = Orange Icon",
-      "        Exe = helper.exe ${selection}",
-      '        SelectToolbarNameOrSvg = <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" fill="none"><path d="M4 12h16"/></svg>',
-      "    ]",
-      "]",
-      "",
-    ].join("\n"),
-  );
+  const settings = join(appdata, "SumatraPDF-settings.txt");
+  function writeLayout(layout: string) {
+    writeFileSync(
+      settings,
+      [
+        "RestoreSession = false",
+        "CheckForUpdates = false",
+        "SelectionToolbar = true",
+        "ToolbarSize = 42",
+        "SelectionToolbarLayout = " + layout,
+        "SelectionHandlers [",
+        "    [",
+        "        Name = Orange Icon",
+        "        Exe = helper.exe ${selection}",
+        '        SelectToolbarNameOrSvg = <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" fill="none"><path d="M4 12h16"/></svg>',
+        "    ]",
+        "]",
+        "",
+      ].join("\n"),
+    );
+  }
 
+  writeLayout("|");
+  const handlersOnly = await launchControlled(["-appdata", appdata, PDF]);
+  try {
+    await handlersOnly.client.waitForRenderIdle();
+    const raw = String((await handlersOnly.client.request(ControlCommand.TestSelectionToolbar, []))[1] ?? "");
+    if (
+      parseLayoutCommands(raw).length ||
+      !/^buttons=1 separators=0 /m.test(raw) ||
+      !raw.includes("tooltip=Orange Icon")
+    ) {
+      throw new Error("expected only the custom selection handler:\n" + raw);
+    }
+  } finally {
+    handlersOnly.client.close();
+    await killAndWait(handlersOnly.proc);
+  }
+  writeLayout("| CmdCopySelection Separator CmdTranslateSelection | CmdCreateAnnotHighlight");
   const { proc, client } = await launchControlled(["-appdata", appdata, PDF]);
   try {
     await client.waitForRenderIdle();

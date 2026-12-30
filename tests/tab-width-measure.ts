@@ -1,4 +1,4 @@
-// With TabsEqualWidth = false (the default) ng measured every tab's title on
+// With TabsEqualWidth = false, ng measured every tab's title on
 // every frame, slow with pango. The widths are now remembered by text: frames
 // that don't change a title must not measure it again.
 //

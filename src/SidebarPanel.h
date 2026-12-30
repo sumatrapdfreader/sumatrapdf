@@ -4,7 +4,7 @@
 enum class SidebarPanelKind {
     // per document: shown or not (WindowTab::showToc), and its view
     Top,
-    // app-wide: ShowFavorites, SidebarBottomView
+    // app-wide: ShowSidebarBottom, SidebarBottomView
     Bottom,
     // app-wide: ShowSidebarMiddle; shows only with the other two, and the view
     // neither of them shows

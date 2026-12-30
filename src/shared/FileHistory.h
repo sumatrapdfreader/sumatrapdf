@@ -21,7 +21,7 @@ void FileHistoryGetFrequencyOrder(Vec<FileState*>& list);
 void FileHistoryGetRecentlyOpenedOrder(Vec<FileState*>& list);
 void FileHistoryMarkFileClosed(Str filePath);
 
-// HomePageSortByFrequentlyRead, HomePageSortBy
+// HomePageSortBy
 enum class HomePageSort {
     Opened,
     Closed,

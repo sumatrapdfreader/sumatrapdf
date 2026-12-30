@@ -354,15 +354,19 @@ static int SortByName(Favorite* const* a, Favorite* const* b) {
     return SortByPageNo(a, b);
 }
 
+bool FavoritesSortedByName() {
+    return str::EqI(gSettings->favoritesOrder, StrL("name"));
+}
+
 static void SortFileFavorites(FileState* fs) {
     if (!fs || !fs->favorites || len(*fs->favorites) < 2) {
         return;
     }
     // the order set in Edit Favorites
-    if (gSettings->favoritesManualOrder) {
+    if (str::EqI(gSettings->favoritesOrder, StrL("manual"))) {
         return;
     }
-    if (gSettings->sortFavoritesByName) {
+    if (FavoritesSortedByName()) {
         VecSort(*fs->favorites, SortByName);
     } else {
         VecSort(*fs->favorites, SortByPageNo);
@@ -376,10 +380,9 @@ static void SortAllFavorites() {
     }
 }
 
-// toggle SortFavoritesByName, re-sort, refresh trees, and save settings
+// toggle alphabetical order, re-sort, refresh trees, and save settings
 void ToggleSortFavoritesByName() {
-    gSettings->sortFavoritesByName = !gSettings->sortFavoritesByName;
-    gSettings->favoritesManualOrder = false;
+    str::ReplaceWithCopy(&gSettings->favoritesOrder, FavoritesSortedByName() ? StrL("page") : StrL("name"));
     SortAllFavorites();
     RememberFavTreeExpansionStateForAllWindows();
     UpdateFavoritesTreeForAllWindows();
@@ -442,7 +445,7 @@ bool CanMoveFavorite(FileState* fs, Favorite* fav, FavMove dir) {
     return dir == FavMove::Up ? idx > 0 : idx < len(*fs->favorites) - 1;
 }
 
-// Moving a favorite keeps the order from then on (FavoritesManualOrder).
+// Moving a favorite keeps the order from then on (FavoritesOrder = manual).
 void MoveFavorite(FileState* fs, Favorite* fav, FavMove dir) {
     if (!CanMoveFavorite(fs, fav, dir)) {
         return;
@@ -452,7 +455,7 @@ void MoveFavorite(FileState* fs, Favorite* fav, FavMove dir) {
     int other = dir == FavMove::Up ? idx - 1 : idx + 1;
     favs[idx] = favs[other];
     favs[other] = fav;
-    gSettings->favoritesManualOrder = true;
+    str::ReplaceWithCopy(&gSettings->favoritesOrder, StrL("manual"));
     FavoritesEdited();
 }
 
@@ -819,7 +822,7 @@ FavTreeModel* BuildFavTreeModel(MainWindow* win, Str filter) {
         if (!fs || !fs->favorites || len(*fs->favorites) == 0) {
             continue;
         }
-        // keep in-file order aligned with SortFavoritesByName (issue #2277)
+        // keep in-file order aligned with FavoritesOrder (issue #2277)
         SortFileFavorites(fs);
         TempStr baseName = path::GetBaseNameTemp(fs->filePath);
         int nFavs = len(*fs->favorites);

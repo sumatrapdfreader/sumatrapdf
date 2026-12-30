@@ -1,6 +1,6 @@
 // Edit Favorites (CmdEditFavorites): the favorites dialog without the name for a
 // new favorite. Move a favorite down, rename it, delete another; the new order
-// sticks (FavoritesManualOrder). Add Favorite is the same dialog plus the name.
+// sticks (FavoritesOrder = manual). Add Favorite is the same dialog plus the name.
 //
 // Run: bun tests/edit-favorites.ts [-ng] [--no-build]
 
@@ -244,7 +244,10 @@ export async function testit(): Promise<void> {
   writeFileSync(pdf, makePdf(), "latin1");
   const appdata = join(dir, "appdata");
   mkdirSync(appdata, { recursive: true });
-  writeFileSync(join(appdata, "SumatraPDF-settings.txt"), "CheckForUpdates = false\nRestoreSession = false\n");
+  writeFileSync(
+    join(appdata, "SumatraPDF-settings.txt"),
+    "CheckForUpdates = false\nRestoreSession = false\nFavoritesOrder = name\n",
+  );
 
   const { proc, client, frame } = await launchControlled(["-appdata", appdata, pdf]);
   try {
@@ -261,23 +264,26 @@ export async function testit(): Promise<void> {
     }
 
     // rows: doc.pdf, Page 1, Page 2, Page 3
-    await d.selectRow(1);
+    await d.selectRow(2);
     await d.click("Move Down");
-    await expectFavs(client, "OK manual=1 -@2,-@1,-@3", "Move Down");
+    await expectFavs(client, "OK manual=1 -@1,-@3,-@2", "Move Down");
 
     await d.setName("Intro");
     await d.click("Rename");
-    await expectFavs(client, "OK manual=1 -@2,Intro@1,-@3", "Rename");
+    await expectFavs(client, "OK manual=1 -@1,-@3,Intro@2", "Rename");
 
-    await d.selectRow(3);
+    await d.selectRow(2);
     await d.click("Delete");
-    await expectFavs(client, "OK manual=1 -@2,Intro@1", "Delete");
+    await expectFavs(client, "OK manual=1 -@1,Intro@2", "Delete");
 
     // with the manual order, a new favorite goes at the end
     await d.click("Close");
     await favNav(client, "add", 3);
-    await expectFavs(client, "OK manual=1 -@2,Intro@1,-@3", "added after manual order");
+    await expectFavs(client, "OK manual=1 -@1,Intro@2,-@3", "added after manual order");
 
+    // A move leaves alphabetical mode. One toggle must restore it.
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFavoritesSort"]);
+    await expectFavs(client, "OK manual=0 Intro@2,-@1,-@3", "restore name order");
     await d.open("CmdFavoriteAdd", "Add Favorite");
     const n = await d.nameFields();
     if (n !== 2) {

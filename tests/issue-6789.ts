@@ -29,7 +29,7 @@ async function check(mode: "compact" | "dialog" | "sidebar", isolated: boolean) 
   const floating = mode !== "compact";
   const dir = writeAppdata(
     "issue-6789",
-    `SearchUIFloating = ${floating}\nSearchUISidebar = ${mode === "sidebar"}\nFindHistoryPerTab = ${isolated}`,
+    `SearchUI = ${mode === "dialog" ? "floating" : mode}\nFindHistoryPerTab = ${isolated}`,
   );
   const a = pdf("a", ["alpha", "alpha", "alpha third"]);
   const b = pdf("b", ["beta", "beta", floating ? "beta" : "other"]);

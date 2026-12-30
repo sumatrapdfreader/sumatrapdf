@@ -2,7 +2,7 @@
    License: GPLv3 */
 
 // ng: orig's FindWindow.cpp - the floating variant of the find UI, chosen with
-// SearchUIFloating (the pin button switches between the two). orig makes it an
+// SearchUI (the pin button switches between the two). orig makes it an
 // owned WS_POPUP | WS_CAPTION | WS_THICKFRAME tool window with a DropDown, a
 // pages Edit and a VirtListBox. On wasm it is a gpui card inside the frame,
 // dragged by its header; elsewhere it is that tool window. Position is
@@ -1101,7 +1101,6 @@ TempStr FindResultsOrderResultTemp(Str term, int startPage, int* exitCodeOut) {
     }
     if (!str::Eq(gFindOrderTerm, term)) {
         str::ReplaceWithCopy(&gFindOrderTerm, term);
-        gSettings->searchUIFloating = true;
         if (startPage > 0 && win->ctrl) {
             win->ctrl->GoToPage(startPage, false);
         }
@@ -1174,7 +1173,6 @@ TempStr FindWindowContentsResultTemp(int maxRows, int* exitCodeOut) {
     if (!win || !win->AsFixed()) {
         return finish(2, StrL("NOTREADY no-doc"));
     }
-    gSettings->searchUIFloating = true;
     ShowFindWindow(win);
     TempStr term = FindEditTextTemp(win);
     // a [Search] or -search fills the box only once its search got going

@@ -973,7 +973,7 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
     }
 
     bool topVisible = win->uiState.sidebarTopVisible;
-    bool bottomVisible = gSettings->showFavorites;
+    bool bottomVisible = gSettings->showSidebarBottom;
     if (topVisible || bottomVisible) {
         SetSidebarVisibility(win, false, false);
     }
@@ -8819,8 +8819,8 @@ void EnterFullScreen(MainWindow* win, bool presentation) {
     // visual effect immediately, preventing a flash of sidebar at
     // fullscreen size during the transition.
     // TODO: make showFavorites a per-window pref
-    bool showFavoritesTmp = gSettings->showFavorites;
-    if (presentation && (win->uiState.sidebarTopVisible || gSettings->showFavorites)) {
+    bool showFavoritesTmp = gSettings->showSidebarBottom;
+    if (presentation && (win->uiState.sidebarTopVisible || gSettings->showSidebarBottom)) {
         SetSidebarVisibility(win, false, false);
     }
 
@@ -8868,8 +8868,8 @@ void EnterFullScreen(MainWindow* win, bool presentation) {
 
     // Make sure that no toolbar/sidebar keeps the focus
     HwndSetFocus(win->hwndFrame);
-    // restore gSettings->showFavorites changed by SetSidebarVisibility()
-    gSettings->showFavorites = showFavoritesTmp;
+    // restore gSettings->showSidebarBottom changed by SetSidebarVisibility()
+    gSettings->showSidebarBottom = showFavoritesTmp;
     // ensure layout is correct after fullscreen transition
     RelayoutFrame(win);
     RepositionAnnotEditToolbar(win);
@@ -9657,7 +9657,7 @@ static void AdjustFrameForSidebar(MainWindow* win, bool show) {
 // deferred update, which shows/hides the sidebar windows and relayouts
 // (see FrameUpdateUi).
 // topVisible: the top panel, per document (WindowTab::showToc); bottomVisible:
-// the bottom panel, app-wide (ShowFavorites). A panel whose view the document
+// the bottom panel, app-wide (ShowSidebarBottom). A panel whose view the document
 // can't show (bookmarks of a PDF without any) stays hidden but remembered
 void SetSidebarVisibility(MainWindow* win, bool topVisible, bool bottomVisible, SidebarResizeFrame resizeFrame) {
     if (gPluginMode || !CanAccessDisk()) {
@@ -9718,7 +9718,7 @@ void SetSidebarVisibility(MainWindow* win, bool topVisible, bool bottomVisible, 
     }
 
     // TODO: make this a per-window setting as well?
-    gSettings->showFavorites = requestedBottom;
+    gSettings->showSidebarBottom = requestedBottom;
 
     if (win->sidebarHidden) {
         topVisible = middleVisible = bottomVisible = false;
@@ -9746,7 +9746,7 @@ void SetSidebarVisibility(MainWindow* win, bool topVisible, bool bottomVisible, 
 
 // Sets the top panel; the bottom panel (favorites) keeps its app-wide setting.
 void SetTocVisibility(MainWindow* win, bool tocVisible, SidebarResizeFrame resizeFrame) {
-    SetSidebarVisibility(win, tocVisible, gSettings->showFavorites, resizeFrame);
+    SetSidebarVisibility(win, tocVisible, gSettings->showSidebarBottom, resizeFrame);
 }
 
 constexpr const char* kUserLangStr = "${userlang}";

@@ -49,7 +49,7 @@ constexpr float kSigDlgEditPadDy = 6;
 void OnTabSignaturesChecked(MainWindow* win) {
     WindowTab* tab = win->CurrentTab();
     if (tab && tab->sidebarContent == SidebarContent::Signatures) {
-        SetSidebarVisibility(win, tab->showToc, gSettings->showFavorites);
+        SetSidebarVisibility(win, tab->showToc, gSettings->showSidebarBottom);
     }
     AppShellSyncCanvasSize(win);
     AppShellInvalidate(win);

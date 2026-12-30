@@ -664,7 +664,8 @@ struct CodexBuild {
     // Codex sandbox mode: 0=read-only, 1=workspace-write,
     // 2=danger-full-access
     int sandbox;
-    // if true, pass --dangerously-bypass-approvals-and-sandbox to Codex
+    // if true, bypass both approvals and the sandbox, overriding
+    // CodexBuild.Sandbox
     bool skipSandbox;
     // background color of the OpenAI Codex chat panel
     ParsedColor bgColor;
@@ -1122,9 +1123,10 @@ struct Settings {
     // their width, like Acrobat's Line Weights turned off. Only on screen.
     // Toggle with CmdToggleLineWeights
     bool showLineWeights;
-    // on-screen stroke width when ShowLineWeights is true. 1 draws
-    // one-pixel lines, 10 keeps the original widths and 2 to 9 blend the
-    // two. Printing and export keep the original widths
+    // on-screen stroke width when ShowLineWeights is true. 1 turns off
+    // ShowLineWeights for one-pixel lines, 10 keeps the original widths
+    // and 2 to 9 blend the two. Printing and export keep the original
+    // widths
     int lineWeightLevel;
     // list of handlers for selected text, shown in context menu when text
     // selection is active. See [docs for more
@@ -1192,8 +1194,9 @@ struct Settings {
     // Show the document history as a grid of page previews (thumbnails) or
     // one row per file (list).
     Str homePageViewMode;
-    // Home page previews. legacy crops the top of the first page to 212 by
-    // 150 pixels. full fits the first page into 150 by 212 pixels.
+    // New installations use full. Upgrades keep legacy unless a preview
+    // type was already chosen. legacy crops the top of the first page to
+    // 212 by 150 pixels. full fits the first page into 150 by 212 pixels.
     // lastread fits the last page viewed and updates it when you close the
     // document. Changing this setting rebuilds previews for available
     // files in the background.
@@ -1216,10 +1219,10 @@ struct Settings {
     Str toolbar;
     // Position of the pinned or floating toolbar.
     Str toolbarPosition;
-    // where Toggle Page Info (i) shows the page information: notification
-    // (or legacy), a tip over the document; bottom, a bar below the
-    // document with more about the file and the page; bottom-overlay, the
-    // same bar drawn over the bottom of the document
+    // where Toggle Page Info (i) shows the page information: notification,
+    // a tip over the document; bottom, a bar below the document with more
+    // about the file and the page; bottom-overlay, the same bar drawn over
+    // the bottom of the document
     Str pageInfoLocation;
     // scrollbar mode: windows (standard Windows scrollbar), smart (overlay
     // scrollbar with auto-hide), overlay (always visible overlay
@@ -1265,8 +1268,8 @@ struct Settings {
     // which built-in buttons the selection toolbar has and in what order,
     // e.g. CmdCopySelection | CmdCreateAnnotHighlight. | or Separator
     // inserts a separator. Leave a button out to hide it. Empty (the
-    // default) is the standard set. SelectionHandlers with
-    // SelectToolbarNameOrSvg still come last
+    // default) is the standard set. Use | alone for no built-in buttons.
+    // SelectionHandlers with SelectToolbarNameOrSvg still come last
     Str selectionToolbarLayout;
     // target language of Translate Selection, as an English language name
     // such as Korean. Translate Selection also saves the language picked
@@ -1480,12 +1483,9 @@ struct Settings {
     // if true, doesn't offer to download the caj2pdf converter. CAJ files
     // open only if it's already downloaded
     bool noCaj2pdfConverterDownload;
-    // If true, sort the home page by how often files are opened, giving
-    // more weight to recent opens. If false, use HomePageSortBy.
-    bool homePageSortByFrequentlyRead;
-    // Sort the home page by the most recent opening (opened) or closing
-    // (closed) of each file. HomePageSortByFrequentlyRead takes
-    // precedence.
+    // Sort the home page by when you last opened each file (opened), when
+    // you last closed it (closed), or how often you open it, giving more
+    // weight to recent opens (frequency).
     Str homePageSortBy;
     // If true, automatically reload an open document when its file changes
     // on disk.
@@ -1559,26 +1559,21 @@ struct Settings {
     // legacy bool for toolbar, only read from a settings file without
     // Toolbar (internal; use Toolbar instead)
     bool showToolbar;
-    // Open Find with the results docked to the left of the document. Takes
-    // precedence over SearchUIFloating. Each tab remembers its own choice.
-    bool searchUISidebar;
-    // If true, Find opens in a floating window with a results list by
-    // default. Each tab remembers its own choice.
-    bool searchUIFloating;
+    // Open Find in a compact bar (compact), a floating window with results
+    // (floating) or a docked results panel (sidebar). Each tab remembers
+    // its own choice.
+    Str searchUI;
     // If true, show the bottom sidebar panel. SidebarBottomView selects
     // its contents.
-    bool showFavorites;
+    bool showSidebarBottom;
     // if true, and the sidebar's top and bottom panels are visible, show a
     // middle panel between them with the view neither of them shows
     bool showSidebarMiddle;
-    // if true, favorites within each file are sorted alphabetically by
-    // name (or page label); if false (the default), they are sorted by
-    // page number
-    bool sortFavoritesByName;
-    // if true, favorites within each file keep the order set in Edit
-    // Favorites and new ones are added at the end; set by moving a
-    // favorite there, cleared by Sort By Name
-    bool favoritesManualOrder;
+    // Sort favorites within each file by page number (page) or
+    // alphabetically by name or page label (name). Moving a favorite in
+    // Edit Favorites switches to manual order and adds new favorites at
+    // the end.
+    Str favoritesOrder;
     // if true, show the table of contents (Bookmarks) sidebar when the
     // document has one
     bool showToc;
@@ -1654,9 +1649,6 @@ struct Settings {
     // if true, draw a focus ring around the document when it has keyboard
     // focus (Tab to the page area)
     bool showDocumentFocusIndicator;
-    // if true, show a tip when hovering an annotation (e.g. "Highlight
-    // annotation. Ctrl+click to edit.")
-    bool showAnnotationNotification;
     // if true, open the Find Annotation window when opening a PDF that has
     // annotations to list
     bool showAnnotationWindowOnOpen;
