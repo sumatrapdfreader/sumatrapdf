@@ -233,7 +233,6 @@ const CommandInfo gCommands[] = {
     {CmdStopReadAloud, "CmdStopReadAloud\0", StrL("Stop Reading")},
     {CmdReadAloudFromTopPage, "CmdReadAloudFromTopPage\0", StrL("Start Reading from Top")},
     {CmdReadAloudSelection, "CmdReadAloudSelection\0", StrL("Start Reading Selection")},
-    {CmdToggleToolbarShowReadAloud, "CmdToggleToolbarShowReadAloud\0", StrL("Read Aloud: Show in Toolbar")},
     {CmdRemoveDeletedFilesFromHistory, "CmdRemoveDeletedFilesFromHistory\0", StrL("Remove Deleted Files from History")},
     {CmdNavigateTableOfContents, "CmdNavigateTableOfContents\0", StrL("Navigate Table of Contents")},
     {CmdDebugToggleRenderInfo, "CmdDebugToggleRenderInfo\0", StrL("Render Queue Info")},
@@ -616,7 +615,6 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleWindowsPreviewer, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleWindowsSearchFilter, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleReadAloud, kCmdArgState, CommandArg::Type::Bool}, // default
-    {CmdToggleToolbarShowReadAloud, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleEngineeringDrawingEnhance, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdTogglePreservePdfImages, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleFavoritesSort, kCmdArgState, CommandArg::Type::Bool}, // default

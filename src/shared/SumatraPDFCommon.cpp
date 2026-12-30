@@ -1894,9 +1894,6 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleReadingBarInvert:
             on = gSettings->readingBar.invert;
             return true;
-        case CmdToggleToolbarShowReadAloud:
-            on = gSettings->toolbarShowReadAloud;
-            return true;
         case CmdToggleFilePicker:
             on = FilePickerIsSumatraPDF();
             return true;

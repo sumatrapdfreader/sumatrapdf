@@ -2500,13 +2500,6 @@ const globalPrefs: Field[] = [
       "the standard layout. Buttons you added yourself (see Shortcuts) still come last",
   ).ver("3.7"),
   field(
-    "ToolbarShowReadAloud",
-    Bool,
-    false,
-    "if true, the toolbar has a Read Aloud button (with a drop-down for voice, speed and " +
-      "what to read). Read Aloud is still reachable from the Read Aloud menu when this is false",
-  ).ver("3.7"),
-  field(
     "ToolbarSize",
     Int,
     18,
@@ -3071,7 +3064,6 @@ const globalPrefsLayout = [
   "FlashFindMatch",
   "FastScrollOverScrollbar",
   "PreventSleepInFullscreen",
-  "ToolbarShowReadAloud",
   "DisableAntiAlias",
   "DisableAutoLinks",
   "UseSysColors",

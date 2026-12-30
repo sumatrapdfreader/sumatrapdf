@@ -815,10 +815,6 @@ static void BuildReadAloudMenuItems(MenuModel* menu, MainWindow* win, bool inclu
         TempStr label = ReadAloudSpeedLabelTemp(ReadAloudSpeedAt(i));
         MenuAppendItem(speedMenu, label, CmdTtsSpeedFirst + i, true, i == currIdx);
     }
-
-    MenuAppendSeparator(menu);
-    MenuAppendItem(menu, Tr("Show in Toolbar"), CmdToggleToolbarShowReadAloud, true,
-                   gSettings && gSettings->toolbarShowReadAloud);
 }
 
 [[maybe_unused]] static TempStr ReadAloudMenuRowsTemp(MenuModel* menu) {

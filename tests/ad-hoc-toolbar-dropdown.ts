@@ -29,7 +29,7 @@ const SETTINGS = `UiLanguage = en
 CheckForUpdates = false
 RestoreSession = false
 RememberOpenedFiles = false
-ToolbarShowReadAloud = true
+ToolbarCustomLayout = CmdOpenFile PageInfo CmdToggleReadAloud
 `;
 
 // menus are top-level windows of the well-known menu class

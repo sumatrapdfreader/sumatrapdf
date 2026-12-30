@@ -226,7 +226,6 @@ enum {
     CmdStopReadAloud = 420,
     CmdReadAloudFromTopPage = 421,
     CmdReadAloudSelection = 422,
-    CmdToggleToolbarShowReadAloud = 423,
     CmdRemoveDeletedFilesFromHistory = 424,
     CmdNavigateTableOfContents = 425,
     CmdDebugToggleRenderInfo = 426,

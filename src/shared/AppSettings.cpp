@@ -72,6 +72,7 @@
 #include "SessionStateCommon.h"
 #endif
 #include "AppSettings.h"
+#include "ToolbarCommon.h"
 #include "MouseMode.h"
 void ReloadSettingsUpdateWindows();
 #if defined(SUMATRA_NG)
@@ -180,7 +181,8 @@ static bool MigrateDocumentColorsFollowThemeSetting(Str prefsData) {
     return false;
 }
 
-static constexpr SeqStrings kObsoleteSettings = "ShowMenubarWithTabs\0SidebarOnRight\0CustomAI.IncludeCurrentPage\0";
+static constexpr SeqStrings kObsoleteSettings =
+    "ShowMenubarWithTabs\0SidebarOnRight\0CustomAI.IncludeCurrentPage\0ToolbarShowReadAloud\0";
 
 // 3.6 had only the ShowToolbar bools. Toolbar and Fullscreen.Toolbar have
 // defaults, so whether the file sets them has to be checked in the file (#6714).
@@ -190,6 +192,11 @@ static bool MigrateWindowLayoutSettings(Str prefsData) {
         return false;
     }
     bool migrated = false;
+    Str showReadAloud = root->GetValue(StrL("ToolbarShowReadAloud"));
+    if (!str::IsNull(showReadAloud)) {
+        MigrateReadAloudToolbar(ParseSettingBool(showReadAloud));
+        migrated = true;
+    }
     Str oldSide = root->GetValue(StrL("SidebarOnRight"));
     if (!str::IsNull(oldSide)) {
         if (str::IsNull(root->GetValue(StrL("SidebarOnOppositeSide")))) {

@@ -233,7 +233,7 @@ const commandsRaw = [
     "CmdStopReadAloud", "Stop Reading",
     "CmdReadAloudFromTopPage", "Start Reading from Top",
     "CmdReadAloudSelection", "Start Reading Selection",
-    "CmdToggleToolbarShowReadAloud", "Read Aloud: Show in Toolbar",
+    "", "removed: CmdToggleToolbarShowReadAloud",
     "CmdRemoveDeletedFilesFromHistory", "Remove Deleted Files from History",
     "CmdNavigateTableOfContents", "Navigate Table of Contents",
     "CmdDebugToggleRenderInfo", "Render Queue Info",

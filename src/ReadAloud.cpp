@@ -709,13 +709,6 @@ static void BuildReadAloudMenuItems(HMENU menu, MainWindow* win, bool includeCur
         }
         AppendMenuW(menu, MF_POPUP | MF_STRING, (UINT_PTR)speedMenu, CWStrTemp(Tr("Speed")));
     }
-
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    UINT showFlags = MF_STRING;
-    if (gSettings->toolbarShowReadAloud) {
-        showFlags |= MF_CHECKED;
-    }
-    AppendMenuW(menu, showFlags, CmdToggleToolbarShowReadAloud, CWStrTemp(Tr("Show in Toolbar")));
 }
 
 void RebuildReadAloudMenu(MainWindow* win, HMENU menu, bool includeCursorItem, bool canReadFromCursor) {
@@ -759,13 +752,7 @@ void ShowTtsVoiceMenu(MainWindow* win, Rect buttonScreen) {
     ToolbarNoteDropdownClosed();
 
     DestroyMenu(menu);
-    if (selected == 0) {
-        return;
+    if (selected != 0) {
+        HandleReadAloudMenuCommand(win, (int)selected);
     }
-    // the menu also carries real Cmd* ids (Show In Toolbar), which
-    // HandleReadAloudMenuSelection knows nothing about - let the frame have them
-    if (HandleReadAloudMenuCommand(win, (int)selected)) {
-        return;
-    }
-    HwndSendCommand(win->hwndFrame, (int)selected);
 }

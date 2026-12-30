@@ -117,7 +117,6 @@ HelpTheme = app
 DocumentColorsFollowTheme = off
 TocDy = 0
 SidebarMiddleDy = 0
-ToolbarShowReadAloud = false
 ToolbarSize = 18
 TreeFontName = automatic
 TreeFontSize = 0

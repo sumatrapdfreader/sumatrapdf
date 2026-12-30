@@ -6908,19 +6908,6 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             }
             break;
 
-        case CmdToggleToolbarShowReadAloud: {
-            bool show = !gSettings->toolbarShowReadAloud;
-            if (GetCommandArg(cmd, kCmdArgState)) {
-                show = GetCommandBoolArg(cmd, kCmdArgState, true);
-            }
-            gSettings->toolbarShowReadAloud = show;
-            for (MainWindow* w : gWindows) {
-                ToolbarUpdateStateForWindow(w, true);
-            }
-            ScheduleSaveSettings();
-            break;
-        }
-
         case CmdGoToNextPage:
         case CmdGoToPrevPage: {
             if (!win->IsDocLoaded()) {

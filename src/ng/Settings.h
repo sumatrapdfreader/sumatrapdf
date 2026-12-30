@@ -1708,10 +1708,6 @@ struct Settings {
     // if true, prevents the screen from turning off when in fullscreen or
     // presentation mode
     bool preventSleepInFullscreen;
-    // if true, the toolbar has a Read Aloud button (with a drop-down for
-    // voice, speed and what to read). Read Aloud is still reachable from
-    // the Read Aloud menu when this is false
-    bool toolbarShowReadAloud;
     // if true, render MuPDF-based documents (PDF, XPS, DjVu, EPUB etc.)
     // without anti-aliasing, giving sharper but jagged edges
     bool disableAntiAlias;

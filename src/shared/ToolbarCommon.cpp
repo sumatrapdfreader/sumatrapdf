@@ -471,7 +471,6 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {gIconNavigateForward, CmdNavigateForward, TrN("Forward")},
     {nullptr, 0, {}}, // separator
     {gIconOcr, CmdToggleAutoOcr, TrN("Auto OCR")},
-    {gIconSpeak, CmdToggleReadAloud, TrN("Read Aloud")},
     {nullptr, 0, {}}, // separator
     {gIconLayoutContinuous, CmdZoomFitWidthAndContinuous, TrN("Fit Width and Show Pages Continuously")},
     {gIconLayoutSinglePage, CmdZoomFitPageAndSinglePage, TrN("Fit a Single Page")},
@@ -491,6 +490,7 @@ constexpr int kButtonsCount = dimof(gToolbarButtons);
 
 // built-in buttons that are only on the toolbar when ToolbarCustomLayout lists them
 static ToolbarButtonInfo gOptionalToolbarButtons[] = {
+    {gIconSpeak, CmdToggleReadAloud, TrN("Read Aloud")},
     {gIconHomeThumbnails, CmdAllTools, TrN("All Tools")},
     {gIconMatchCase, CmdFindReplace, TrN("Find and Replace")},
     {gIconAnnotRedact, CmdFindRedact, TrN("Find and Redact")},
@@ -510,6 +510,13 @@ ToolbarButtonInfo gLayoutButtons[kMaxLayoutButtons];
 static Str gLayoutParsedFrom;
 
 bool gLayoutParsed = false;
+
+static void SplitToolbarLayout(StrVec* names, Str setting) {
+    // Commas and semicolons are also accepted as separators between names.
+    TempStr normalized = str::ReplaceTemp(setting, StrL(","), StrL(" "));
+    normalized = str::ReplaceTemp(normalized, StrL(";"), StrL(" "));
+    Split(names, normalized, StrL(" "), true);
+}
 
 // Work out which built-in buttons the toolbar has, and in which order. Empty
 // ToolbarCustomLayout (the default) means the standard layout; otherwise the
@@ -542,11 +549,8 @@ void PopulateToolbarLayout() {
         return;
     }
 
-    // commas and semicolons are a natural way to write a list, so accept them
-    TempStr normalized = str::ReplaceTemp(setting, StrL(","), StrL(" "));
-    normalized = str::ReplaceTemp(normalized, StrL(";"), StrL(" "));
     StrVec names;
-    Split(&names, normalized, StrL(" "), true);
+    SplitToolbarLayout(&names, setting);
     for (Str name : names) {
         Str tok = name;
         str::TrimWSInPlace(tok, str::TrimOpt::Both);
@@ -784,6 +788,39 @@ TempStr CustomizeToolbarLayoutTemp(CustomizeToolbarModel* m) {
     return ToStrTemp(out);
 }
 
+// 3.7 pre-releases listed Read Aloud by default but also required a separate
+// opt-in. Preserve the buttons that were visible when retiring that switch (#6817).
+void MigrateReadAloudToolbar(bool show) {
+    Str& layout = gSettings->toolbarCustomLayout;
+    if (str::IsEmptyOrWhiteSpace(layout)) {
+        if (show) {
+            CustomizeToolbarModel m;
+            DefaultToolbarItems(m.toolbar);
+            m.toolbarSel = VecFind(m.toolbar, (int)CmdToggleAutoOcr);
+            CustomizeToolbarInsert(&m, CmdToggleReadAloud);
+            str::ReplaceWithCopy(&layout, CustomizeToolbarLayoutTemp(&m));
+        }
+        return;
+    }
+    if (show) {
+        return; // respect an explicit layout, including one that omitted the button
+    }
+    StrVec names;
+    SplitToolbarLayout(&names, layout);
+    int n = len(names);
+    for (int i = n - 1; i >= 0; i--) {
+        Str name = names[i];
+        str::TrimWSInPlace(name, str::TrimOpt::Both);
+        if (GetCommandIdByName(name) == CmdToggleReadAloud) {
+            names.RemoveAt(i);
+        }
+    }
+    if (len(names) != n) {
+        // As in CustomizeToolbarLayoutTemp, "|" represents an empty toolbar.
+        str::ReplaceWithCopy(&layout, names.IsEmpty() ? StrL("|") : JoinTemp(&names, StrL(" ")));
+    }
+}
+
 void CustomizeToolbarApply(CustomizeToolbarModel* m) {
     TempStr layout = CustomizeToolbarLayoutTemp(m);
     logf("CustomizeToolbarApply: '%s'\n", layout);
@@ -930,8 +967,7 @@ bool IsCmdAvailable(MainWindow* win, int cmdId, AppCommandCtx* ctx) {
         case CmdFindToggleWildcards:
             return win->AsFixed() && NeedsFindUI(win);
         case CmdToggleReadAloud:
-            // opt-in: the button and its drop-down only show if asked for
-            return TtsIsAvailable() && gSettings->toolbarShowReadAloud;
+            return TtsIsAvailable();
         case PageInfoId:
             return true;
     }

@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
+import { IS_WIN } from "./host.ts";
 import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 import { sleep } from "./winapi.ts";
@@ -21,7 +22,7 @@ const kWaitMs = 10_000 * SLOW_BUILD_FACTOR;
 // the standard toolbar as the dialog lists it (tests/issue-5095.ts has the same)
 const DEFAULT_LAYOUT =
   "CmdOpenFile CmdPrint | PageInfo CmdGoToPrevPage CmdGoToNextPage | " +
-  "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr CmdToggleReadAloud | " +
+  "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr | " +
   "CmdZoomFitWidthAndContinuous CmdZoomFitPageAndSinglePage CmdRotateLeft CmdRotateRight " +
   "CmdZoomOut CmdZoomCustom CmdZoomIn | CmdFindFirst | CmdToggleEditPDF";
 
@@ -83,7 +84,7 @@ async function openDialog(client: ControlClient): Promise<DlgState> {
 // visible toolbar buttons, in order, by command name
 async function toolbarCmds(client: ControlClient): Promise<string[]> {
   const byId = new Map<number, string>();
-  for (const name of DEFAULT_LAYOUT.split(" ").concat(["CmdToggleSidebar"])) {
+  for (const name of DEFAULT_LAYOUT.split(" ").concat(["CmdToggleSidebar", "CmdToggleReadAloud"])) {
     if (name.startsWith("Cmd")) {
       byId.set(cmdId(name), name);
     }
@@ -158,6 +159,38 @@ function expectEq(got: string, want: string, what: string): void {
   }
 }
 
+// Older 3.7 builds required both the button and a separate switch (#6817).
+async function checkReadAloudMigration(pdf: string) {
+  const withButton = DEFAULT_LAYOUT.replace("CmdToggleAutoOcr", "CmdToggleAutoOcr CmdToggleReadAloud");
+  for (const [show, layout, want] of [
+    [false, "", ""],
+    [true, "", withButton],
+    [true, "CmdOpenFile", "CmdOpenFile"],
+    [true, "CmdToggleReadAloud CmdOpenFile", "CmdToggleReadAloud CmdOpenFile"],
+    [false, "CmdOpenFile,CmdReadAloud;CmdPrint CmdToggleReadAloud", "CmdOpenFile CmdPrint"],
+    [false, "CmdToggleReadAloud", "|"],
+  ] as const) {
+    const dir = writeAppdata(
+      "customize-toolbar-migration",
+      `RestoreSession = false\nCheckForUpdates = false\nToolbarShowReadAloud = ${show}\nToolbarCustomLayout = ${layout}\n`,
+    );
+    const { proc, client } = await launchControlled(["-appdata", dir, pdf], { saveSettings: true });
+    try {
+      await client.waitForRenderIdle();
+      const st = await openDialog(client);
+      expectEq(st.toolbar.join(" "), want || DEFAULT_LAYOUT, `migrating show=${show}, layout='${layout}'`);
+      await dlg(client, "cancel");
+      await waitSaved(dir, want, "after migration");
+      if (/^\s*ToolbarShowReadAloud\s*=/im.test(readFileSync(join(dir, "SumatraPDF-settings.txt"), "utf8"))) {
+        throw new Error("customize-toolbar: old Read Aloud switch survived migration");
+      }
+    } finally {
+      client.close();
+      await killAndWait(proc);
+    }
+  }
+}
+
 export async function testit(): Promise<void> {
   const pdf = tmpPath("customize-toolbar.pdf");
   writeFileSync(
@@ -169,6 +202,7 @@ export async function testit(): Promise<void> {
     ]),
     "latin1",
   );
+  await checkReadAloudMigration(pdf);
   const appdata = writeAppdata(
     "customize-toolbar-appdata",
     ["UiLanguage = en", "RestoreSession = false", "ShowStartPage = false", "CheckForUpdates = false"].join("\n"),
@@ -186,7 +220,14 @@ export async function testit(): Promise<void> {
     let st = await openDialog(client);
     expectEq(st.toolbar.join(" "), DEFAULT_LAYOUT, "the dialog's toolbar list");
     expectEq(st.layout, "", "the default layout's value");
-    for (const name of ["|", "CmdGoToPrevChapter", "CmdGoToNextChapter", "CmdToggleSidebar", "CmdToggleAIChat"]) {
+    for (const name of [
+      "|",
+      "CmdGoToPrevChapter",
+      "CmdGoToNextChapter",
+      "CmdToggleSidebar",
+      "CmdToggleAIChat",
+      "CmdToggleReadAloud",
+    ]) {
       if (!st.available.includes(name)) {
         throw new Error(`customize-toolbar: '${name}' is not among the available buttons: ${st.available.join(" ")}`);
       }
@@ -194,6 +235,20 @@ export async function testit(): Promise<void> {
     if (st.available.includes("CmdPrint")) {
       throw new Error("customize-toolbar: Print is available although it is on the toolbar");
     }
+
+    // Adding the button is sufficient on Windows, where TTS is always available.
+    await mustDlg(client, "selavail", st.available.indexOf("CmdToggleReadAloud"));
+    st = await mustDlg(client, "add");
+    await mustDlg(client, "apply");
+    await waitSaved(appdata, st.layout, "after adding Read Aloud");
+    if (IS_WIN) {
+      await waitToolbar(client, "Read Aloud stayed hidden", (c) => c.includes("CmdToggleReadAloud"));
+    }
+    await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdToggleReadAloud"));
+    await mustDlg(client, "remove");
+    await mustDlg(client, "apply");
+    await waitToolbar(client, "Read Aloud stayed visible", (c) => c.join() === before.join());
+    await waitSaved(appdata, "", "after removing Read Aloud");
 
     // Cancel throws the changes away
     await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdOpenFile"));
@@ -218,7 +273,7 @@ export async function testit(): Promise<void> {
     st = await mustDlg(client, "add");
     const want =
       "CmdOpenFile CmdToggleSidebar | PageInfo CmdGoToPrevPage CmdGoToNextPage | " +
-      "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr CmdToggleReadAloud | " +
+      "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr | " +
       "CmdZoomFitWidthAndContinuous CmdZoomFitPageAndSinglePage CmdRotateLeft CmdRotateRight " +
       "CmdZoomOut CmdZoomCustom CmdFindFirst CmdZoomIn | | CmdToggleEditPDF";
     expectEq(st.layout, want, "the layout after Remove / Move Up / Add");

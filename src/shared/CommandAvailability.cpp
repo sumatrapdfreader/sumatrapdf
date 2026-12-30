@@ -562,8 +562,6 @@ bool CommandChangesEnforcedSetting(int cmdId) {
         case CmdToggleToolbar:
         case CmdSetToolbarMode:
             return IsSettingEnforced(&gSettings->toolbar);
-        case CmdToggleToolbarShowReadAloud:
-            return IsSettingEnforced(&gSettings->toolbarShowReadAloud);
         default:
             return false;
     }
@@ -1309,10 +1307,6 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (groupCmdId == CmdToggleSidebar) {
         return (ctx.hasSidebarToc || ctx.isFixedPage) ? CommandVisibility::Show
                                                       : MapForSurface(CommandVisibility::Disable, surface);
-    }
-
-    if (cmdId == CmdToggleToolbarShowReadAloud && !ctx.ttsAvailable) {
-        return CommandVisibility::Hide;
     }
 
     if (cmdId == CmdToggleReadAloud || cmdId == CmdReadAloudFromTopPage || cmdId == CmdReadAloudSelection ||
