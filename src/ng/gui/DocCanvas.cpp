@@ -1503,6 +1503,9 @@ static void CanvasOnMouseWheel(MainWindow* win, int delta, bool isCtrl, bool isS
         AppShellSuppressAltMenu(win);
     }
 
+    if (vScroll && !isAlt && ParagraphFocusWheel(win, delta)) {
+        return;
+    }
     // orig: run the next-file-in-folder tip after any vertical wheel handling
     struct VerticalScrollIntentGuard {
         MainWindow* win = nullptr;

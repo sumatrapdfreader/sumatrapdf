@@ -522,6 +522,7 @@ const CommandInfo gCommands[] = {
     {CmdStartSlideshow, "CmdStartSlideshow\0", StrL("Start Slideshow...")},
     {CmdTabOverview, "CmdTabOverview\0", StrL("Open Tabs Overview")},
     {CmdRenameTab, "CmdRenameTab\0", StrL("Rename Tab...")},
+    {CmdToggleParagraphFocus, "CmdToggleParagraphFocus\0", StrL("Paragraph Focus")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -669,6 +670,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleStackedSplit, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleVerticalTabs, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleInkHighlight, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleParagraphFocus, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

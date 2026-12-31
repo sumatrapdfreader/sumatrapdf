@@ -1353,7 +1353,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             return CommandVisibility::Hide;
         }
     }
-    if (cmdId == CmdToggleReadingBar || cmdId == CmdToggleReadingBarInvert) {
+    if (cmdId == CmdToggleParagraphFocus || cmdId == CmdToggleReadingBar || cmdId == CmdToggleReadingBarInvert) {
         if (!ctx.isFixedPage) {
             return CommandVisibility::Hide;
         }

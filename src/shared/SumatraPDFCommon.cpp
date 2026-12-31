@@ -1949,6 +1949,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleReadMode:
             on = tab && tab->IsReadMode();
             return true;
+        case CmdToggleParagraphFocus:
+            on = ParagraphFocusOn(win);
+            return true;
         case CmdToggleReadingBar:
             on = ReadingBarIsOn(win);
             return true;

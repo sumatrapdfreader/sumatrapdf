@@ -913,6 +913,7 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     MenuSetChecked(win->menu, CmdToggleStackedSplit, SplitChecked(win, CmdToggleStackedSplit));
     MenuSetChecked(win->menu, CmdToggleVerticalTabs, UseVerticalTabs());
     MenuSetChecked(win->menu, CmdToggleReadMode, win->CurrentTab() && win->CurrentTab()->IsReadMode());
+    MenuSetChecked(win->menu, CmdToggleParagraphFocus, ParagraphFocusOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);
     MenuSetChecked(win->menu, CmdToggleNightLight, gSettings && gSettings->fixedPageUI.nightLight);

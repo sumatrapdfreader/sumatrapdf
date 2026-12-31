@@ -528,6 +528,7 @@ const commandsRaw = [
     "CmdStartSlideshow", "Start Slideshow...",
     "CmdTabOverview", "Open Tabs Overview",
     "CmdRenameTab", "Rename Tab...",
+    "CmdToggleParagraphFocus", "Paragraph Focus",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

@@ -11,6 +11,9 @@ struct Gfx;
 
 WindowTab* CurrentDocTab(MainWindow* win);
 void ReadingBarToggle(MainWindow*);
+void ToggleParagraphFocus(MainWindow*);
+bool ParagraphFocusOn(MainWindow*);
+bool ParagraphFocusWheel(MainWindow*, int delta);
 void ReadingBarToggleInvert(MainWindow*);
 void ReadingBarHide(MainWindow*);
 void ReadingBarForgetTab(WindowTab*);

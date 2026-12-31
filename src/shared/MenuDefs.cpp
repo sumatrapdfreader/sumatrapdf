@@ -550,6 +550,7 @@ MenuDef menuDefView[] = {
     {TrN("Switch Split Pane"), CmdSwitchSplitPane},
     {TrN("Close Split View"), CmdCloseSplitView},
     {TrN("Compare"), menuDefCompare},
+    {TrN("Paragraph Focus"), CmdToggleParagraphFocus},
     {
         TrN("Read&ing Bar"),
         CmdToggleReadingBar,

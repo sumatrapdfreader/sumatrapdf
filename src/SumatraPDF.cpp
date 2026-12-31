@@ -12068,6 +12068,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ToggleReadMode(win);
             break;
 
+        case CmdToggleParagraphFocus:
+            ToggleParagraphFocus(win);
+            break;
+
         case CmdToggleReadingBar:
             ReadingBarToggle(win);
             break;

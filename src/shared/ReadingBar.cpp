@@ -10,6 +10,7 @@
 #include "gui/Gfx.h"
 #endif
 
+#include "base/GuessFileType.h"
 #include "gui/Dpi.h"
 #include "gui/UIModels.h"
 
@@ -19,10 +20,13 @@
 #include "DocController.h"
 #include "EngineBase.h"
 #include "DisplayModel.h"
+#include "EngineAll.h"
+#include "TextSelection.h"
 #include "FindBar.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "MainWindow.h"
+#include "Selection.h"
 #include "SumatraPDF.h"
 #if defined(SUMATRA_NG)
 #include "gui/AppShell.h"
@@ -66,6 +70,20 @@ static WindowTab* ActiveBarTab(MainWindow* win) {
         return nullptr;
     }
     return tab;
+}
+
+bool ParagraphFocusOn(MainWindow* win) {
+    auto* tab = CurrentDocTab(win);
+    return tab && tab->AsFixed() && tab->readingBar.focusPage > 0;
+}
+
+static Rect FocusRect(WindowTab* tab) {
+    auto& bar = tab->readingBar;
+    auto* dm = tab->AsFixed();
+    if (!dm->ValidPageNo(bar.focusPage) || !dm->PageShown(bar.focusPage)) {
+        return {};
+    }
+    return dm->CvtToScreen(bar.focusPage, bar.paragraphs[bar.focusIndex]);
 }
 
 static int HeightPx() {
@@ -156,6 +174,164 @@ static void InvalidateCanvas(MainWindow* win) {
     }
 }
 
+// Use the document's text blocks, interleaving figures at their position in
+// the reading order. Never decode the image data just to move the highlight.
+static void FocusBlocks(EngineBase* engine, int page, Vec<RectF>& blocks) {
+    VecReset(blocks);
+    StyledPage p;
+    if (!engine->HasOcrText(page) && EngineMupdfGetStyledPage(engine, page, p, StyledImages::Bounds)) {
+        int image = 0;
+        bool figure = false;
+        for (int i = 0; i < len(p.spans);) {
+            const auto& first = p.spans[i];
+            while (image < len(p.images) && p.images[image].block < first.block) {
+                VecAppend(blocks, p.images[image++].box);
+                figure = true;
+            }
+            RectF box = first.lineBox;
+            do {
+                box = box.Union(p.spans[i++].lineBox);
+            } while (i < len(p.spans) && p.spans[i].block == first.block);
+            if (figure && box.y >= VecLast(blocks).Bottom() - first.size &&
+                box.y < VecLast(blocks).Bottom() + 2 * first.size && box.dy < 5 * first.size &&
+                box.x < VecLast(blocks).Right() && box.Right() > VecLast(blocks).x) {
+                VecLast(blocks) = VecLast(blocks).Union(box);
+            } else if (!box.IsEmpty()) {
+                VecAppend(blocks, box);
+            }
+            figure = false;
+        }
+        while (image < len(p.images)) {
+            VecAppend(blocks, p.images[image++].box);
+        }
+    }
+    if (len(blocks) > 0) {
+        return;
+    }
+    // OCR and engines without structured text: join nearby, aligned lines.
+    int n = 0;
+    Rect* coords = nullptr;
+    engine->GetTextForPage(page, &n, &coords);
+    for (int i = 0; coords && i < n;) {
+        Rect line;
+        while (i < n && (coords[i].x || coords[i].dx)) {
+            line = line.IsEmpty() ? coords[i] : line.Union(coords[i]);
+            ++i;
+        }
+        ++i;
+        if (line.IsEmpty()) {
+            continue;
+        }
+        RectF r = ToRectF(line);
+        if (len(blocks)) {
+            RectF& prev = VecLast(blocks);
+            if (r.y >= prev.Bottom() - r.dy / 2 && r.y < prev.Bottom() + r.dy * 0.6f && fabsf(r.x - prev.x) < r.dy) {
+                prev = prev.Union(r);
+                continue;
+            }
+        }
+        VecAppend(blocks, r);
+    }
+    if (len(blocks) == 0) {
+        // Step across a blank or scanned page without scanning ahead on the UI thread.
+        VecAppend(blocks, engine->PageMediabox(page));
+    }
+}
+
+static void MoveFocus(MainWindow* win, int dir) {
+    auto* tab = CurrentDocTab(win);
+    auto* dm = tab->AsFixed();
+    auto& b = tab->readingBar;
+    int page = b.focusPage;
+    int next = b.focusIndex + dir;
+    if (!page || !dm->ValidPageNo(page) || !dm->PageVisible(page)) {
+        page = dm->CurrentPageNo();
+        dir = 0;
+    } else if (next < 0 || next >= len(b.paragraphs)) {
+        page += dir;
+    }
+    if (!dm->ValidPageNo(page)) {
+        return;
+    }
+    if (!dir || page != b.focusPage) {
+        FocusBlocks(dm->GetEngine(), page, b.paragraphs);
+        b.focusPage = page;
+        next = dir < 0 ? len(b.paragraphs) - 1 : 0;
+        if (!dir) {
+            for (int i = 0; i < len(b.paragraphs); i++) {
+                if (!dm->CvtToScreen(page, b.paragraphs[i]).Intersect(CanvasRect(win)).IsEmpty()) {
+                    next = i;
+                    break;
+                }
+            }
+        }
+    }
+    b.focusIndex = next;
+    if (!dm->PageShown(page)) {
+        dm->GoToPage(page, false);
+    }
+    dm->ScrollScreenToRect(page, FocusRect(tab));
+    InvalidateCanvas(win);
+}
+
+void ToggleParagraphFocus(MainWindow* win) {
+    auto* tab = CurrentDocTab(win);
+    if (!tab || !tab->AsFixed()) {
+        return;
+    }
+    if (ParagraphFocusOn(win)) {
+        ReadingBarHide(win);
+        return;
+    }
+    if (tab->readingBar.on) {
+        ReadingBarHide(win);
+    }
+    MoveFocus(win, 0);
+}
+
+bool ParagraphFocusWheel(MainWindow* win, int delta) {
+    if (!ParagraphFocusOn(win)) {
+        return false;
+    }
+    auto& wheel = CurrentDocTab(win)->readingBar.focusWheel;
+    wheel += delta;
+    if (abs(wheel) >= 120) {
+        MoveFocus(win, wheel < 0 ? 1 : -1);
+        wheel %= 120;
+    }
+    return true;
+}
+
+static void SelectFocusedParagraph(MainWindow* win) {
+    auto* tab = CurrentDocTab(win);
+    auto* dm = tab->AsFixed();
+    auto& b = tab->readingBar;
+    if (!dm->ValidPageNo(b.focusPage)) {
+        return;
+    }
+    int n = 0;
+    Rect* coords = nullptr;
+    dm->GetEngine()->GetTextForPage(b.focusPage, &n, &coords);
+    RectF box = b.paragraphs[b.focusIndex];
+    int first = -1;
+    int last = -1;
+    for (int i = 0; coords && i < n; i++) {
+        Rect r = coords[i];
+        if (!r.IsEmpty() && box.Contains(r.x + 0.5f * r.dx, r.y + 0.5f * r.dy)) {
+            if (first < 0) {
+                first = i;
+            }
+            last = i;
+        }
+    }
+    if (first >= 0) {
+        dm->textSelection->StartAt(b.focusPage, first);
+        dm->textSelection->SelectUpTo(b.focusPage, last + 1);
+        UpdateTextSelection(win, false);
+        ReadingBarHide(win);
+    }
+}
+
 static Color BandFill(u8& alphaOut) {
     Color col = MkRgb(0xff, 0xe0, 0x82);
     alphaOut = kDefaultAlpha;
@@ -181,11 +357,22 @@ static bool InvertOn() {
 
 template <typename Fill, typename Outline, typename Line>
 static void PaintBar(MainWindow* win, Fill fill, Outline outline, Line line) {
+    Rect canvas = CanvasRect(win);
+    if (ParagraphFocusOn(win)) {
+        Rect r = FocusRect(CurrentDocTab(win)).Intersect(canvas);
+        if (!r.IsEmpty()) {
+            fill(Rect{0, 0, canvas.dx, r.y}, kColBlack, kMaskAlpha);
+            fill(Rect{0, r.Bottom(), canvas.dx, canvas.dy - r.Bottom()}, kColBlack, kMaskAlpha);
+            fill(Rect{0, r.y, r.x, r.dy}, kColBlack, kMaskAlpha);
+            fill(Rect{r.Right(), r.y, canvas.dx - r.Right(), r.dy}, kColBlack, kMaskAlpha);
+            outline(r, kColWhite);
+        }
+        return;
+    }
     Rect band = BandRect(win);
     if (band.IsEmpty()) {
         return;
     }
-    Rect canvas = CanvasRect(win);
     if (InvertOn()) {
         Rect above{0, 0, canvas.dx, band.y};
         Rect below{0, band.Bottom(), canvas.dx, canvas.dy - band.Bottom()};
@@ -265,6 +452,9 @@ void ReadingBarHide(MainWindow* win) {
     ReadingBarCancelDrag(win);
     if (tab) {
         tab->readingBar.on = false;
+        tab->readingBar.focusPage = 0;
+        tab->readingBar.focusWheel = 0;
+        VecReset(tab->readingBar.paragraphs);
     }
     if (win) {
         win->readingBarHover = false;
@@ -279,7 +469,7 @@ void ReadingBarForgetTab(WindowTab* tab) {
     }
     MainWindow* win = tab->win;
     bool wasCurrent = IsCurrentTab(win, tab);
-    tab->readingBar = {};
+    tab->readingBar = ReadingBarTab();
     tab->readingBar.yFrac = kDefaultYFrac;
     if (wasCurrent) {
         ReadingBarCancelDrag(win);
@@ -296,6 +486,9 @@ void ReadingBarToggle(MainWindow* win) {
     if (tab->readingBar.on) {
         ReadingBarHide(win);
         return;
+    }
+    if (ParagraphFocusOn(win)) {
+        ReadingBarHide(win);
     }
     tab->readingBar.on = true;
     InvalidateCanvas(win);
@@ -513,6 +706,20 @@ static void NudgeHeight(MainWindow* win, int dir) {
 }
 
 static bool ReadingBarOnKeyImpl(MainWindow* win, int key, bool ctrl, bool shift, bool alt) {
+    if (ParagraphFocusOn(win) && !ctrl && !shift && !alt && !IsFindUIVisible(win)) {
+        if (key == VK_UP || key == VK_DOWN) {
+            MoveFocus(win, key == VK_UP ? -1 : 1);
+            return true;
+        }
+        if (key == VK_RETURN) {
+            SelectFocusedParagraph(win);
+            return true;
+        }
+        if (key == VK_ESCAPE) {
+            ReadingBarHide(win);
+            return true;
+        }
+    }
     if (!ActiveBarTab(win)) {
         return false;
     }
@@ -587,5 +794,11 @@ TempStr ReadingBarStateTemp(int* exitCodeOut) {
     float yFrac = (tab && !home) ? tab->readingBar.yFrac : 0;
     out.Append(fmt("OK on=%d invert=%d home=%d auto=%d yFrac=%d height=%d bandY=%d bandH=%d scrollY=%d\n", (int)on,
                    invert, (int)home, autoOn, (int)(yFrac * 1000.0f + 0.5f), height, band.y, band.dy, scrollY));
+    if (ParagraphFocusOn(win)) {
+        auto& b = tab->readingBar;
+        Rect r = FocusRect(tab);
+        out.Append(fmt("focus=%d,%d,%d rect=%d,%d,%d,%d\n", b.focusPage, b.focusIndex, len(b.paragraphs), r.x, r.y,
+                       r.dx, r.dy));
+    }
     return finish(0);
 }

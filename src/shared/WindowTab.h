@@ -95,6 +95,10 @@ struct AutoScroll {
 };
 
 struct ReadingBarTab {
+    Vec<RectF> paragraphs;
+    int focusPage = 0;
+    int focusIndex = 0;
+    int focusWheel = 0;
     bool on = false;
     float yFrac = 0.40f;
 };

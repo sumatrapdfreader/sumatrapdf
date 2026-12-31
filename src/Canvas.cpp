@@ -4212,6 +4212,10 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
 
     short delta = GET_WHEEL_DELTA_WPARAM(wp);
 
+    if (vScroll && !isAlt && ParagraphFocusWheel(win, delta)) {
+        return 0;
+    }
+
     // run next-file-in-folder tip after any vertical wheel handling on this path
     struct VerticalScrollIntentGuard {
         MainWindow* win = nullptr;

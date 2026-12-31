@@ -892,6 +892,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = tab && tab->IsReadMode();
             continue;
         }
+        if (it.cmdId == CmdToggleParagraphFocus) {
+            it.checked = ParagraphFocusOn(win);
+            continue;
+        }
         if (it.cmdId == CmdToggleReadingBar) {
             it.checked = ReadingBarIsOn(win);
             continue;

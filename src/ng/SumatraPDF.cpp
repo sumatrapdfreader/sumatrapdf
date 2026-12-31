@@ -6864,6 +6864,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ToggleReadMode(win);
             break;
 
+        case CmdToggleParagraphFocus:
+            ToggleParagraphFocus(win);
+            break;
+
         case CmdToggleReadingBar:
             ReadingBarToggle(win);
             break;
