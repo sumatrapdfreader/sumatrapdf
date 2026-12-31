@@ -281,6 +281,7 @@ static gp::App* gHoverTipApp = nullptr;
 static gp::Window* gHoverTipWin = nullptr;
 static Str gHoverTipText;
 static gp::Bounds gHoverTipAt{};
+static int gHoverTipPlacement = -1;
 static bool gHoverTipPending = false;
 
 static void HoverTooltipShowPosted() {
@@ -296,11 +297,11 @@ static void HoverTooltipShowPosted() {
     if (!live) {
         return;
     }
-    gp::TooltipRequestShow(gHoverTipWin, ToGpui(gHoverTipText), gHoverTipAt);
+    gp::TooltipRequestShow(gHoverTipWin, ToGpui(gHoverTipText), gHoverTipAt, gHoverTipPlacement);
 }
 
-void HoverTooltipShow(gp::Ctx* cx, Str tip, gp::Bounds at) {
-    HoverTooltipShowIn(cx->app, cx->win, tip, at);
+void HoverTooltipShow(gp::Ctx* cx, Str tip, gp::Bounds at, int placement) {
+    HoverTooltipShowIn(cx->app, cx->win, tip, at, placement);
 }
 
 void HoverTooltipHideIn(gp::Window* win) {
@@ -313,7 +314,7 @@ void HoverTooltipHideIn(gp::Window* win) {
     gp::TooltipRequestHide(win);
 }
 
-void HoverTooltipShowIn(gp::App* app, gp::Window* win, Str tip, gp::Bounds at) {
+void HoverTooltipShowIn(gp::App* app, gp::Window* win, Str tip, gp::Bounds at, int placement) {
     if (!win || len(tip) == 0) {
         return;
     }
@@ -321,6 +322,7 @@ void HoverTooltipShowIn(gp::App* app, gp::Window* win, Str tip, gp::Bounds at) {
     gHoverTipWin = win;
     str::ReplaceWithCopy(&gHoverTipText, tip);
     gHoverTipAt = at;
+    gHoverTipPlacement = placement;
     if (gHoverTipPending) {
         return;
     }

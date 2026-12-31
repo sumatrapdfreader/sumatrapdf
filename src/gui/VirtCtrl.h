@@ -20,6 +20,7 @@ struct GfxDoubleBuffer;
 struct WindowBase;
 struct ControlBase;
 struct Tooltip;
+enum class TooltipPlacement;
 
 enum VirtFlags : u32 {
     vwfEnabled = 1 << 0,
@@ -295,6 +296,7 @@ struct VirtRoot {
     VirtCtrl* focused = nullptr;
     VirtCtrl* pressed = nullptr;
     Tooltip* tooltip = nullptr;
+    TooltipPlacement tooltipPlacement{};
     VirtCtrl* tooltipWnd = nullptr; // control the tip is currently showing for
     // where a finger tap left the cursor: no tooltips until the mouse moves
     // away from it (see VirtTreeOnMessage's WM_SETCURSOR)

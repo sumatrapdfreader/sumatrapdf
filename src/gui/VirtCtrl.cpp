@@ -891,11 +891,6 @@ void VirtRoot::UpdateTooltip(Point ptWindow) {
         HideTooltip();
         return;
     }
-    // already showing for this control: leave the bubble where it first appeared
-    if (w == tooltipWnd && tooltip && tooltip->Count() > 0) {
-        tooltip->SetSingle(tip, tipRc, false);
-        return;
-    }
     if (!tooltip && hwnd) {
         Tooltip::CreateArgs args;
         args.parent = hwnd;
@@ -903,7 +898,7 @@ void VirtRoot::UpdateTooltip(Point ptWindow) {
         tooltip->Create(args);
     }
     if (tooltip) {
-        tooltip->SetSingle(tip, tipRc, false);
+        tooltip->SetSingle(tip, tipRc, false, tooltipPlacement);
         tooltipWnd = w;
     }
 }

@@ -76,9 +76,9 @@ bool IsContextClick(gpui::MouseButton button, gpui::Modifiers mods);
 // without a Tip() of its own, which cancelled a gpui::TooltipRequestShow()
 // made in the listener; these make the request once gpui is done with the
 // mouse move.
-void HoverTooltipShow(gpui::Ctx* cx, Str tip, gpui::Bounds at);
+void HoverTooltipShow(gpui::Ctx* cx, Str tip, gpui::Bounds at, int placement = -1);
 // the same in `win`, for an element of a window too small for a tooltip
-void HoverTooltipShowIn(gpui::App* app, gpui::Window* win, Str tip, gpui::Bounds at);
+void HoverTooltipShowIn(gpui::App* app, gpui::Window* win, Str tip, gpui::Bounds at, int placement = -1);
 void HoverTooltipHideIn(gpui::Window* win);
 void HoverTooltipHide(gpui::Ctx* cx);
 void HoverTooltipHideBar(gpui::Window* barFrame, bool hovered, bool inBarWindow, gpui::Ctx* cx);

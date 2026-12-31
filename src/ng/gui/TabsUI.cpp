@@ -407,6 +407,37 @@ void TabsView::OnFillerDrop(TabsView* self, gp::Ctx* cx, const gp::DropEvent* ev
     gp::Notify(cx);
 }
 
+// GPUI positions the popup inside the window. Wrap long paths so it can
+// stay on the document side of a vertical strip, even in a narrow window.
+static TempStr WrapTabTipTemp(MainWindow* win, TempStr text, float stripDx) {
+    auto* paint = &win->gpuiWin->paint;
+    // Leave room for the tooltip's margins, padding and border.
+    float width = std::max(64.f, win->frameRc.dx - stripDx - 64.f);
+    constexpr float fontPx = 14;
+    str::Builder out;
+    while (gp::MeasureText(paint, ToGpui(text), fontPx, 0).w > width) {
+        int n = gp::TextIndexAt(paint, ToGpui(text), fontPx, 0, false, width, 0);
+        if (n <= 0 || n >= len(text)) {
+            break;
+        }
+        for (int i = n; i > n / 2; i--) {
+            char c = text.s[i - 1];
+            if (c == ' ' || c == '/' || c == '\\') {
+                n = i;
+                break;
+            }
+        }
+        out.Append(Str(text.s, n));
+        out.AppendChar('\n');
+        text = Str(text.s + n, len(text) - n);
+    }
+    if (len(out) == 0) {
+        return text;
+    }
+    out.Append(text);
+    return ToStrTemp(out);
+}
+
 void TabsView::OnTabHover(TabsView* self, gp::Ctx* cx, const gp::HoverEvent* ev, int64_t idx) {
     MainWindow* win = self->win;
     TabsUI* ui = Ui(win);
@@ -422,7 +453,13 @@ void TabsView::OnTabHover(TabsView* self, gp::Ctx* cx, const gp::HoverEvent* ev,
     if (ev->hovered && tab && idx < ui->tabBounds.len) {
         TempStr tip = MakeTabTooltipTemp(tab, TabIsDirty(tab));
         if (len(tip) > 0) {
-            HoverTooltipShow(cx, tip, ui->tabBounds[(int)idx]);
+            gp::Placement side = gp::Placement::Bottom;
+            if (UseVerticalTabs()) {
+                side = IsUIRtl() ? gp::Placement::Left : gp::Placement::Right;
+            }
+            gp::Bounds at = ui->tabBounds[(int)idx];
+            tip = WrapTabTipTemp(win, tip, UseVerticalTabs() ? at.w : 0);
+            HoverTooltipShow(cx, tip, at, (int)side);
         }
     } else {
         HoverTooltipHide(cx);

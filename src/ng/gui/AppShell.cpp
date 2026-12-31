@@ -1007,8 +1007,12 @@ TempStr AppShellUiStateTemp(MainWindow* win) {
         tipOverlay = (gp::TooltipOverlay*)gp::EntityGet(gw->app, gw->rootTooltip);
     }
     if (tipOverlay && (tipOverlay->hasContent || tipOverlay->hasPending)) {
-        gp::Str tip = tipOverlay->hasContent ? tipOverlay->content.text : tipOverlay->pending.text;
+        auto& request = tipOverlay->hasContent ? tipOverlay->content : tipOverlay->pending;
+        gp::Str tip = request.text;
         out.Append(fmt(" tip='%s'", Str{(char*)tip.s, (int)tip.len}));
+        if (request.hasPreferredPlacement) {
+            out.Append(fmt(" tipPlacement=%d", (int)request.preferredPlacement));
+        }
     }
     Rect crc = win->canvasRc;
     out.Append(fmt(" canvas=%d,%d,%d,%d", crc.x, crc.y, crc.dx, crc.dy));

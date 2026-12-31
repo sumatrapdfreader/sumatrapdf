@@ -590,6 +590,14 @@ Button* CreateDefaultButton(HWND parent, Str s, bool isRtl);
 
 //--- Tooltip
 
+enum class TooltipPlacement {
+    Cursor,
+    Below,
+    BelowRtl,
+    Left,
+    Right
+};
+
 // a tooltip manages multiple areas within HWND
 struct Tooltip : ControlBase {
     struct CreateArgs {
@@ -608,7 +616,7 @@ struct Tooltip : ControlBase {
     void Update(int id, Str s, const Rect& rc, bool multiline);
     void Delete(int id = 0);
 
-    int SetSingle(Str s, const Rect& rc, bool multiline);
+    int SetSingle(Str s, const Rect& rc, bool multiline, TooltipPlacement placement = TooltipPlacement::Cursor);
     // Track-mode tip at an absolute screen position (e.g. keyboard nav), not the cursor.
     // If maxRightScreen > 0, shifts left so the bubble stays left of that x.
     // Text longer than maxLen is shortened in the middle.
@@ -625,6 +633,7 @@ struct Tooltip : ControlBase {
 
     Vec<int> tooltipIds;
     Str lastText;
+    Rect lastAnchor;
 };
 
 int TooltipGetCount(HWND hwnd);

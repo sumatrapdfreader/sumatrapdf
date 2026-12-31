@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/Win.h"
+#include "gui/Dpi.h"
 
 #include "gui/UIModels.h"
 
@@ -209,6 +210,52 @@ static void TooltipTrackActivateAtCursor(HWND hwndTT, HWND owner, int id) {
     TooltipTrackActivateAtScreen(hwndTT, owner, id, x, y);
 }
 
+// Keep the bubble outside the control. Flip to the other side before
+// clamping, so a tab near the edge of a monitor stays readable.
+static Point TipPosition(Rect anchor, TooltipPlacement placement, Size size, Rect work, int gap) {
+    int x = anchor.x;
+    int y = anchor.y;
+    if (placement == TooltipPlacement::Left || placement == TooltipPlacement::Right) {
+        int left = anchor.x - work.x;
+        int right = work.Right() - anchor.Right();
+        bool onLeft = placement == TooltipPlacement::Left;
+        if ((onLeft ? left : right) < size.dx + gap) {
+            onLeft = left > right;
+        }
+        x = onLeft ? anchor.x - gap - size.dx : anchor.Right() + gap;
+    } else {
+        if (placement == TooltipPlacement::BelowRtl) {
+            x = anchor.Right() - size.dx;
+        }
+        y = anchor.Bottom() + gap;
+        if (y + size.dy > work.Bottom()) {
+            y = anchor.y - gap - size.dy;
+        }
+    }
+    return {std::max(work.x, std::min(x, work.Right() - size.dx)),
+            std::max(work.y, std::min(y, work.Bottom() - size.dy))};
+}
+
+static void TooltipTrackAtControl(HWND hwndTT, HWND owner, int id, Rect anchor, TooltipPlacement placement) {
+    Rect work = GetWorkAreaRect(anchor, nullptr);
+    int gap = DpiScale(2);
+    int available = work.dx;
+    if (placement == TooltipPlacement::Left || placement == TooltipPlacement::Right) {
+        available = std::max(anchor.x - work.x, work.Right() - anchor.Right()) - gap;
+    }
+    // Let long paths wrap, leaving room for the tooltip's own margins.
+    SendMessageW(hwndTT, TTM_SETMAXTIPWIDTH, 0, std::max(1, available - DpiScale(8)));
+    Size size = TooltipGetBubbleSize(hwndTT, owner, id);
+    Point p = TipPosition(anchor, placement, size, work, gap);
+    TooltipTrackActivateAtScreen(hwndTT, owner, id, p.x, p.y);
+    // The control can report zero or a different size before its first show.
+    Rect actual = HwndWindowRect(hwndTT);
+    p = TipPosition(anchor, placement, actual.Size(), work, gap);
+    if (p.x != actual.x || p.y != actual.y) {
+        SetWindowPos(hwndTT, nullptr, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 Tooltip::Tooltip() {
     kind = kindTooltip;
 }
@@ -272,7 +319,7 @@ void Tooltip::Update(int id, Str s, const Rect& rc, bool multiline) {
 }
 
 // this assumes we only have at most one tool per this tooltip
-int Tooltip::SetSingle(Str s, const Rect& rc, bool multiline) {
+int Tooltip::SetSingle(Str s, const Rect& rc, bool multiline, TooltipPlacement placement) {
     if (!hwnd || !parent) {
         return -1;
     }
@@ -287,7 +334,9 @@ int Tooltip::SetSingle(Str s, const Rect& rc, bool multiline) {
     // same control (home-page buttons, rich-text links, canvas infotips).
     // Compare against lastText, not TTM_GETTEXT: the latter can fail to echo
     // the string back and would then re-create the tip on every WM_SETCURSOR.
-    if (len(tooltipIds) == 1 && str::Eq(s, lastText)) {
+    // Two tabs showing the same file have the same text but different anchors.
+    Rect anchor = placement == TooltipPlacement::Cursor ? Rect{} : HwndMapLtrClientRectToScreen(parent, rc);
+    if (len(tooltipIds) == 1 && str::Eq(s, lastText) && anchor == lastAnchor) {
         TooltipUpdateRect(hwnd, parent, tooltipIds[0], rc);
         return tooltipIds[0];
     }
@@ -299,7 +348,12 @@ int Tooltip::SetSingle(Str s, const Rect& rc, bool multiline) {
         return -1;
     }
     str::ReplaceWithCopy(&lastText, s);
-    TooltipTrackActivateAtCursor(hwnd, parent, id);
+    lastAnchor = anchor;
+    if (placement == TooltipPlacement::Cursor) {
+        TooltipTrackActivateAtCursor(hwnd, parent, id);
+    } else {
+        TooltipTrackAtControl(hwnd, parent, id, anchor, placement);
+    }
     return id;
 }
 

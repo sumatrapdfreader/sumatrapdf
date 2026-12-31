@@ -762,10 +762,13 @@ void TabsCtrl::LayoutTabs() {
         return;
     }
 
+    bool isRtl = IsTabsRtl(hwnd);
     if (rowDy) {
+        vroot->tooltipPlacement = isRtl ? TooltipPlacement::Left : TooltipPlacement::Right;
         LayoutColumn(rect);
         return;
     }
+    vroot->tooltipPlacement = isRtl ? TooltipPlacement::BelowRtl : TooltipPlacement::Below;
     column = {};
     plusBtn->visibility = Visibility::Visible;
     // a chip shows when its group has a tab in the strip
@@ -865,7 +868,6 @@ void TabsCtrl::LayoutTabs() {
     }
 
     // pack tabs left-to-right (LTR) or right-aligned with reversed order (RTL)
-    bool isRtl = IsTabsRtl(hwnd);
     int x = 0;
     if (isRtl && totalW + plusDx < rect.dx) {
         x = rect.dx - totalW - plusDx;
