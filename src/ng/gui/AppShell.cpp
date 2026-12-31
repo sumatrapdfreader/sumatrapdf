@@ -127,6 +127,8 @@ struct ShellView {
     gp::Entity<gp::PopupMenuState> menuPopupState;
     gp::Entity<gp::PopupMenuState> captionMenu;
     int menuPopupIdx = -1;
+    int menuOverflow = -1;
+
     // The trigger that owns the press, even if hover switches to another title.
     static constexpr int kNoMenuPress = -2;
     int pressedMenu = kNoMenuPress;
@@ -315,7 +317,7 @@ void AppShellOnDpiChanged(MainWindow* win, int dpi) {
 
 // --- the caption (orig's tabsInTitlebar) -------------------------------------
 
-static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx);
+static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx, int maxDx);
 
 // ng: gpui sizes text in dips, so UIFontSize and TreeFontSize are dips here,
 // like Annotations.PopupFontSize; at 100% that is orig's pixels
@@ -580,8 +582,12 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
     row1->Child(CaptionSystemMenuButton(self, cx, tabBtn));
     gp::El* tabs = nullptr;
     if (twoRow) {
-        row1->Child(
-            gp::Div(cx->a)->H((float)MenuBarDy())->MinW(0)->Bg(th.tokens.titleBar)->Child(BuildMenuBar(self, cx)));
+        int menuDx = win->frameRc.dx - 2 * AppShellFrameBorder(win) - tabBtn - 3 * winBtn;
+        row1->Child(gp::Div(cx->a)
+                        ->H((float)MenuBarDy())
+                        ->MinW(0)
+                        ->Bg(th.tokens.titleBar)
+                        ->Child(BuildMenuBar(self, cx, menuDx)));
         row1->Child(gp::Div(cx->a)->Flex1()->H((float)winBtn)->Click(gp::ClickWinCaption));
         win->tabsAvailDx = 0;
         tabs = TabsUIBuild(win, cx, TabBarDy());
@@ -963,6 +969,7 @@ TempStr AppShellUiStateTemp(MainWindow* win) {
     }
     out.Append(fmt(" menu=%d menuArmed=%d menuBarVisible=%d menuBarTemp=%d", mb ? mb->selected : -1,
                    view ? view->menuArmedIdx : -1, win->isMenuBarVisible ? 1 : 0, view && view->menuBarTemp ? 1 : 0));
+    out.Append(fmt(" menuOverflow=%d", view ? view->menuOverflow : -1));
     out.Append(fmt(" page=%d findUI=%d selection=%d annotSel=%d presentation=%d fullscreen=%d mouseAction=%d",
                    win->ctrl ? win->ctrl->CurrentPageNo() : 0, IsFindUIVisible(win) ? 1 : 0, win->showSelection ? 1 : 0,
                    tab && tab->selectedAnnotation ? 1 : 0, (int)win->InPresentation(), win->IsFullScreen() ? 1 : 0,
@@ -2305,6 +2312,9 @@ static bool MenuOnAccessKey(ShellView* self, gp::Ctx* cx, u16 vk) {
         return false;
     }
     char key = (char)(vk - 'A' + 'a');
+    if (st->selected == MenuBarTitleCount(win)) {
+        return MenuBarOnAltKey(self, cx, vk);
+    }
     MenuModel* model = nullptr;
     int barIdx = -1;
     for (const MenuItemModel& it : win->menu->items) {
@@ -2337,9 +2347,47 @@ static bool MenuOnAccessKey(ShellView* self, gp::Ctx* cx, u16 vk) {
     return false;
 }
 
-static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
+static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx, int maxDx) {
     MainWindow* win = self->win;
     auto* state = (gpc::AppMenuBarState*)gp::EntityGet(cx->app, self->menuBarState.id);
+    if (state && state->selected >= 0) {
+        RebuildMenuIfDirty(win);
+    }
+    struct BarTitle {
+        gp::Str label;
+        MenuAccelText at;
+        const MenuItemModel* item;
+        int dx;
+    };
+    // AppMenuBar uses 8 dips of padding on each side and a 2 dip gap.
+    auto width = [&](gp::Str label) {
+        return 18 + (int)ceilf(gp::MeasureText(&cx->win->paint, label, AppUiFontPx(kMenuBarFontPx), 0).w);
+    };
+    auto* titles = AllocArrayTemp<BarTitle>(len(win->menu->items));
+    int nTitles = 0;
+    int dx = -2;
+    for (const MenuItemModel& it : win->menu->items) {
+        if (it.submenu) {
+            MenuAccelText at = ParseMenuAccelTextTemp(it.title);
+            gp::Str label = GpuiDup(cx->a, at.display);
+            titles[nTitles++] = {label, at, &it, width(label)};
+            dx += titles[nTitles - 1].dx;
+        }
+    }
+    gp::Str more = GStrL("\u2630");
+    int visible = nTitles;
+    if (dx > maxDx) {
+        dx += width(more);
+        while (visible && dx > maxDx) {
+            dx -= titles[--visible].dx;
+        }
+    }
+    int overflow = visible < nTitles ? visible : -1;
+    // Close the old popup if resizing changed which titles fit under it.
+    if (state && self->menuPopupIdx >= 0 && overflow != self->menuOverflow) {
+        gpc::AppMenuBarSelect(state, cx, -1);
+    }
+    self->menuOverflow = overflow;
     if (self->menuPopupIdx >= 0) {
         gp::PopupMenuState* popupState = self->menuPopupState.Get(cx);
         bool wasDismissed = state && state->selected == self->menuPopupIdx && popupState && !popupState->open;
@@ -2362,38 +2410,29 @@ static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
         self->menuCues = false;
     }
     bool cues = self->menuCues || MenuCuesAlways();
-    // an open menu shows what the last command changed, even mid-burst
-    if (menuOpen) {
-        RebuildMenuIfDirty(win);
-    }
-
-    struct BarTitle {
-        gp::Str label;
-        MenuAccelText at;
-    };
-    int nTitles = 0;
-    auto* titles = AllocArrayTemp<BarTitle>(len(win->menu->items));
-
     gpc::AppMenuBar* bar = gpc::AppMenuBar::New(cx, GStrL("sumatra-menubar"), self->menuBarState);
-    int i = -1;
-    int barIdx = -1;
-    for (const MenuItemModel& it : win->menu->items) {
-        i++;
-        if (!it.submenu) {
-            continue;
+    int selected = state ? state->selected : -1;
+    MenuModel remaining;
+    for (int i = 0; i < nTitles; i++) {
+        if (i >= visible) {
+            VecAppend(remaining.items, *titles[i].item);
         }
-        barIdx++;
+        bool opening = selected == i || (selected == nTitles && i >= visible);
+        MenuModel* sub = titles[i].item->submenu;
+        if (opening && MenuContainsCmd(sub, CmdTtsMenuReadCurrentPage) && ReadAloudLoadVoices()) {
+            RebuildReadAloudMenu(win, sub);
+        }
+    }
+    // Keep the original menu indices for Alt+letter and arrow navigation.
+    // The last entry is the list opened by clicking the overflow button.
+    int count = nTitles + (overflow >= 0);
+    for (int i = 0; i < count; i++) {
+        bool isOpen = selected == i;
+        MenuModel* model = i == nTitles ? &remaining : titles[i].item->submenu;
+        gp::Str label = i >= visible ? more : titles[i].label;
         TempStr id = fmt("sumatra-menu-%d", i);
-        MenuAccelText at = ParseMenuAccelTextTemp(it.title);
-        gp::Str label = GpuiDup(cx->a, at.display);
-        titles[nTitles++] = {label, at};
-        // the Read Aloud menu lists the voices once it is open
-        bool isOpen = state && state->selected == barIdx;
-        if (isOpen && MenuContainsCmd(it.submenu, CmdTtsMenuReadCurrentPage) && ReadAloudLoadVoices()) {
-            RebuildReadAloudMenu(win, it.submenu);
-        }
-        gpc::PopupMenu* popup = AppShellMenuPopup(cx, it.submenu, id, cues);
-        if (state && state->selected == barIdx && self->menuPopupIdx < 0) {
+        gpc::PopupMenu* popup = AppShellMenuPopup(cx, model, id, cues);
+        if (isOpen && self->menuPopupIdx < 0) {
             gp::PopupMenuState* popupState = popup->state.Get(cx);
             if (popupState) {
                 // AppMenuBar controls visibility itself. Keep PopupMenu's open
@@ -2402,26 +2441,33 @@ static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
                 popupState->selected = -1;
                 popupState->openSubmenu = -1;
                 self->menuPopupState = popup->state;
-                self->menuPopupIdx = barIdx;
+                self->menuPopupIdx = selected;
             }
         }
         bar->Menu(label, popup);
     }
     gp::El* el = bar->IntoEl();
-    int idx = 0;
-    for (gp::El* wrap = el->first; wrap; wrap = wrap->next) {
-        if (wrap->first) {
-            BindMenuTrigger(self, wrap->first, idx++);
+    // All overflow menus share one position. Mount just the open title
+    // there, or the list trigger when none of those titles is open.
+    int trigger = selected >= visible ? selected : nTitles;
+    gp::El* wrap = el->first;
+    el->first = el->last = nullptr;
+    for (int i = 0; wrap; i++) {
+        gp::El* next = wrap->next;
+        if (i < visible || i == trigger) {
+            BindMenuTrigger(self, wrap->first, i);
+            el->Child(wrap);
         }
+        wrap = next;
     }
     SizeMenuBarTitles(el);
     gp::Rgba titleCol = MenuBarTextColor(win, cx);
     ColorMenuBarTitles(el, titleCol);
-    for (int t = 0; cues && t < nTitles; t++) {
+    for (int t = 0; cues && t < visible; t++) {
         UnderlineMenuBarTitle(cx, el, t, titles[t].label, titles[t].at, titleCol);
     }
     if (self->menuArmedIdx >= 0 && !menuOpen) {
-        HighlightMenuBarTitle(cx, el, self->menuArmedIdx);
+        HighlightMenuBarTitle(cx, el, std::min(self->menuArmedIdx, visible));
     }
     return el;
 }
@@ -4591,7 +4637,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
                             ->Shrink0()
                             ->PadX(4)
                             ->Bg(th.tokens.titleBar)
-                            ->Child(BuildMenuBar(self, cx)));
+                            ->Child(BuildMenuBar(self, cx, win->frameRc.dx - 2 * border - 8)));
         }
         if (gp::El* tabs = TabsUIBuild(win, cx, TabBarDy())) {
             root->Child(tabs);

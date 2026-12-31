@@ -297,6 +297,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     ToolbarVirt* toolbarVirt = nullptr;
     HWND hwndMenuReBar = nullptr;
     HWND hwndMenuToolbar = nullptr;
+    Vec<int> menuBarWidths;
+    int menuBarVisible = 0;
     // the search input of the active find UI (compact bar or floating window)
     DropDown* findEdit = nullptr;
     // optional "10-25" page-range field of the active find UI (issue #5694)

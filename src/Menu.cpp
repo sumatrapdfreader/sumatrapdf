@@ -1898,9 +1898,9 @@ static LRESULT CALLBACK MenuBarReBarWndProc(HWND hWnd, UINT uMsg, WPARAM wParam,
 static int MenuBarButtonAt(HWND toolbar, Point pt) {
     int count = TbGetButtonCount(toolbar);
     for (int i = 0; i < count; i++) {
-        if (TbGetItemRect(toolbar, i).Contains(pt)) {
-            TBBUTTON tb{};
-            SendMessageW(toolbar, TB_GETBUTTON, i, (LPARAM)&tb);
+        TBBUTTON tb{};
+        SendMessageW(toolbar, TB_GETBUTTON, i, (LPARAM)&tb);
+        if (!(tb.fsState & TBSTATE_HIDDEN) && TbGetItemRect(toolbar, i).Contains(pt)) {
             return tb.idCommand;
         }
     }
@@ -1929,7 +1929,7 @@ static LRESULT CALLBACK MenuBarToolbarWndProc(HWND hWnd, UINT uMsg, WPARAM wPara
 }
 
 constexpr int kMenuBarCmdFirst = 50000;
-constexpr int kMenuBarCmdLast = 50020;
+constexpr int kMenuBarCmdOverflow = 50020;
 
 struct MenuBarPopupNav {
     MainWindow* win = nullptr;
@@ -2033,6 +2033,41 @@ void UpdateCustomMenuBarMenuSelect(MainWindow* win, WPARAM wp, LPARAM lp) {
     gMenuBarPopupNav.currentFlags = flags;
 }
 
+// Fit whole titles and reserve the last button only when needed.
+int LayoutMenuBarButtons(MainWindow* win, int maxDx) {
+    int count = len(win->menuBarWidths) - 1;
+    if (count <= 0 || !win->hwndMenuToolbar) {
+        return 0;
+    }
+    int dx = 2 * DpiGetSystemMetrics(SM_CXBORDER);
+    for (int i = 0; i < count; i++) {
+        dx += win->menuBarWidths[i];
+    }
+    int visible = count;
+    if (dx > maxDx) {
+        dx += win->menuBarWidths[count];
+        while (visible > 0 && dx > maxDx) {
+            dx -= win->menuBarWidths[--visible];
+        }
+    }
+    if (win->menuBarVisible != visible) {
+        win->menuBarVisible = visible;
+        HWND tb = win->hwndMenuToolbar;
+        for (int i = 0; i < count; i++) {
+            SendMessageW(tb, TB_HIDEBUTTON, kMenuBarCmdFirst + i, i >= visible);
+        }
+        SendMessageW(tb, TB_HIDEBUTTON, kMenuBarCmdOverflow, visible == count);
+    }
+    return std::min(dx, maxDx);
+}
+
+static WCHAR* MenuBarTitleTemp(HMENU menu, int i) {
+    int n = GetMenuStringW(menu, i, nullptr, 0, MF_BYPOSITION);
+    WCHAR* name = AllocArrayTemp<WCHAR>(n + 1);
+    GetMenuStringW(menu, i, name, n + 1, MF_BYPOSITION);
+    return name;
+}
+
 void RebuildMenuBarButtons(MainWindow* win) {
     HWND hwndMb = win->hwndMenuToolbar;
     if (!hwndMb) {
@@ -2053,38 +2088,30 @@ void RebuildMenuBarButtons(MainWindow* win) {
     // no images: don't reserve room for them above the text
     SendMessageW(hwndMb, TB_SETBITMAPSIZE, 0, 0);
 
+    VecReset(win->menuBarWidths);
+    win->menuBarVisible = -1;
     HMENU menu = win->menu;
-    int count = GetMenuItemCount(menu);
+    int count = std::min(GetMenuItemCount(menu), kMenuBarCmdOverflow - kMenuBarCmdFirst);
     if (count <= 0) {
         return;
     }
 
-    MENUITEMINFOW mii{};
-    mii.cbSize = sizeof(MENUITEMINFOW);
-    mii.fMask = MIIM_SUBMENU | MIIM_STRING;
-
-    for (int i = 0; i < count && i < (kMenuBarCmdLast - kMenuBarCmdFirst); i++) {
-        mii.dwTypeData = nullptr;
-        mii.cch = 0;
-        GetMenuItemInfoW(menu, i, TRUE, &mii);
-        if (!mii.hSubMenu || !mii.cch) {
-            continue;
-        }
-        mii.cch++;
-        WCHAR* name = AllocArrayTemp<WCHAR>((int)mii.cch);
-        mii.dwTypeData = name;
-        GetMenuItemInfoW(menu, i, TRUE, &mii);
-
+    for (int i = 0; i <= count; i++) {
         TBBUTTON b{};
         b.iBitmap = I_IMAGENONE;
-        b.idCommand = kMenuBarCmdFirst + i;
+        b.idCommand = i == count ? kMenuBarCmdOverflow : kMenuBarCmdFirst + i;
         b.fsState = TBSTATE_ENABLED;
         b.fsStyle = BTNS_AUTOSIZE | BTNS_SHOWTEXT;
-        b.iString = (INT_PTR)name;
+        b.iString = (INT_PTR)(i == count ? L"\u2630" : MenuBarTitleTemp(menu, i));
         TbAddButtons(hwndMb, 1, &b);
     }
 
     TbAutoSize(hwndMb);
+    // Measure before hiding any buttons. Hidden titles have no TB_GETITEMRECT.
+    for (int i = 0; i <= count; i++) {
+        VecAppend(win->menuBarWidths, TbGetItemRect(hwndMb, i).dx);
+    }
+    LayoutMenuBarButtons(win, INT_MAX);
 
     if (win->hwndMenuReBar) {
         Rect rc = TbGetItemRect(hwndMb, 0);
@@ -2230,7 +2257,7 @@ bool IsShowingMenuBarRebar(MainWindow* win) {
 // fromKeyboard: opened with Alt / Alt+letter, so select the first item like a
 // native menu bar does; that also shows the items' access keys (#6705)
 bool HandleMenuBarCommand(MainWindow* win, int cmdId, bool fromKeyboard) {
-    if (cmdId < kMenuBarCmdFirst || cmdId >= kMenuBarCmdLast) {
+    if (cmdId < kMenuBarCmdFirst || cmdId > kMenuBarCmdOverflow) {
         return false;
     }
     if (!win->hwndMenuToolbar) {
@@ -2247,22 +2274,33 @@ bool HandleMenuBarCommand(MainWindow* win, int cmdId, bool fromKeyboard) {
         return true;
     }
 
-    UINT flags = TPM_LEFTALIGN | TPM_TOPALIGN;
-    if (IsUIRtl()) {
-        flags = TPM_RIGHTALIGN | TPM_TOPALIGN;
-    }
-
     for (;;) {
-        HMENU subMenu = GetSubMenu(win->menu, menuIdx);
+        bool overflow = menuIdx == kMenuBarCmdOverflow - kMenuBarCmdFirst;
+        if (overflow && (win->menuBarVisible < 0 || win->menuBarVisible >= menuCount)) {
+            return true;
+        }
+        HMENU subMenu = overflow ? CreatePopupMenu() : GetSubMenu(win->menu, menuIdx);
         if (!subMenu) {
             return true;
         }
+        if (overflow) {
+            for (int i = win->menuBarVisible; i < menuCount; i++) {
+                AppendMenuW(subMenu, MF_POPUP, (UINT_PTR)GetSubMenu(win->menu, i), MenuBarTitleTemp(win->menu, i));
+            }
+        }
 
-        // get button rect in screen coordinates
-        int btnCmdId = kMenuBarCmdFirst + menuIdx;
+        // Alt+letter can open a hidden title directly. Anchor it to the overflow button.
+        int btnCmdId = menuIdx >= win->menuBarVisible ? kMenuBarCmdOverflow : kMenuBarCmdFirst + menuIdx;
         int btnIdx = (int)SendMessageW(win->hwndMenuToolbar, TB_COMMANDTOINDEX, btnCmdId, 0);
         Rect btnRect = TbGetItemRect(win->hwndMenuToolbar, btnIdx);
         btnRect = HwndMapRectToWindow(btnRect, win->hwndMenuToolbar, HWND_DESKTOP);
+        UINT flags = TPM_TOPALIGN | (IsUIRtl() ? TPM_RIGHTALIGN : TPM_LEFTALIGN);
+        int x = btnRect.x;
+        if (btnCmdId == kMenuBarCmdOverflow && !IsUIRtl()) {
+            // Open toward the document, away from the right window edge.
+            x += btnRect.dx;
+            flags |= TPM_RIGHTALIGN;
+        }
 
         gMenuBarPopupNav.win = win;
         gMenuBarPopupNav.rootMenu = subMenu;
@@ -2275,9 +2313,15 @@ bool HandleMenuBarCommand(MainWindow* win, int cmdId, bool fromKeyboard) {
             PostMessageW(win->hwndFrame, WM_KEYDOWN, VK_DOWN, 0);
         }
         HHOOK hook = SetWindowsHookExW(WH_MSGFILTER, MenuBarMsgFilterHook, nullptr, GetCurrentThreadId());
-        TrackPopupMenu(subMenu, flags, btnRect.x, btnRect.y + btnRect.dy, 0, win->hwndFrame, nullptr);
+        TrackPopupMenu(subMenu, flags, x, btnRect.y + btnRect.dy, 0, win->hwndFrame, nullptr);
         if (hook) {
             UnhookWindowsHookEx(hook);
+        }
+        if (overflow) {
+            // The main menu owns these submenus.
+            while (RemoveMenu(subMenu, 0, MF_BYPOSITION)) {
+            }
+            DestroyMenu(subMenu);
         }
 
         int nextMenuIdx = gMenuBarPopupNav.nextMenuIdx;
@@ -2383,7 +2427,7 @@ bool ActivateMenuBarByAccel(MainWindow* win, WCHAR accel) {
         return HandleMenuBarCommand(win, kMenuBarCmdFirst, true);
     }
     int idx = MenuBarTitleIndexForKey(win->menu, accel);
-    if (idx < 0 || idx >= kMenuBarCmdLast - kMenuBarCmdFirst) {
+    if (idx < 0 || idx >= kMenuBarCmdOverflow - kMenuBarCmdFirst) {
         return false;
     }
     return HandleMenuBarCommand(win, kMenuBarCmdFirst + idx, true);

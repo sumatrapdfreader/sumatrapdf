@@ -15,6 +15,9 @@ async function readToolbar(client: ControlClient) {
   assert(host, "no toolbar bounds");
   const x = Number(host[4] ?? 0);
   const y = Number(host[5] ?? 0);
+  const main = Array.from(raw.matchAll(/^idx=\d+ cmd=[1-9]\d* hidden=0 rect=(-?\d+),-?\d+,(-?\d+),/gm));
+  const left = Math.min(...main.map((m) => +m[1]! - x));
+  const right = Math.max(...main.map((m) => +m[2]! - x));
   const buttons = [];
   for (const line of raw.split("\n")) {
     if (!line.startsWith("annotation-idx=") || line.includes(" hidden=1 ") || line.includes(" cmd=0 ")) continue;
@@ -22,7 +25,7 @@ async function readToolbar(client: ControlClient) {
     assert(m, line);
     buttons.push({ cmd: +m[1]!, left: +m[2]! - x, top: +m[3]! - y, right: +m[4]! - x, bottom: +m[5]! - y });
   }
-  return { dx: +host[1]!, dy: +host[2]!, overlay: host[3] === "1", buttons };
+  return { dx: +host[1]!, dy: +host[2]!, overlay: host[3] === "1", buttons, left, right };
 }
 
 async function checkLanguage(lang: string) {
@@ -53,6 +56,12 @@ async function checkLanguage(lang: string) {
     assert.equal(buttons[0]!.left > buttons[1]!.left, lang === "ar", label);
     const rows = new Set(buttons.map((b) => b.top)).size;
     assert.equal(rows > 1, width < 1400, `${label}: ${rows} edit rows`);
+    if (overlay && width === 1400) {
+      assert(
+        Math.abs(bar.left - (dx - bar.right)) <= 2,
+        `${label}: main toolbar margins ${bar.left}, ${dx - bar.right}`,
+      );
+    }
     console.log(`  ${label}: buttons=${buttons.length} editRows=${rows} toolbar=${dx}x${dy}`);
     return bar;
   }

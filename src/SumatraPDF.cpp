@@ -7422,7 +7422,7 @@ static void ClearSlotDefer(HwndSlot* slot) {
 // sizes and shows the caption-tree children for the current mode (single row
 // vs. menu-bar + tabs). RelayoutFrame measures the tree after this; the
 // buttons' lastBounds become captionBtn[].rect
-static void SyncCaptionLayout(MainWindow* win) {
+static void SyncCaptionLayout(MainWindow* win, int rowDx) {
     if (!win->captionLayout) {
         return;
     }
@@ -7470,20 +7470,8 @@ static void SyncCaptionLayout(MainWindow* win) {
 
     if (twoRow) {
         win->capMenuSlot->dy = menuBarDy;
-        int rowDx = win->captionRect.dx;
-        if (rowDx <= 0) {
-            rowDx = HwndClientRect(win->hwndFrame).dx;
-        }
         int menuMax = std::max(rowDx - (4 * winBtn), 0);
-        int natural = menuMax;
-        if (win->hwndMenuToolbar) {
-            int btnCount = TbGetButtonCount(win->hwndMenuToolbar);
-            if (btnCount > 0) {
-                Rect lastBtn = TbGetItemRect(win->hwndMenuToolbar, btnCount - 1);
-                natural = lastBtn.x + lastBtn.dx + (DpiGetSystemMetrics(SM_CXBORDER) * 2);
-            }
-        }
-        win->capMenuSlot->dx = std::min(natural, menuMax);
+        win->capMenuSlot->dx = LayoutMenuBarButtons(win, menuMax);
         win->capRow2Lead->dx = winBtn;
         win->capRow2Trail->dx = 3 * winBtn;
         if (win->tabsCtrl) {
@@ -7702,7 +7690,10 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
         }
     }
     if (showCaption) {
-        SyncCaptionLayout(win);
+        SyncCaptionLayout(win, rc.dx);
+    }
+    if (showMenuRebar) {
+        LayoutMenuBarButtons(win, rc.dx);
     }
     int captionHeight = showCaption ? win->captionLayout->Layout(ExpandInf()).dy : 0;
     int menuBarDy = showMenuRebar ? GetMenuBarRebarHeight(win) : 0;
@@ -13741,11 +13732,11 @@ void RelayoutCaption(MainWindow* win) {
         return;
     }
     DpiSetFromHwnd(win->hwndFrame);
-    SyncCaptionLayout(win);
     Rect rc = win->captionRect;
     if (rc.IsEmpty()) {
         return;
     }
+    SyncCaptionLayout(win, rc.dx);
     bool twoRow = IsShowingMenuBarRebar(win);
     bool hasFileTabs = WinHasFileTabs(win);
     DeferWinPosHelper dh;

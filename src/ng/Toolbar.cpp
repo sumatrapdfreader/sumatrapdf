@@ -1561,6 +1561,9 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
 
     // RTL packs the buttons to the right. The empty rest still drags the window.
     gp::El* row = ToolbarRow(ui, cx);
+    if (floating) {
+        row->JustifyCenter();
+    }
     VecReset(ui->rowItems);
     for (int i = 0; i < n; i++) {
         const ToolbarButtonInfo& bi = GetToolbarButtonInfoByIdx(i);

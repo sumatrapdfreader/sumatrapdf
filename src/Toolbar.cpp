@@ -744,6 +744,10 @@ void ShowOrHideToolbar(MainWindow* win) {
     bool enteredOverlay = overlay && !win->isToolbarOverlay;
     win->isToolbarVisible = show;
     win->isToolbarOverlay = overlay;
+    if (win->toolbarVirt && win->toolbarVirt->buttonRow) {
+        win->toolbarVirt->buttonRow->centerRows = overlay;
+        win->toolbarVirt->host->Relayout();
+    }
     if (!overlay) {
         CancelOverlayHide(win);
         win->toolbarOverlayShown = false;
@@ -2780,6 +2784,7 @@ static void BuildToolbarLayout(MainWindow* win) {
     auto* box = new Wrap();
     box->alignCross = CrossAxisAlign::CrossCenter;
     box->rtl = IsUIRtl();
+    box->centerRows = win->isToolbarOverlay;
     tb->buttonRow = box;
 
     int n = TotalButtonsCount();

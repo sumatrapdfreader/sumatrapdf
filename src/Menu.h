@@ -25,6 +25,7 @@ void CreateMenuBarRebar(MainWindow*);
 void DestroyMenuBarRebar(MainWindow*);
 void ShowMenuBarRebar(MainWindow*);
 void RebuildMenuBarButtons(MainWindow*);
+int LayoutMenuBarButtons(MainWindow*, int maxDx);
 bool IsShowingMenuBarRebar(MainWindow*);
 bool HandleMenuBarCommand(MainWindow*, int cmdId, bool fromKeyboard = false);
 WCHAR MenuKeyLetter(WCHAR c);
