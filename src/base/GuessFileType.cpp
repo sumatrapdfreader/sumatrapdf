@@ -80,6 +80,7 @@
     V(".webp", FileType::Webp)         \
     V(".jxl", FileType::Jxl)           \
     V(".epub", FileType::Epub)         \
+    V(".mdz", FileType::Markdown)      \
     V(".md", FileType::Markdown)       \
     V(".markdown", FileType::Markdown) \
     V(".mobi", FileType::Mobi)         \
@@ -1318,7 +1319,7 @@ FileType GuessFileTypeFromName(Str path, bool notDir) {
     if (!notDir && path::IsDirectory(path)) {
         return FileType::Directory;
     }
-    FileType res = GetTypeByFileExt(path);
+    FileType res = IsMarkdownArchive(path) ? FileType::Markdown : GetTypeByFileExt(path);
     if (res != FileType::Unknown) {
         return res;
     }
@@ -1494,7 +1495,15 @@ static FileType GuessArchiveType(Archive* archive) {
     return FileType::Zip;
 }
 
+bool IsMarkdownArchive(Str path) {
+    return str::EndsWithI(path, StrL(".mdz")) || str::EndsWithI(path, StrL(".md.zip")) ||
+           str::EndsWithI(path, StrL(".markdown.zip"));
+}
+
 FileType GuessFileType(Str path, bool sniff) {
+    if (IsMarkdownArchive(path)) {
+        return FileType::Markdown;
+    }
     FileType ft = sniff ? GuessFileTypeFromFile(path) : FileType::Unknown;
     if (ft == FileType::Svg) {
         // SVG is text: a .txt, .html or .md file that starts with <svg> stays

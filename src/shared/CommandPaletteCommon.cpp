@@ -524,9 +524,9 @@ void CollectToolCatalog(StrVecCP& rows, const AppCommandCtx& ctx) {
                    CmdToggleReadMode})
         add(ToolsReview, id);
     for (int id = CmdCreateAnnotFirst; id <= CmdCreateAnnotLast; id++) add(ToolsReview, id);
-    for (int id : {CmdExportWord, CmdExportExcel, CmdExportJson, CmdExportMarkdown, CmdDocumentExtractText,
-                   CmdConvertPdfToImages, CmdExportAnnotations, CmdSaveOverlay, CmdSaveSelectionAsImage, CmdSaveImage,
-                   CmdSaveAnnotationsNewFile})
+    for (int id : {CmdExportWord, CmdExportExcel, CmdExportJson, CmdExportMarkdownArchive, CmdExportMarkdown,
+                   CmdDocumentExtractText, CmdConvertPdfToImages, CmdExportAnnotations, CmdSaveOverlay,
+                   CmdSaveSelectionAsImage, CmdSaveImage, CmdSaveAnnotationsNewFile})
         add(ToolsExport, id);
     for (int id : {CmdSaveSearchablePdf, CmdRecognizeTextOnPage, CmdRecognizeTextRange, CmdSearchScannedPages,
                    CmdCopyTextFromScannedRegion, CmdShowScannedRegionText, CmdShowOcrResults, CmdRedoPageOcr,

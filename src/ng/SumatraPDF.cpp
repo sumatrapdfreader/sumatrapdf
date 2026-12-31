@@ -1135,7 +1135,7 @@ static DocController* CreateControllerForFile(MainWindow* win, Str path, Passwor
     if (ShouldUseBrowserView(kind) && !CanUseBrowserView(kind)) {
         log(StrL("CreateControllerForFile: no browser view, falling back to the fixed-page html view\n"));
     }
-    if (CanUseBrowserView(kind)) {
+    if (CanUseBrowserView(kind) || IsMarkdownArchive(path)) {
         MarkdownModel* md = MarkdownModel::Create(path, win->cbHandler);
         if (md) {
             return md;
@@ -1491,7 +1491,7 @@ static bool StartReloadDocumentAsync(MainWindow* win, WindowTab* tab) {
     }
     TempStr fullPath = path::NormalizeTemp(tab->filePath);
     FileType kind = GuessFileTypeFromName(fullPath);
-    if (CanUseBrowserView(kind)) {
+    if (CanUseBrowserView(kind) || IsMarkdownArchive(fullPath)) {
         return false;
     }
     auto* d = new ReloadAsyncData;
@@ -2084,7 +2084,7 @@ static LazyTabLoad* NewTabLoad(WindowTab* tab) {
     FileType kind = GuessFileTypeFromName(d->path);
     d->chmInFixedUI = gSettings->chmUI.useFixedPageUI || !BrowserViewAvailable();
     bool chmInBrowser = !d->chmInFixedUI && ChmModel::IsSupportedFileType(kind);
-    bool mdInBrowser = CanUseBrowserView(kind);
+    bool mdInBrowser = CanUseBrowserView(kind) || IsMarkdownArchive(d->path);
     d->createEngine = !chmInBrowser && !mdInBrowser;
     d->ebookLayoutAspect = EbookLayoutAspectForLoad(win, d->path);
     d->fileEBookUI = CopyFileEBookUI(GetFileEBookUI(d->path));
@@ -8235,6 +8235,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdExportMarkdown:
         case CmdExportWord:
+        case CmdExportMarkdownArchive:
         case CmdExportJson:
         case CmdExportExcel:
             ShowDocumentExportDialog(win, cmdId);

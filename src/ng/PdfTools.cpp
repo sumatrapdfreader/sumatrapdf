@@ -136,6 +136,7 @@ enum class PdfToolKind {
     ExportMarkdown,
     ExportWord,
     ExportExcel,
+    ExportMarkdownArchive,
     ExportJson,
     Compress,
     Decompress,
@@ -509,6 +510,8 @@ static int DocumentExportCommand(PdfToolKind kind) {
             return CmdExportWord;
         case PdfToolKind::ExportExcel:
             return CmdExportExcel;
+        case PdfToolKind::ExportMarkdownArchive:
+            return CmdExportMarkdownArchive;
         case PdfToolKind::ExportJson:
             return CmdExportJson;
         case PdfToolKind::ExportMarkdown:
@@ -527,6 +530,7 @@ static Str ToolTitleFor(PdfToolKind kind) {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportMarkdownArchive:
         case PdfToolKind::ExportJson:
             return DocumentExportTitle(DocumentExportCommand(kind));
         case PdfToolKind::Compress:
@@ -596,6 +600,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::ExportWord>;
         case PdfToolKind::ExportExcel:
             return ToolTitleOf<PdfToolKind::ExportExcel>;
+        case PdfToolKind::ExportMarkdownArchive:
+            return ToolTitleOf<PdfToolKind::ExportMarkdownArchive>;
         case PdfToolKind::ExportJson:
             return ToolTitleOf<PdfToolKind::ExportJson>;
         case PdfToolKind::Compress:
@@ -681,6 +687,7 @@ static Str ToolActionText() {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportMarkdownArchive:
         case PdfToolKind::ExportJson:
             return Tr("Export");
         case PdfToolKind::DeletePages:
@@ -2824,6 +2831,7 @@ static void PdfToolDoIt() {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportMarkdownArchive:
         case PdfToolKind::ExportJson:
             DocumentExportDoIt();
             break;
@@ -3588,6 +3596,8 @@ void PdfToolView::OnBrowse(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
         args->filter = str::Dup(StrL("Word Documents\1*.docx\1All Files\1*.*\1"));
     } else if (gTool.kind == PdfToolKind::ExportExcel) {
         args->filter = str::Dup(StrL("Excel Workbooks\1*.xlsx\1All Files\1*.*\1"));
+    } else if (gTool.kind == PdfToolKind::ExportMarkdownArchive) {
+        args->filter = str::Dup(StrL("Markdown Archives\1*.mdz;*.md.zip;*.markdown.zip\1All Files\1*.*\1"));
     } else if (gTool.kind == PdfToolKind::ExportJson) {
         args->filter = str::Dup(StrL("JSON Files\1*.json\1All Files\1*.*\1"));
     } else {
@@ -3681,6 +3691,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfexportword";
         case PdfToolKind::ExportExcel:
             return "pdfexportexcel";
+        case PdfToolKind::ExportMarkdownArchive:
+            return "pdfexportmarkdownarchive";
         case PdfToolKind::ExportJson:
             return "pdfexportjson";
         case PdfToolKind::Compress:
@@ -3857,6 +3869,8 @@ void ShowDocumentExportDialog(MainWindow* win, int cmdId) {
         kind = PdfToolKind::ExportWord;
     } else if (cmdId == CmdExportExcel) {
         kind = PdfToolKind::ExportExcel;
+    } else if (cmdId == CmdExportMarkdownArchive) {
+        kind = PdfToolKind::ExportMarkdownArchive;
     } else if (cmdId == CmdExportJson) {
         kind = PdfToolKind::ExportJson;
     }
@@ -5316,6 +5330,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportMarkdownArchive:
         case PdfToolKind::ExportJson:
             col->Child(ToolPagesLine(cx, true));
             nLines++;

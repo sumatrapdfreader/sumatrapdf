@@ -38,7 +38,7 @@ void BuildOpenFileFilters(OpenFileFilterList& out) {
         {Tr("SVG documents"), StrL("*.svg"), true},
         {Tr("EPUB ebooks"), StrL("*.epub"), true},
         {Tr("Microsoft Reader ebooks"), StrL("*.lit"), true},
-        {Tr("Markdown documents"), StrL("*.md;*.markdown"), true},
+        {Tr("Markdown documents"), StrL("*.md;*.markdown;*.mdz;*.md.zip;*.markdown.zip"), true},
         {Tr("Office documents"), StrL("*.docx;*.xlsx;*.pptx;*.hwpx"), true},
         {Tr("Legacy Office documents"), StrL("*.doc;*.wps;*.ppt;*.dps"), CanConvertOfficeDocuments()},
         {Tr("Mobi documents"), StrL("*.mobi"), true},

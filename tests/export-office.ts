@@ -9,9 +9,9 @@ import { cmdId, EXE, pollUntil, readZip, runStandalone, tmpPath, USE_NG } from "
 import { killAndWait, launchControlled, pressEnter, sendCommand, waitToolWindow } from "./win-automation.ts";
 import { enumChildWindows, getClassName, getControlText, sendText } from "./winapi.ts";
 
-async function exportPage(pdf: string, app: "Word" | "Excel" | "Json") {
+async function exportPage(pdf: string, app: "Word" | "Excel" | "Json" | "MarkdownArchive") {
   const cmd = "CmdExport" + app;
-  const ext = app === "Word" ? ".docx" : app === "Json" ? ".json" : ".xlsx";
+  const ext = app === "MarkdownArchive" ? ".mdz" : app === "Word" ? ".docx" : app === "Json" ? ".json" : ".xlsx";
   const dest = pdf.slice(0, -4) + ext;
   const { proc, client, frame } = await launchControlled([pdf]);
   try {
@@ -32,7 +32,12 @@ async function exportPage(pdf: string, app: "Word" | "Excel" | "Json") {
       await client.request(ControlCommand.TestToolWindow, ["input", tool, "key", 13, 0, 0, 0]);
     } else {
       const dlg = await waitToolWindow(client, proc.pid!, "pdftool", {
-        title: app === "Json" ? "Export as Structured JSON" : "Export to " + app,
+        title:
+          app === "MarkdownArchive"
+            ? "Export as Markdown Archive"
+            : app === "Json"
+              ? "Export as Structured JSON"
+              : "Export to " + app,
       });
       assert.ok(dlg, cmd);
       const edits: number[] = [];
@@ -63,7 +68,8 @@ async function exportPage(pdf: string, app: "Word" | "Excel" | "Json") {
     await killAndWait(proc);
   }
   if (app === "Json") return readFileSync(dest, "utf8");
-  const part = app === "Word" ? "word/document.xml" : "xl/worksheets/sheet1.xml";
+  const part =
+    app === "MarkdownArchive" ? "document.md" : app === "Word" ? "word/document.xml" : "xl/worksheets/sheet1.xml";
   const xml = readZip(readFileSync(dest)).find((entry) => entry.name === part);
   assert.ok(xml, part);
   return new TextDecoder().decode(xml.data);
@@ -82,6 +88,8 @@ export async function testit(): Promise<void> {
     }
     assert.equal(readFileSync(pdf, "latin1"), source);
   }
+  const md = await exportPage(pdf, "MarkdownArchive");
+  assert.ok(md.includes("Apple") && !md.includes("Skipped"), "Markdown archive page selection");
   const flow = JSON.parse(await exportPage(pdf, "Json"));
   assert.equal(flow.schema, "sumatra.flow/1");
   assert.equal(flow.first_page, 2);

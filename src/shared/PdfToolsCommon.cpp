@@ -1228,6 +1228,7 @@ bool CanExportOffice(WindowTab* tab) {
 }
 
 Str DocumentExportTitleKey(int cmdId) {
+    if (cmdId == CmdExportMarkdownArchive) return TrN("Export as Markdown Archive");
     if (cmdId == CmdExportJson) return TrN("Export as Structured JSON");
     if (cmdId == CmdExportWord) {
         return TrN("Export to Word");
@@ -1240,6 +1241,7 @@ Str DocumentExportTitle(int cmdId) {
 }
 
 Str DocumentExportExt(int cmdId) {
+    if (cmdId == CmdExportMarkdownArchive) return StrL(".mdz");
     if (cmdId == CmdExportJson) return StrL(".json");
     if (cmdId == CmdExportWord) {
         return StrL(".docx");
@@ -1248,11 +1250,13 @@ Str DocumentExportExt(int cmdId) {
 }
 
 bool DocumentExportPathOk(int cmdId, Str dest) {
+    if (cmdId == CmdExportMarkdownArchive) return IsMarkdownArchive(dest);
     return len(dest) && (cmdId == CmdExportMarkdown || str::EqI(path::GetExtTemp(dest), DocumentExportExt(cmdId)));
 }
 
 TempStr DocumentExportHintTemp(int cmdId, Str dest) {
     if (!DocumentExportPathOk(cmdId, dest) && cmdId != CmdExportMarkdown) {
+        if (cmdId == CmdExportMarkdownArchive) return Tr("Choose a .mdz, .md.zip or .markdown.zip file.");
         if (cmdId == CmdExportJson) return Tr("Choose a .json file.");
         return cmdId == CmdExportWord ? Tr("Choose a .docx file.") : Tr("Choose an .xlsx file.");
     }
@@ -1276,7 +1280,10 @@ struct OfficeExportJob : PdfToolJob {
         if (!len(tmpPath)) {
             return 1;
         }
-        if (cmdId == CmdExportJson) {
+        if (cmdId == CmdExportMarkdownArchive) {
+            Str data = MarkdownArchiveTemp(engine, pages, MarkdownOpts{});
+            if (len(data) == 0 || !file::WriteFile(tmpPath, data)) return 1;
+        } else if (cmdId == CmdExportJson) {
             if (!ExportStructuredJson(engine, pages, tmpPath)) return 1;
         } else if (cmdId == CmdExportExcel) {
             auto result = ExportTablesToXlsx(engine, pages, tmpPath);
@@ -1299,9 +1306,10 @@ PdfToolJob* NewOfficeExportJob(WindowTab* tab, int cmdId, const Vec<int>& pages,
     }
     auto* job = new OfficeExportJob();
     job->cmdId = cmdId;
-    Str error = cmdId == CmdExportJson    ? Tr("Couldn't save the JSON file.")
-                : cmdId == CmdExportExcel ? Tr("Couldn't save the Excel workbook.")
-                                          : Tr("Couldn't save the Word document.");
+    Str error = cmdId == CmdExportMarkdownArchive ? Tr("Couldn't save the Markdown archive.")
+                : cmdId == CmdExportJson          ? Tr("Couldn't save the JSON file.")
+                : cmdId == CmdExportExcel         ? Tr("Couldn't save the Excel workbook.")
+                                                  : Tr("Couldn't save the Word document.");
     InitJob(job, StrL("OfficeExport"), dest, error, DocumentExportTitle(cmdId));
     job->engine = tab->GetEngine();
     job->engine->AddRef();

@@ -94,6 +94,7 @@ bool ExifOrientationSwapsDimensions(int orientation);
 FileType GuessFileTypeFromFile(Str path);
 FileType GuessFileTypeFromData(Str d);
 FileType GuessFileTypeFromZipData(Str data);
+bool IsMarkdownArchive(Str path);
 FileType GuessFileTypeFromName(Str path, bool notDir = false);
 FileType GuessFileType(Str path, bool sniff);
 TempStr GfxFileExtFromDataTemp(Str);

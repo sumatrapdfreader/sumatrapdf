@@ -523,6 +523,7 @@ const CommandInfo gCommands[] = {
     {CmdTabOverview, "CmdTabOverview\0", StrL("Open Tabs Overview")},
     {CmdRenameTab, "CmdRenameTab\0", StrL("Rename Tab...")},
     {CmdToggleParagraphFocus, "CmdToggleParagraphFocus\0", StrL("Paragraph Focus")},
+    {CmdExportMarkdownArchive, "CmdExportMarkdownArchive\0", StrL("Export as Markdown Archive...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

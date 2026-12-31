@@ -129,6 +129,7 @@ MenuDef menuDefFile[] = {
     },
     {TrN("Export to Word..."), CmdExportWord},
     {TrN("Export to Excel..."), CmdExportExcel},
+    {TrN("Export as Markdown Archive..."), CmdExportMarkdownArchive},
     {TrN("Export as Structured JSON..."), CmdExportJson},
 //[ ACCESSKEY_ALTERNATIVE // only one of these two will be shown
 #ifdef ENABLE_SAVE_SHORTCUT
@@ -1645,6 +1646,7 @@ MenuDef menuDefDocumentOperations[] = {
     },
     {TrN("Export to Word..."), CmdExportWord},
     {TrN("Export to Excel..."), CmdExportExcel},
+    {TrN("Export as Markdown Archive..."), CmdExportMarkdownArchive},
     {TrN("Export as Structured JSON..."), CmdExportJson},
     {
         TrN("Export Annotations..."),

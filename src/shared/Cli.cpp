@@ -1667,6 +1667,8 @@ static TempStr BlockPlainTemp(const StyledPage& p, int from, int to) {
 }
 
 struct MdImages {
+    ZipCreator* zip = nullptr;
+    bool failed = false;
     // where images go, relative to the markdown file; empty: no images
     Str dir;
     Str dirRel;
@@ -1739,6 +1741,15 @@ static TempStr JoinChunksTemp(MdChunks& c) {
 }
 
 static void AppendImage(MdImages& imgs, const StyledImage& im, int pageNo, MdChunks& out) {
+    if (imgs.zip) {
+        TempStr entry = fmt("images/page-%d-%d.png", pageNo, ++imgs.n);
+        if (!imgs.zip->AddFileData(entry, im.png)) {
+            imgs.failed = true;
+            return;
+        }
+        out.Add(MdKind::Image, fmt("![](%s)", entry));
+        return;
+    }
     if (len(imgs.dir) == 0) {
         return;
     }
@@ -2683,14 +2694,7 @@ bool ExportStructuredJson(EngineBase* engine, const Vec<int>& pages, Str dest) {
 // The pages of a document as Markdown: headings from the fonts, lists, tables,
 // running headers and page numbers left out. With `dest`, its pictures are
 // written next to it in <name>_images and *imagesOut lists them.
-TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str dest, MarkdownOpts opts,
-                               StrVec* imagesOut) {
-    MdImages imgs;
-    if (len(dest) > 0 && opts.images) {
-        TempStr base = path::GetPathNoExtTemp(path::GetBaseNameTemp(dest));
-        imgs.dirRel = fmt("%s_images", base);
-        imgs.dir = path::JoinTemp(path::GetDirTemp(dest), imgs.dirRel);
-    }
+static TempStr BuildMarkdownTemp(EngineBase* engine, const Vec<int>& pages, MarkdownOpts opts, MdImages& imgs) {
     MdDoc d;
     Vec<StyledPage*> styled;
     bool haveStyles = true;
@@ -2728,12 +2732,36 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
     for (StyledPage* p : styled) {
         delete p;
     }
+    return JoinChunksTemp(out);
+}
+
+TempStr MarkdownArchiveTemp(EngineBase* engine, const Vec<int>& pages, MarkdownOpts opts) {
+    str::Builder data;
+    ZipCreator zip(data);
+    MdImages imgs;
+    imgs.zip = opts.images ? &zip : nullptr;
+    Str md = BuildMarkdownTemp(engine, pages, opts, imgs);
+    if (imgs.failed || !zip.AddFileData(StrL("document.md"), md) || !zip.Finish()) {
+        return {};
+    }
+    return ToStrTemp(data);
+}
+
+TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str dest, MarkdownOpts opts,
+                               StrVec* imagesOut) {
+    MdImages imgs;
+    if (len(dest) > 0 && opts.images) {
+        TempStr base = path::GetPathNoExtTemp(path::GetBaseNameTemp(dest));
+        imgs.dirRel = fmt("%s_images", base);
+        imgs.dir = path::JoinTemp(path::GetDirTemp(dest), imgs.dirRel);
+    }
+    TempStr md = BuildMarkdownTemp(engine, pages, opts, imgs);
     if (imagesOut) {
         for (Str s : imgs.written) {
             imagesOut->Append(s);
         }
     }
-    return JoinChunksTemp(out);
+    return md;
 }
 
 // Read Mode keeps PDF page numbers and only lays out the page being read.
@@ -2776,10 +2804,12 @@ static int CmdMarkdown(CliCtx& cx) {
     opts.images = !HasOpt(cx, StrL("--no-images"));
     StrVec written;
     TempStr title = engine->GetPropertyTemp(DocProp::Title);
-    Str md = DocumentToMarkdownTemp(engine, pages, dest, opts, &written);
+    bool archive = IsMarkdownArchive(dest);
+    Str md = archive ? MarkdownArchiveTemp(engine, pages, opts)
+                     : DocumentToMarkdownTemp(engine, pages, dest, opts, &written);
     if (len(dest) > 0) {
         dir::CreateForFile(dest);
-        if (!file::WriteFile(dest, md)) {
+        if ((archive && len(md) == 0) || !file::WriteFile(dest, md)) {
             SafeEngineRelease(&engine);
             return Fail(cx, kCliFailed, fmt("couldn't write '%s'", dest));
         }

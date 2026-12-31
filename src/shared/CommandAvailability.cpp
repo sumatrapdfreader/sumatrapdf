@@ -1024,7 +1024,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
-    if ((cmdId == CmdExportWord || cmdId == CmdExportExcel || cmdId == CmdExportJson) && !ctx.canExportOffice) {
+    if ((cmdId == CmdExportWord || cmdId == CmdExportExcel || cmdId == CmdExportJson ||
+         cmdId == CmdExportMarkdownArchive) &&
+        !ctx.canExportOffice) {
         return CommandVisibility::Hide;
     }
 

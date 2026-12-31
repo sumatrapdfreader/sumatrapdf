@@ -516,8 +516,9 @@ enum {
     CmdTabOverview = 713,
     CmdRenameTab = 714,
     CmdToggleParagraphFocus = 715,
+    CmdExportMarkdownArchive = 716,
 
-    CmdLast = 715,
+    CmdLast = 716,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

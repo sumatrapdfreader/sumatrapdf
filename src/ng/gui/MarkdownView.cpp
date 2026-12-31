@@ -814,6 +814,7 @@ static gp::ImageSource ImageFor(gp::Str gpuiUri, void* data) {
     Str uri = FromGpui(gpuiUri);
     if (str::StartsWithI(uri, StrL("data:")) || str::StartsWithI(uri, StrL("https://")) ||
         str::StartsWithI(uri, StrL("http://"))) {
+        if (!v->cb->AllowRemoteMarkdownImages()) return {};
         return gp::ImageSource::FromResource(gpuiUri);
     }
     if (UrlHasScheme(uri)) {

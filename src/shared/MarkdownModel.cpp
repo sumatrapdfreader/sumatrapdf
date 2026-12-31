@@ -5,6 +5,7 @@
 #include "base/Dict.h"
 #include "base/File.h"
 #include "base/GuessFileType.h"
+#include "base/Archive.h"
 #include "base/JsonParser.h"
 #include "base/UITask.h"
 #include "gui/UIModels.h"
@@ -202,6 +203,7 @@ MarkdownModel::~MarkdownModel() {
     }
     CloseBrowser();
     SafeEngineRelease(&readSource);
+    delete archive;
     DestroyOwnedTocTree(tocTree);
     ArenaDelete(poolAlloc);
     str::Free(fileName);
@@ -213,6 +215,7 @@ Str MarkdownModel::GetFilePath() const {
 }
 
 Str MarkdownModel::GetDefaultFileExt() const {
+    if (archive) return StrL(".mdz");
     return isHtml ? StrL(".html") : StrL(".md");
 }
 
@@ -252,14 +255,14 @@ static TempStr FileToVirtualUrlTemp(Str filePath, Str baseDir, bool isHtml) {
 }
 
 TempStr MarkdownModel::FileToVirtualUrlTemp(Str filePath) const {
-    if (readSource) {
+    if (readSource || archive) {
         return str::DupTemp(filePath);
     }
     return ::FileToVirtualUrlTemp(filePath, baseDir, isHtml);
 }
 
 TempStr MarkdownModel::VirtualUrlToFileTemp(Str url) const {
-    if (readSource) {
+    if (readSource || archive) {
         return NormalizeMarkdownUrlTemp(url);
     }
     if (len(url) == 0 || !str::TrimPrefix(url, Str(kMdVirtualHost))) {
@@ -362,7 +365,7 @@ static void MarkdownLaunchDoc(MarkdownLaunchTask* task) {
 // Deferred to a uitask: opening the document selects a new tab, which tears this
 // model's webview down, and we may be called from inside one of its callbacks.
 bool MarkdownModel::OpenLinkedDocument(Str url) {
-    if (readSource) {
+    if (readSource || archive) {
         return false;
     }
     if (!cb) {
@@ -391,7 +394,7 @@ bool MarkdownModel::DisplayPage(Str pageUrl) {
         return false;
     }
     pageUrl = str::DupTemp(pageUrl);
-    if (readSource && pages.Find(NormalizeMarkdownUrlTemp(pageUrl)) < 0) {
+    if ((readSource || archive) && pages.Find(NormalizeMarkdownUrlTemp(pageUrl)) < 0) {
         return false;
     }
     if (IsMarkdownExternalUrl(pageUrl)) {
@@ -448,7 +451,7 @@ TempStr MarkdownModel::ScrollUrlForPageTemp(int pageNo) const {
 }
 
 bool MarkdownModel::OnBeforeNavigate(Str url, bool newWindow) {
-    if (readSource && pages.Find(NormalizeMarkdownUrlTemp(url)) < 0) {
+    if ((readSource || archive) && pages.Find(NormalizeMarkdownUrlTemp(url)) < 0) {
         return false;
     }
     if (skipNextBeforeNavigateScrollSave) {
@@ -532,7 +535,7 @@ void MarkdownModel::OnDocumentComplete(Str url) {
     currentPageNo = pageNo;
     str::ReplaceWithCopy(&currentPageUrl, plainUrl);
     // Keep GetFilePath() on the currently shown .md (folder multi-file model).
-    if (!readSource && ValidPageNo(pageNo)) {
+    if (!readSource && !archive && ValidPageNo(pageNo)) {
         str::ReplaceWithCopy(&this->fileName, pages[pageNo - 1]);
     }
 
@@ -597,6 +600,10 @@ Str MarkdownModel::GetDataForUrl(Str url) {
         return cached;
     }
 
+    if (archive) {
+        Str data = ArchiveResource(plainUrl);
+        return data ? CacheData(plainUrl, data) : Str{};
+    }
     if (readSource) {
         Str md = ReadPageTemp(pages.Find(plainUrl) + 1);
         if (!len(md)) {
@@ -645,14 +652,14 @@ BrowserView* MarkdownModel::CreateView(MainWindow* win, HWND hwndParent) {
 }
 
 EngineBase* MarkdownModel::OpenAsPages() const {
-    if (readSource) {
+    if (readSource || archive) {
         return nullptr;
     }
     return isHtml ? nullptr : CreateEngineFromFile(fileName, nullptr, true);
 }
 
 Str MarkdownModel::GetMarkdownForUrl(Str url) {
-    if (readSource) {
+    if (readSource || archive) {
         return str::Dup(GetDataForUrl(url));
     }
     TempStr filePath = VirtualUrlToFileTemp(NormalizeMarkdownUrlTemp(url));
@@ -836,6 +843,86 @@ void MarkdownModel::SetToc(TocTree* newToc) {
     DestroyOwnedTocTree(old);
 }
 
+// Archive URLs are relative to the ZIP root. They never enter the
+// filesystem or sibling-document lookup used for ordinary Markdown.
+static bool IsArchivePage(Str name) {
+    return str::EndsWithI(name, StrL(".md")) || str::EndsWithI(name, StrL(".markdown"));
+}
+
+// Keep the real .md names so relative links work, but tell the web view
+// these responses are rendered HTML, not plain text.
+bool MarkdownModel::ServesHtml(Str url) const {
+    return archive && IsArchivePage(UrlPathTemp(url));
+}
+
+bool MarkdownModel::LoadArchive() {
+    archive = OpenArchiveFromFile(fileName, false);
+    if (!archive || archive->format != Archive::Format::Zip || archive->isEncrypted) {
+        return false;
+    }
+    int start = 1;
+    for (auto* fi : archive->GetFileInfos()) {
+        Str name = fi->name;
+        if (fi->isDir || !IsArchivePage(name) || !IsRelPathInDir(name) || str::StartsWith(name, StrL("__MACOSX/"))) {
+            continue;
+        }
+        pages.Append(fmt("%s%s", Str(kMdVirtualHost), url::EncodePathTemp(name)));
+        if (str::EqI(name, StrL("index.md")) || str::EqI(name, StrL("README.md")) ||
+            str::EqI(name, StrL("document.md"))) {
+            start = len(pages);
+        }
+    }
+    if (len(pages) == 0) {
+        return false;
+    }
+    if (len(pages) > 1) {
+        Vec<BrowserTocTraceItem> trace;
+        for (int i = 0; i < len(pages); i++) {
+            AppendFileTocTraceItem(trace, url::DecodeTemp(pages[i]), pages[i], i + 1);
+        }
+        Arena* arena = ArenaNew();
+        tocTree = BuildBrowserTocTree(arena, trace);
+        if (!tocTree) ArenaDelete(arena);
+        FreeTocTrace(trace);
+    }
+    currentPageNo = start;
+#if defined(SUMATRA_NG)
+    allowsPrinting = false;
+#endif
+    return true;
+}
+
+Str MarkdownModel::ArchiveResource(Str url) {
+    if (!str::TrimPrefix(url, Str(kMdVirtualHost))) {
+        return {};
+    }
+    Str name = url::DecodeTemp(url);
+    if (!IsRelPathInDir(name)) {
+        return {};
+    }
+    bool markdown = IsArchivePage(name);
+    if (!markdown && !IsEngineImageSupportedFileType(GuessFileTypeFromName(name, true))) {
+        return {};
+    }
+    int id = archive->GetFileId(name);
+    if (id < 0 || archive->GetFileInfos()[id]->fileSizeUncompressed > 64 * 1024 * 1024) {
+        return {};
+    }
+    auto* fi = archive->GetFileDataById(id);
+    if (!fi || !fi->data) {
+        return {};
+    }
+    Str src(fi->data, fi->fileSizeUncompressed);
+    if (!markdown) {
+        return GfxFileExtFromDataTemp(src) ? str::Dup(src) : Str{};
+    }
+#if defined(SUMATRA_NG)
+    return MarkdownForTextView(src, GetWebDocStyle(FileType::Markdown).preserveLineBreaks);
+#else
+    return ReadModeHtmlPage(src);
+#endif
+}
+
 bool MarkdownModel::Load(Str fileName) {
     // a path that doesn't exist would otherwise open as the sibling .md files of
     // whatever directory it names, with the missing file itself as a 404 page
@@ -843,6 +930,9 @@ bool MarkdownModel::Load(Str fileName) {
         return false;
     }
     str::ReplaceWithCopy(&this->fileName, fileName);
+    if (IsMarkdownArchive(fileName)) {
+        return LoadArchive();
+    }
     str::ReplaceWithCopy(&baseDir, path::GetDirTemp(fileName));
     isHtml = IsHtmlFileType(GuessFileType(fileName, true));
 

@@ -26,10 +26,12 @@ struct BrowserViewCallback {
     // allows for providing data for a given url.
     // returning nullptr means data wasn't provided.
     virtual Str GetDataForUrl(Str url) = 0;
+    virtual bool ServesHtml(Str) const { return false; }
 
     // ng: the Markdown source of a page, for a view made with
     // BrowserViewCreateMarkdown(). The caller frees it; null when there is none.
     virtual Str GetMarkdownForUrl(Str /*url*/) { return {}; }
+    virtual bool AllowRemoteMarkdownImages() const { return true; }
     virtual bool AllowMarkdownImages() const { return true; }
 
     // called when left mouse button is clicked in the web control window.

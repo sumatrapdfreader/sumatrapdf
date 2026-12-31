@@ -894,6 +894,8 @@ bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
     Str dest = MakeUniqueFilePathTemp(str::JoinTemp(path::GetPathNoExtTemp(srcPath), ext));
     if (cmdId == CmdExportWord) {
         AddFilesBlock(dest, L"Word Documents\0*.docx\0All Files\0*.*\0", L"docx");
+    } else if (cmdId == CmdExportMarkdownArchive) {
+        AddFilesBlock(dest, L"Markdown Archives\0*.mdz;*.md.zip;*.markdown.zip\0All Files\0*.*\0", L"mdz");
     } else if (cmdId == CmdExportJson) {
         AddFilesBlock(dest, L"JSON Files\0*.json\0All Files\0*.*\0", L"json");
     } else if (cmdId == CmdExportExcel) {

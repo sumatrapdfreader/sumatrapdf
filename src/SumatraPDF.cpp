@@ -1802,7 +1802,7 @@ DocController* CreateControllerForEngineOrFile(EngineBase* engine, Str path, Pas
     bool chmInFixedUI = gSettings->chmUI.useFixedPageUI;
     if (!engine) {
         FileType kind = GuessFileTypeFromName(path);
-        if (ShouldUseBrowserView(kind)) {
+        if (ShouldUseBrowserView(kind) || IsMarkdownArchive(path)) {
             auto* mdCtrl = CreateControllerForMarkdown(path, win);
             if (mdCtrl) {
                 SetMostRecentlyOpenedDoc(mdCtrl);
@@ -2678,8 +2678,8 @@ static void ReloadDocumentImpl(MainWindow* win, bool autoRefresh, bool canAskFor
     // the UI, so create the engine on a background thread and swap when done.
     // CHM and browser-view documents can only load on the UI thread.
     FileType kind = GuessFileTypeFromName(path);
-    bool uiThreadOnly =
-        ShouldUseBrowserView(kind) || (!gSettings->chmUI.useFixedPageUI && ChmModel::IsSupportedFileType(kind));
+    bool uiThreadOnly = IsMarkdownArchive(path) || ShouldUseBrowserView(kind) ||
+                        (!gSettings->chmUI.useFixedPageUI && ChmModel::IsSupportedFileType(kind));
     if (inBackground && !uiThreadOnly) {
         if (!tab->autoReloadInFlight) {
             StartReloadDocumentAsync(win, tab, canAskForPassword);
@@ -4444,7 +4444,8 @@ static void MaybeDetachEphemeralHostFile(LoadArgs* args);
 
 static bool RequiresUiThreadForLoad(Str path) {
     FileType kind = GuessFileTypeFromName(path);
-    return (!gSettings->chmUI.useFixedPageUI && ChmModel::IsSupportedFileType(kind)) || ShouldUseBrowserView(kind);
+    return (!gSettings->chmUI.useFixedPageUI && ChmModel::IsSupportedFileType(kind)) || ShouldUseBrowserView(kind) ||
+           IsMarkdownArchive(path);
 }
 
 void StartLoadDocument(LoadArgs* argsIn) {
@@ -12612,6 +12613,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdExportMarkdown:
         case CmdExportWord:
+        case CmdExportMarkdownArchive:
         case CmdExportJson:
         case CmdExportExcel:
             ShowDocumentExportDialog(win, cmdId);

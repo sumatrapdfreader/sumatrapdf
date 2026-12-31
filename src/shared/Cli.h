@@ -48,6 +48,7 @@ struct MarkdownOpts {
 };
 TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str dest, MarkdownOpts opts,
                                StrVec* imagesOut);
+TempStr MarkdownArchiveTemp(EngineBase*, const Vec<int>& pages, MarkdownOpts opts);
 bool ExportStructuredJson(EngineBase*, const Vec<int>& pages, Str dest);
 enum class TableExportResult {
     Ok,

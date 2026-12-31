@@ -1037,7 +1037,8 @@ Str ReadModeHtmlPage(Str markdown) {
     str::Builder html;
     html.Append(
         StrL("<!doctype html><html><head><meta charset=\"utf-8\">"
-             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; style-src "
+             "'unsafe-inline'\">"
              "<style>"));
     html.Append(MarkdownPageCssTemp());
     html.Append(

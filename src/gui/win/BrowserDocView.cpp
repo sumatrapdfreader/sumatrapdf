@@ -142,7 +142,7 @@ bool BrowserDocView::ResourceGet(void* ctx, Str path, WebViewResourceResult* res
     }
     res->data = (u8*)data.s;
     res->dataLen = (size_t)data.len;
-    res->contentType = str::Dup(ChmMimeFromPathTemp(path, data));
+    res->contentType = str::Dup(view->cb->ServesHtml(path) ? StrL("text/html") : ChmMimeFromPathTemp(path, data));
     res->ownsData = false;
     return true;
 }

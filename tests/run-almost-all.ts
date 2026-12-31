@@ -496,6 +496,7 @@ import { testit as issue5970 } from "./issue-5970.ts";
 import { testit as homeFontSize } from "./home-font-size.ts";
 import { testit as homeMetadata } from "./home-metadata.ts";
 import { testit as paragraphFocus } from "./paragraph-focus.ts";
+import { testit as markdownArchive } from "./markdown-archive.ts";
 import { testit as homePin } from "./home-pin.ts";
 import { testit as homeThemeIcons } from "./home-theme-icons.ts";
 import { testit as issue5971 } from "./issue-5971.ts";
@@ -1450,6 +1451,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["home-font-size", homeFontSize],
   ["home-metadata", homeMetadata],
   ["paragraph-focus", paragraphFocus],
+  ["markdown-archive", markdownArchive],
   ["home-pin", homePin],
   ["home-theme-icons", homeThemeIcons],
   ["issue-5971", issue5971],
