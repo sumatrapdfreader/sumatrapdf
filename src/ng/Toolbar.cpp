@@ -131,9 +131,10 @@ struct ToolbarUI {
     Vec<gp::Bounds> btnBounds;
     // the command each slot carries, so a rect can be found by command id
     Vec<int> btnCmds;
-    // the row's items in order, for ToolbarDy to wrap them: a btnBounds slot,
-    // or minus a fixed width (a separator)
+    gp::Bounds hostBounds{};
+    // Items in order for wrapping: a btnBounds slot or minus a fixed width.
     Vec<int> rowItems;
+    Vec<int> annotItems;
     // the zoom levels the drop-down that is up lists
     Vec<int> stripCmds;
     // the rows/cells of the drop-down that is up, and the box around them.
@@ -298,26 +299,52 @@ void SetPdfAnnotationsToolbarEnabled(MainWindow* win, bool enabled) {
     AppShellInvalidate(win);
 }
 
-// How many rows the buttons wrap onto in a toolbar dx wide. Widths are the
-// last layout's: a narrowed window gets its rows on the next frame, and before
-// the first layout everything is one row.
-static int ToolbarRowsForWidth(MainWindow* win, int dx) {
+struct ToolbarLayout {
+    int dx;
+    int mainRows;
+    int annotRows;
+    int dy;
+};
+
+constexpr int kOverlayToolbarBorder = 1;
+constexpr int kToolbarRowPadX = 4;
+
+// Keep the natural width for the floating toolbar, but wrap each section
+// independently when the canvas (or the docked toolbar) is narrower.
+static ToolbarLayout MeasureToolbar(MainWindow* win, bool floating) {
     ToolbarUI* ui = Ui(win);
-    int rows = 1;
-    int x = 0;
-    for (int item : ui->rowItems) {
-        int w = item < 0 ? -item : (item < len(ui->btnBounds) ? (int)ui->btnBounds[item].w : 0);
-        // not laid out yet, or nothing to show: it takes no room
-        if (w <= 0) {
-            continue;
+    int dx = floating ? win->canvasRc.dx : win->frameRc.dx - 2 * AppShellFrameBorder(win);
+    int border = floating ? 2 * kOverlayToolbarBorder : 0;
+    int padding = 2 * DpiScale(kToolbarRowPadX) + border;
+    float natural = 0;
+    bool measured = true;
+    auto rowsFor = [&](const Vec<int>& items) {
+        int rows = 1;
+        float x = 0;
+        float total = 0;
+        for (int item : items) {
+            float w = item < 0 ? (float)-item : ui->btnBounds[item].w;
+            // Text and the page box use their last laid-out widths.
+            if (w <= 0) {
+                measured = false;
+                continue;
+            }
+            if (x > 0 && x + w > dx - padding) {
+                rows++;
+                x = 0;
+            }
+            x += w;
+            total += w;
         }
-        if (x > 0 && x + w > dx) {
-            rows++;
-            x = 0;
-        }
-        x += w;
+        natural = std::max(natural, total);
+        return rows;
+    };
+    int mainRows = rowsFor(ui->rowItems);
+    int annotRows = AnnotRowVisible(win) ? rowsFor(ui->annotItems) : 0;
+    if (floating && measured && natural > 0) {
+        dx = std::min(dx, (int)ceilf(natural) + padding);
     }
-    return rows;
+    return {dx, mainRows, annotRows, (mainRows + annotRows) * Tb(win)->rowDy + border};
 }
 
 // ng: the shell asks for this before it builds the frame, so this is also
@@ -331,10 +358,7 @@ int ToolbarDy(MainWindow* win) {
     if (!win->isToolbarVisible || win->isToolbarOverlay) {
         return 0;
     }
-    // orig's ToolbarDyForWidth: the buttons wrap in a narrow window
-    int rowDx = win->frameRc.dx - 2 * AppShellFrameBorder(win) - 2 * DpiScale(4);
-    int rows = ToolbarRowsForWidth(win, rowDx);
-    return (rows + (AnnotRowVisible(win) ? 1 : 0)) * tb->rowDy;
+    return MeasureToolbar(win, false).dy;
 }
 
 // The row a document tab gets, for sizing a document while Home is current.
@@ -472,6 +496,9 @@ TempStr ToolbarButtonsResultTemp(int* exitCodeOut) {
     bool annotationsVisible = AnnotRowVisible(win);
     bool buttonsEnabled = !IsPlacingAnnotation(win);
     out.Append(fmt("annotationButtons=%d visible=%d\n", kPdfAnnotationButtonsCount, annotationsVisible ? 1 : 0));
+    Rect host = FromGpui(Ui(win)->hostBounds);
+    out.Append(fmt("host dx=%d dy=%d overlay=%d x=%d y=%d\n", host.dx, host.dy, win->isToolbarOverlay ? 1 : 0, host.x,
+                   host.y));
     WindowTab* tab = win->CurrentTab();
     TempStr base = tab ? path::GetBaseNameTemp(tab->filePath) : TempStr{};
     for (int i = 0; i < kPdfAnnotationButtonsCount; i++) {
@@ -582,13 +609,13 @@ static int OverlayToolbarBottomScrollbarOffset() {
 }
 
 // top of the overlay toolbar in frame coords (orig's OverlayToolbarRect)
-static int OverlayToolbarY(MainWindow* win) {
+static int OverlayToolbarY(MainWindow* win, int dy) {
     Rect canvas = win->canvasRc;
     if (!ToolbarAtBottom()) {
         // below a revealed hidden caption (#6537)
         return std::max(canvas.y, AppShellRevealedCaptionDy(win));
     }
-    return canvas.y + canvas.dy - Tb(win)->rowDy - OverlayToolbarBottomScrollbarOffset();
+    return canvas.y + canvas.dy - dy - OverlayToolbarBottomScrollbarOffset();
 }
 
 // orig's reveal band: it spans the full canvas width so the toolbar also
@@ -596,11 +623,11 @@ static int OverlayToolbarY(MainWindow* win) {
 // the toolbar (toward the page) so it shows before the cursor reaches it
 static Rect OverlayRevealBand(MainWindow* win) {
     Rect canvas = win->canvasRc;
-    int rowDy = Tb(win)->rowDy;
+    int dy = MeasureToolbar(win, true).dy;
     int my = DpiScale(16);
-    int tbY = OverlayToolbarY(win);
+    int tbY = OverlayToolbarY(win, dy);
     int bandY = ToolbarAtBottom() ? (tbY - my) : tbY;
-    return Rect{canvas.x, bandY, canvas.dx, rowDy + my};
+    return Rect{canvas.x, bandY, canvas.dx, dy + my};
 }
 
 // re-evaluate overlay toolbar visibility based on the cursor's position; the
@@ -1100,8 +1127,10 @@ static gp::El* BuildAnnotColorStrip(MainWindow* win, gp::Ctx* cx) {
 // --- the row ----------------------------------------------------------------
 
 // a separator is a gap between button groups, not a line
-static gp::El* ToolbarSeparator(gp::Ctx* cx, int rowDy) {
-    return gp::Div(cx->a)->W((float)DpiScale(12))->H((float)rowDy)->Shrink0();
+static gp::El* ToolbarSeparator(gp::Ctx* cx, int rowDy, Vec<int>& items) {
+    int dx = DpiScale(12);
+    VecAppend(items, -dx);
+    return gp::Div(cx->a)->W((float)dx)->H((float)rowDy)->Shrink0();
 }
 
 // orig's toolbar font: UIFontSize when set, no bigger than the button row
@@ -1213,6 +1242,10 @@ static gp::El* ToolbarSplitGroup(MainWindow* win, gp::Ctx* cx, int cmdId, gp::El
         gpc::ContextMenu::New(cx, ocr ? GStrL("tb-ocr-ctx") : GStrL("tb-tts-ctx"))->Child(group)->Menu(popup));
 }
 
+static int ToolbarIconButtonDx(Toolbar* tb) {
+    return tb->iconSize + 2 * DpiScale(6);
+}
+
 static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const ToolbarButtonInfo& bi, bool enabled,
                              bool checked) {
     Toolbar* tb = Tb(win);
@@ -1268,13 +1301,25 @@ static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const Toolba
     if (hasDropdown) {
         return ToolbarSplitGroup(win, cx, bi.cmdId, b, ToolbarIcon(cx, svg, tb->iconSize, fg), fg, enabled);
     }
-    b->W((float)(tb->iconSize + 2 * iconPad));
+    b->W((float)ToolbarIconButtonDx(tb));
     b->Child(ToolbarIcon(cx, svg, tb->iconSize, fg));
     return b;
 }
 
-// orig's gPdfAnnotationButtons row, under the toolbar. A placement mode owns
-// the page until it ends, so every button is disabled for its duration.
+static gp::El* ToolbarRow(ToolbarUI* ui, gp::Ctx* cx) {
+    gp::El* row = gp::Div(cx->a)
+                      ->W(gp::kFill)
+                      ->FlexWrap()
+                      ->Shrink0()
+                      ->ItemsCenter()
+                      ->PadX((float)DpiScale(kToolbarRowPadX))
+                      ->Bg(ToGpui(TbBgColor()))
+                      ->OnHover(gp::ListenTo(ui->view, &ToolbarView::OnBarHover))
+                      ->OnScrollWheel(gp::ListenTo(ui->view, &ToolbarView::OnBarWheel));
+    return IsUIRtl() ? row->FlexRowReverse() : row->FlexRow();
+}
+
+// A placement mode owns the page until it ends, so every button is disabled for its duration.
 static gp::El* BuildAnnotRow(MainWindow* win, gp::Ctx* cx, BuildMenuCtx* ctx) {
     if (!AnnotRowVisible(win)) {
         return nullptr;
@@ -1282,28 +1327,14 @@ static gp::El* BuildAnnotRow(MainWindow* win, gp::Ctx* cx, BuildMenuCtx* ctx) {
     Toolbar* tb = Tb(win);
     ToolbarUI* ui = Ui(win);
     bool buttonsEnabled = !IsPlacingAnnotation(win);
-
-    // RTL packs this row to the right. The empty rest still drags the window.
-    gp::El* row = gp::Div(cx->a)
-                      ->W(gp::kFill)
-                      ->H((float)tb->rowDy)
-                      ->Shrink0()
-                      ->ItemsCenter()
-                      ->PadX((float)DpiScale(4))
-                      ->Bg(ToGpui(TbBgColor()))
-                      ->OnHover(gp::ListenTo(ui->view, &ToolbarView::OnBarHover))
-                      ->OnScrollWheel(gp::ListenTo(ui->view, &ToolbarView::OnBarWheel));
-    if (IsUIRtl()) {
-        row->FlexRowReverse();
-    } else {
-        row->FlexRow();
-    }
+    VecReset(ui->annotItems);
+    gp::El* row = ToolbarRow(ui, cx)->JustifyCenter()->Click(gp::ClickWinCaption);
     bool prevVisibleNonSep = false;
     for (int i = 0; i < kPdfAnnotationButtonsCount; i++) {
         ToolbarButtonInfo bi = gPdfAnnotationButtons[i];
         if (bi.cmdId == 0 || !HasToolbarButtonContent(bi)) {
             if (prevVisibleNonSep) {
-                row->Child(ToolbarSeparator(cx, tb->rowDy));
+                row->Child(ToolbarSeparator(cx, tb->rowDy, ui->annotItems));
             }
             prevVisibleNonSep = false;
             continue;
@@ -1314,11 +1345,11 @@ static gp::El* BuildAnnotRow(MainWindow* win, gp::Ctx* cx, BuildMenuCtx* ctx) {
             continue;
         }
         bool enabled = buttonsEnabled && !CommandShouldDisable(v);
+        VecAppend(ui->annotItems, -ToolbarIconButtonDx(tb));
         VecAppend(ui->btnCmds, bi.cmdId);
         row->Child(ToolbarButton(win, cx, len(ui->btnCmds) - 1, bi, enabled, IsCmdChecked(win, bi.cmdId)));
         prevVisibleNonSep = true;
     }
-    row->Child(gp::Div(cx->a)->Flex1()->H(gp::kFill)->Click(gp::ClickWinCaption));
     return row;
 }
 
@@ -1528,27 +1559,8 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
         hidden[lastSep] = true;
     }
 
-    const gp::Theme& th = gp::ThemeNow(cx->app);
     // RTL packs the buttons to the right. The empty rest still drags the window.
-    // A docked toolbar wraps its buttons onto as many rows as ToolbarDy gave it;
-    // the floating one keeps its one-row width.
-    int rows = floating ? 1 : (ToolbarDy(win) / tb->rowDy) - (AnnotRowVisible(win) ? 1 : 0);
-    gp::El* row = gp::Div(cx->a)
-                      ->H((float)(std::max(rows, 1) * tb->rowDy))
-                      ->Shrink0()
-                      ->ItemsCenter()
-                      ->PadX((float)DpiScale(4))
-                      ->Bg(ToGpui(TbBgColor()))
-                      ->OnHover(gp::ListenTo(ui->view, &ToolbarView::OnBarHover))
-                      ->OnScrollWheel(gp::ListenTo(ui->view, &ToolbarView::OnBarWheel));
-    if (IsUIRtl()) {
-        row->FlexRowReverse();
-    } else {
-        row->FlexRow();
-    }
-    if (!floating) {
-        row->W(gp::kFill)->FlexWrap();
-    }
+    gp::El* row = ToolbarRow(ui, cx);
     VecReset(ui->rowItems);
     for (int i = 0; i < n; i++) {
         const ToolbarButtonInfo& bi = GetToolbarButtonInfoByIdx(i);
@@ -1561,8 +1573,7 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
             continue;
         }
         if (bi.cmdId == 0 || !HasToolbarButtonContent(bi)) {
-            VecAppend(ui->rowItems, -DpiScale(12));
-            row->Child(ToolbarSeparator(cx, tb->rowDy));
+            row->Child(ToolbarSeparator(cx, tb->rowDy, ui->rowItems));
             continue;
         }
         bool enabled = IsCmdEnabled(win, bi.cmdId, ctx);
@@ -1582,53 +1593,36 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
         gp::InputSelectAll(edit, cx->app, cx->win);
     }
 
-    if (!floating) {
-        // orig's PaintToolbarEdge: the default theme separates the toolbar
-        // from the canvas with a hairline. Use the document background, not
-        // ThemeEdgeColor: on Light that is #c0c0c0 and reads as a dark strip
-        // against the page. It is the toolbar's own last row of pixels
-        gp::El* box = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0();
-        gp::El* line = nullptr;
-        if (IsCurrentThemeDefault() && !ThemeColorizeControls()) {
-            Color canvasBg;
-            ThemeDocumentColors(canvasBg);
-            line = gp::Div(cx->a)->Absolute()->Left(0)->W(gp::kFill)->H(1)->Bg(ToGpui(canvasBg));
-        }
-        gp::El* annotRow = BuildAnnotRow(win, cx, ctx);
-        if (ToolbarAtBottom()) {
-            if (annotRow) {
-                box->Child(annotRow);
-            }
-            box->Child(row);
-            if (line) {
-                box->Child(line->Top(0));
-            }
-            return box;
-        }
-        box->Child(row);
-        if (annotRow) {
-            box->Child(annotRow);
-        }
-        if (line) {
-            box->Child(line->Bottom(0));
-        }
-        return box;
+    gp::El* annotRow = BuildAnnotRow(win, cx, ctx);
+    ToolbarLayout layout = MeasureToolbar(win, floating);
+    row->H((float)(layout.mainRows * tb->rowDy));
+    gp::El* box = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0()->BoundsOut(&ui->hostBounds);
+    if (annotRow) {
+        annotRow->H((float)(layout.annotRows * tb->rowDy));
     }
-    // orig floats the bar at its natural width, centered over the canvas. The
-    // container it sits in is transparent and has no listener, so gpui gives it
-    // no hit rect and the canvas keeps the mouse beside the bar.
-    row->Border(1, th.border);
-    Rect canvas = win->canvasRc;
-    float y = (float)OverlayToolbarY(win);
-    gp::El* box = gp::Div(cx->a)
-                      ->FlexRow()
-                      ->JustifyCenter()
-                      ->Absolute()
-                      ->Left((float)canvas.x)
-                      ->Top(y)
-                      ->W((float)canvas.dx)
-                      ->H((float)tb->rowDy);
+    if (annotRow && ToolbarAtBottom()) {
+        box->Child(annotRow);
+    }
     box->Child(row);
+    if (annotRow && !ToolbarAtBottom()) {
+        box->Child(annotRow);
+    }
+    if (floating) {
+        Rect canvas = win->canvasRc;
+        int x = canvas.x + (canvas.dx - layout.dx) / 2;
+        box->Absolute()
+            ->Left((float)x)
+            ->Top((float)OverlayToolbarY(win, layout.dy))
+            ->W((float)layout.dx)
+            ->H((float)layout.dy)
+            ->Border(kOverlayToolbarBorder, gp::ThemeNow(cx->app).border);
+    } else if (IsCurrentThemeDefault() && !ThemeColorizeControls()) {
+        // orig's PaintToolbarEdge: a hairline in the document background color.
+        Color canvasBg;
+        ThemeDocumentColors(canvasBg);
+        auto* line = gp::Div(cx->a)->Absolute()->Left(0)->W(gp::kFill)->H(1)->Bg(ToGpui(canvasBg));
+        box->Child(ToolbarAtBottom() ? line->Top(0) : line->Bottom(0));
+    }
     return box;
 }
 

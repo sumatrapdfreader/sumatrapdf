@@ -444,6 +444,10 @@ void ToolbarUpdateStateForWindow(MainWindow* win, bool setButtonsVisibility) {
         }
     }
 
+    if (annotVisibilityChanged && showPdfAnnotationsToolbar) {
+        // Showing Apply Redactions can add a wrapped row.
+        ScheduleUiUpdate(win, kUiForceRelayout);
+    }
     if (visibilityChanged || annotVisibilityChanged) {
         VirtHost* host = ToolbarHost(win);
         if (host) {
@@ -558,12 +562,17 @@ static int ToolbarNaturalWidth(MainWindow* win) {
     if (dx <= 0) {
         dx = tb->rowDy * 8;
     }
-    dx += 2 * DpiScale(kToolbarRowPadX);
     // the Edit PDF row, when shown, can be wider than the buttons row (#6587)
     if (tb->annotationRow && tb->annotationRow->GetVisibility() != Visibility::Collapse) {
-        dx = std::max(dx, tb->annotationRow->MinIntrinsicWidth(tb->rowDy));
+        int annotDx = 0;
+        for (auto* item : tb->annotationItems) {
+            if (!IsCollapsed(item)) {
+                annotDx += item->MinIntrinsicWidth(tb->rowDy);
+            }
+        }
+        dx = std::max(dx, annotDx);
     }
-    return dx;
+    return dx + 2 * DpiScale(kToolbarRowPadX);
 }
 
 // when the overlay toolbar sits at the bottom, lift it above the horizontal
@@ -2856,8 +2865,8 @@ static void BuildToolbarLayout(MainWindow* win) {
         box->AddChild(w);
     }
 
-    auto* annotationBox = new HBox();
-    annotationBox->alignMain = MainAxisAlign::MainCenter;
+    auto* annotationBox = new Wrap();
+    annotationBox->centerRows = true;
     annotationBox->alignCross = CrossAxisAlign::CrossCenter;
     annotationBox->rtl = box->rtl;
     for (int pi = 0; pi < kPdfAnnotationButtonsCount; pi++) {
@@ -3071,18 +3080,16 @@ void ToolbarPostCommand(MainWindow* win, int cmdId) {
     HwndPostCommand(win->hwndFrame, cmdId, commandPoint);
 }
 
-// Height of the toolbar dx wide: as many rows as the buttons wrap onto, plus
-// the Edit PDF row when it's shown.
+// Both sections wrap independently. Only annotationRow includes its padding.
 int ToolbarDyForWidth(MainWindow* win, int dx) {
     ToolbarVirt* tb = win ? win->toolbarVirt : nullptr;
     if (!tb || !tb->buttonRow || dx <= 0) {
         return tb ? tb->rowDy : 0;
     }
-    // the Padding around the buttons
-    int rowDx = std::max(dx - DpiScale(8), 1);
+    int rowDx = std::max(dx - 2 * DpiScale(kToolbarRowPadX), 1);
     int dy = std::max(tb->buttonRow->MinIntrinsicHeight(rowDx), tb->rowDy);
     if (tb->annotationRow && tb->annotationRow->GetVisibility() != Visibility::Collapse) {
-        dy += tb->rowDy;
+        dy += tb->annotationRow->MinIntrinsicHeight(dx);
     }
     return dy;
 }

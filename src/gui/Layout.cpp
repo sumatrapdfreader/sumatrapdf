@@ -1773,9 +1773,10 @@ void Wrap::SetBounds(Rect bounds) {
     int y = bounds.y;
     for (int ri = 0; ri < len(rows); ri++) {
         auto& row = rows[ri];
-        int x = bounds.x;
+        int inset = centerRows ? std::max(0, bounds.dx - row.width) / 2 : 0;
+        int x = bounds.x + inset;
         if (rtl) {
-            x = bounds.x + bounds.dx;
+            x = bounds.x + bounds.dx - inset;
         }
         for (int i = row.start; i < row.start + row.count; i++) {
             auto& v = children[i];
