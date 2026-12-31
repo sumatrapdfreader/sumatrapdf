@@ -2347,6 +2347,34 @@ void SelectTabInWindow(WindowTab* tab) {
     TabsSelect(win, win->GetTabIdx(tab));
 }
 
+struct ReadModeJump {
+    u64 sourceId;
+    EngineBase* engine;
+    int page;
+    RectF box;
+};
+
+static void RunReadModeJump(ReadModeJump* jump) {
+    AutoDelete cleanup(jump);
+    for (auto* win : gWindows) {
+        for (auto* tab : win->Tabs()) {
+            if (tab->lifetimeId != jump->sourceId || tab->GetEngine() != jump->engine) continue;
+            SelectTabInWindow(tab);
+            if (IsMainWindowValidAndNotClosing(win) && win->CurrentTab() == tab && tab->GetEngine() == jump->engine &&
+                tab->ctrl->ValidPageNo(jump->page)) {
+                tab->ctrl->ScrollTo(jump->page, jump->box, 0);
+            }
+            return;
+        }
+    }
+}
+
+// Switching tabs can detach a browser. Leave its navigation callback first.
+void PostReadModeJump(u64 sourceId, EngineBase* engine, int pageNo, RectF box) {
+    auto* data = new ReadModeJump{sourceId, engine, pageNo, box};
+    if (!uitask::Post(MkFunc0(RunReadModeJump, data), "ReadModeJump")) delete data;
+}
+
 // The PDF stays open with its selection, zoom and any unsaved edits. A reader
 // identifies its source by tab lifetime as well as engine (a reload replaces it).
 void ToggleReadMode(MainWindow* win) {

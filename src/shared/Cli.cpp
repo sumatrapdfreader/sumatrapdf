@@ -1690,9 +1690,18 @@ enum class MdKind {
 };
 
 struct MdChunks {
+    ReadModePage* reader = nullptr;
+    RectF box;
     StrVec texts;
     Vec<MdKind> kinds;
     void Add(MdKind kind, Str text) {
+        if (reader) {
+            ReadBlock b{box, len(reader->text), kind == MdKind::Image, kind == MdKind::Para, kind == MdKind::List};
+            VecAppend(reader->blocks, b);
+            reader->text.Append(text);
+            box = {};
+            return;
+        }
         texts.Append(text);
         VecAppend(kinds, kind);
     }
@@ -1741,6 +1750,11 @@ static TempStr JoinChunksTemp(MdChunks& c) {
 }
 
 static void AppendImage(MdImages& imgs, const StyledImage& im, int pageNo, MdChunks& out) {
+    if (out.reader) {
+        out.box = im.box;
+        out.Add(MdKind::Image, {});
+        return;
+    }
     if (imgs.zip) {
         TempStr entry = fmt("images/page-%d-%d.png", pageNo, ++imgs.n);
         if (!imgs.zip->AddFileData(entry, im.png)) {
@@ -1858,6 +1872,8 @@ struct JsonFlow {
     }
 };
 
+static void ReadTable(const StyledPage&, const MdTable&, MdChunks&);
+
 static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs, MdChunks& out,
                             JsonFlow* flow = nullptr) {
     int nSpans = len(p.spans);
@@ -1892,6 +1908,8 @@ static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs,
             if (TableFirstSpan(t) == i) {
                 if (flow) {
                     flow->Table(p, *t);
+                } else if (out.reader) {
+                    ReadTable(p, *t, out);
                 } else {
                     out.Add(MdKind::Table, TableMarkdownTemp(p, *t));
                 }
@@ -1946,6 +1964,20 @@ static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs,
         // (a man page's NAME, a report's section titles)
         if (level == 0 && nLines == 1 && nBold == nChars && len(plain) < 80) {
             level = std::min(d.nHeadingLevels + 1, 4);
+        }
+        if (out.reader) {
+            out.box = p.spans[i].lineBox;
+            for (int k = i + 1; k < end; k++) {
+                out.box = out.box.Union(p.spans[k].lineBox);
+            }
+            // Stacked mathematical notation loses its layout in linear text.
+            if (nLines > 1 && len(plain) < 240 &&
+                (str::Contains(plain, StrL("∫")) || str::Contains(plain, StrL("∑")) ||
+                 str::Contains(plain, StrL("√")))) {
+                out.Add(MdKind::Image, plain);
+                i = end;
+                continue;
+            }
         }
         if (flow) {
             flow->Text(p, i, end, level, nMono * 10 >= nChars * 9, plain);
@@ -2639,6 +2671,16 @@ static TempStr TableMarkdownTemp(const StyledPage& p, const MdTable& t) {
     return ToStrTemp(out);
 }
 
+static void ReadTable(const StyledPage& p, const MdTable& t, MdChunks& out) {
+    for (auto& cell : t.grid) {
+        for (int i = cell.from; i >= 0 && i < cell.to; i++) {
+            RectF box = p.spans[i].box;
+            out.box = out.box.IsEmpty() ? box : out.box.Union(box);
+        }
+    }
+    out.Add(t.nCols > 6 ? MdKind::Image : MdKind::Table, TableMarkdownTemp(p, t));
+}
+
 void JsonFlow::Table(const StyledPage& p, const MdTable& t) {
     data.Append(StrL(",\n{\"kind\":\"table\",\"rows\":["));
     RectF box;
@@ -2764,23 +2806,115 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
     return md;
 }
 
-// Read Mode keeps PDF page numbers and only lays out the page being read.
-// In particular, don't decode full-page scans into PNGs just to discard them.
-TempStr ReadModeMarkdownTemp(EngineBase* engine, int pageNo) {
+// Sample the margins once per reader, without decoding images or walking
+// every page of a long book. Include both ends and varying odd/even pages.
+static void SampleRunning(EngineBase* engine, StrVec& running) {
+    int count = engine->PageCount();
+    if (count < 4) return;
+    int n = std::min(count, 8);
+    Vec<StyledPage*> sample;
+    for (int i = 0; i < n; i++) {
+        auto* p = new StyledPage();
+        int page = 1 + (int)((i64)i * (count - 1) / (n - 1));
+        EngineMupdfGetStyledPage(engine, page, *p, StyledImages::None);
+        VecAppend(sample, p);
+    }
+    MdDoc d;
+    FindSizes(d, sample);
+    FindRunning(d, sample);
+    running = d.running;
+    DeleteVecMembers(sample);
+}
+
+// Reorder runs of prose only when both columns have multiple blocks and a
+// clear gutter. Full-width headings, tables and pictures delimit the runs.
+static void OrderReadColumns(ReadModePage& page, RectF media) {
+    auto& blocks = page.blocks;
+    float mid = media.x + media.dx * 0.5f;
+    for (int i = 0; i < len(blocks);) {
+        int start = i;
+        RectF left, right;
+        int nLeft = 0, nRight = 0;
+        while (i < len(blocks) && blocks[i].paragraph) {
+            RectF b = blocks[i].box;
+            if (b.Right() < mid) {
+                left = nLeft++ ? left.Union(b) : b;
+            } else if (b.x > mid) {
+                right = nRight++ ? right.Union(b) : b;
+            } else {
+                break;
+            }
+            i++;
+        }
+        if (nLeft >= 2 && nRight >= 2 && left.Bottom() > right.y && right.Bottom() > left.y) {
+            std::stable_sort(blocks.begin() + start, blocks.begin() + i, [mid](const ReadBlock& a, const ReadBlock& b) {
+                bool l = a.box.x < mid, r = b.box.x < mid;
+                return l != r ? l : a.box.y < b.box.y;
+            });
+        }
+        if (i == start) i++;
+    }
+}
+
+void ExtractReadPage(EngineBase* engine, int pageNo, ReadModePage& result, StrVec& running, bool sample) {
+    result.pageNo = pageNo;
+    if (sample) SampleRunning(engine, running);
     MdChunks out;
+    out.reader = &result;
     StyledPage page;
-    if (!engine->HasOcrText(pageNo) && EngineMupdfGetStyledPage(engine, pageNo, page, StyledImages::None) &&
+    if (!engine->HasOcrText(pageNo) && EngineMupdfGetStyledPage(engine, pageNo, page, StyledImages::Bounds) &&
         len(page.spans)) {
         MdDoc doc;
         Vec<StyledPage*> pages;
         VecAppend(pages, &page);
         FindSizes(doc, pages);
+        doc.running = running;
+        DropRunning(doc, page);
+        int bad = 0, total = 0;
+        for (auto& span : page.spans) {
+            for (int i = 0; i < len(span.text);) {
+                int c = Utf8CodepointNext(span.text, i);
+                if (c == 0xfffd || (c >= 0xe000 && c <= 0xf8ff)) bad++;
+                total++;
+            }
+        }
+        result.suggestOcr = bad >= 4 && bad * 10 > total;
         MdImages images;
         WriteStyledPage(doc, page, pageNo, images, out);
+        OrderReadColumns(result, page.mediabox);
     } else {
         PlainPageToMarkdown(engine->GetTextForPage(pageNo), out);
+        // Keep standalone diagrams. A full-page scan needs OCR instead of
+        // another copy of the page in a text reader.
+        if (len(result.blocks) == 0) {
+            for (auto& im : page.images) {
+                if (im.box.dx < page.mediabox.dx * 0.9f || im.box.dy < page.mediabox.dy * 0.9f) {
+                    out.box = im.box;
+                    out.Add(MdKind::Image, {});
+                }
+            }
+        }
     }
-    return JoinChunksTemp(out);
+}
+
+// Render only a requested region. This includes vector content and overlaid
+// labels, and caps the pixel cost independently of the embedded image size.
+Str RenderReadFigure(EngineBase* engine, int pageNo, RectF box) {
+    box = box.Intersect(engine->PageMediabox(pageNo));
+    if (box.IsEmpty()) return {};
+    float scale = std::min(2.f, 1600.f / std::max(box.dx, box.dy));
+    RenderPageArgs args(pageNo, scale, 0, &box, RenderTarget::Export);
+    Pixmap* px = PixmapToBgra(engine->RenderPage(args));
+    if (!px) return {};
+    if (!px->hasAlpha) {
+        for (int y = 0; y < px->height; y++) {
+            u8* row = px->data + (size_t)y * px->stride;
+            for (int x = 0; x < px->width; x++) row[4 * x + 3] = 255;
+        }
+    }
+    Str png = EncodePngFromPixmap(px);
+    FreePixmap(px);
+    return png;
 }
 
 static int CmdMarkdown(CliCtx& cx) {

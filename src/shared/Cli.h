@@ -39,7 +39,22 @@ struct WindowMcpRequest {
 void DispatchWindowMcp(WindowMcpRequest&);
 void RunWindowRead(WindowMcpRequest&, EngineBase*);
 #endif
-TempStr ReadModeMarkdownTemp(EngineBase*, int pageNo);
+// Page-local source coordinates stay valid across font and window changes.
+struct ReadBlock {
+    RectF box;
+    int index;
+    bool picture;
+    bool paragraph;
+    bool list;
+};
+struct ReadModePage {
+    int pageNo = 0;
+    StrVec text;
+    Vec<ReadBlock> blocks;
+    bool suggestOcr = false;
+};
+void ExtractReadPage(EngineBase*, int pageNo, ReadModePage&, StrVec& running, bool sample);
+Str RenderReadFigure(EngineBase*, int pageNo, RectF box);
 struct MarkdownOpts {
     // <!-- page N --> before each page
     bool pageMarkers = true;

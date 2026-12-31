@@ -6,6 +6,8 @@ class EngineBase;
 struct MainWindow;
 struct MarkdownLaunchTask;
 struct Archive;
+struct ReadModePage;
+void PostReadModeJump(u64 sourceId, EngineBase*, int pageNo, RectF box);
 struct MarkdownTocBuildTask;
 
 struct MarkdownModel : BrowserDocController {
@@ -40,7 +42,6 @@ struct MarkdownModel : BrowserDocController {
     bool ServesHtml(Str url) const override;
 #if defined(SUMATRA_NG)
     Str GetMarkdownForUrl(Str url) override;
-    bool AllowMarkdownImages() const override { return !readSource; }
     bool AllowRemoteMarkdownImages() const override { return !archive && !readSource; }
     BrowserView* CreateView(MainWindow* win, HWND hwndParent) override;
     // ng: the shown Markdown file laid out as pages, for printing: elements
@@ -76,6 +77,10 @@ struct MarkdownModel : BrowserDocController {
     TempStr FileToVirtualUrlTemp(Str filePath) const;
     TempStr VirtualUrlToFileTemp(Str url) const;
     TempStr LinkedDocPathTemp(Str url) const;
-    Str ReadPageTemp(int pageNo) const;
+    StrVec running;
+    Vec<ReadModePage*> readPages;
+    ReadModePage* LoadedReadPage(int pageNo) const;
+    Str ReadPageTemp(int pageNo);
+    Str ReadFigure(Str url);
     bool OpenLinkedDocument(Str url) override;
 };

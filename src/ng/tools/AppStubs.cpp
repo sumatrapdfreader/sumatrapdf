@@ -37,7 +37,9 @@ bool CanCompareCommand(MainWindow*, int) {
 void EndComparison(DisplayModel*) {}
 
 // The engine test tools link MarkdownModel without the CLI or a reader UI.
-TempStr ReadModeMarkdownTemp(EngineBase*, int) {
+void ExtractReadPage(EngineBase*, int, ReadModePage&, StrVec&, bool) {}
+void PostReadModeJump(u64, EngineBase*, int, RectF) {}
+Str RenderReadFigure(EngineBase*, int, RectF) {
     return {};
 }
 

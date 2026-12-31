@@ -775,7 +775,8 @@ static void RunLinkClicked(LinkClicked* d) {
         return;
     }
     TempStr url = ResolveMarkdownUrlTemp(v->url, d->href);
-    TempStr page = MarkdownPageLinkTemp(url);
+    // Archive pages keep their .md names, just like their links.
+    TempStr page = v->cb->ServesHtml(url) ? TempStr{} : MarkdownPageLinkTemp(url);
     MarkdownViewNavigate(v, len(page) > 0 ? page : url);
 }
 
@@ -808,9 +809,6 @@ void PageView::OnWheel(PageView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* 
 // the document's folder. Pictures on the web are gpui's to fetch.
 static gp::ImageSource ImageFor(gp::Str gpuiUri, void* data) {
     auto* v = (MarkdownView*)data;
-    if (!v->cb->AllowMarkdownImages()) {
-        return {};
-    }
     Str uri = FromGpui(gpuiUri);
     if (str::StartsWithI(uri, StrL("data:")) || str::StartsWithI(uri, StrL("https://")) ||
         str::StartsWithI(uri, StrL("http://"))) {

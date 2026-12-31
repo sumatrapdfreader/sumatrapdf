@@ -202,6 +202,7 @@ MarkdownModel::~MarkdownModel() {
         launchTask = nullptr;
     }
     CloseBrowser();
+    DeleteVecMembers(readPages);
     SafeEngineRelease(&readSource);
     delete archive;
     DestroyOwnedTocTree(tocTree);
@@ -451,6 +452,23 @@ TempStr MarkdownModel::ScrollUrlForPageTemp(int pageNo) const {
 }
 
 bool MarkdownModel::OnBeforeNavigate(Str url, bool newWindow) {
+    if (readSource) {
+        Str dest = NormalizeMarkdownUrlTemp(url);
+        str::TrimPrefix(dest, Str(kMdVirtualHost));
+        if (str::StartsWith(dest, StrL("source-"))) {
+            ScopedMutex scope(&docAccess);
+            auto* p = LoadedReadPage(currentPageNo);
+            if (p) {
+                for (auto& b : p->blocks) {
+                    if (str::Eq(dest, fmt("source-%d-%d", p->pageNo, b.index)) && !b.box.IsEmpty()) {
+                        PostReadModeJump(readSourceTabId, readSource, p->pageNo, b.box);
+                        break;
+                    }
+                }
+            }
+            return false;
+        }
+    }
     if ((readSource || archive) && pages.Find(NormalizeMarkdownUrlTemp(url)) < 0) {
         return false;
     }
@@ -581,15 +599,57 @@ static Str PageScriptData(Str url) {
     return {};
 }
 
-Str MarkdownModel::ReadPageTemp(int pageNo) const {
+ReadModePage* MarkdownModel::LoadedReadPage(int pageNo) const {
+    for (auto* p : readPages) {
+        if (p->pageNo == pageNo) return p;
+    }
+    return nullptr;
+}
+
+Str MarkdownModel::ReadFigure(Str url) {
+    str::TrimPrefix(url, Str(kMdVirtualHost));
+    int page, index;
+    if (!str::Parse(url, "figure-%d-%d.png%$", &page, &index).s) return {};
+    auto* p = LoadedReadPage(page);
+    if (!p) return {};
+    for (auto& b : p->blocks) {
+        if (b.index == index && b.picture) return RenderReadFigure(readSource, page, b.box);
+    }
+    return {};
+}
+
+Str MarkdownModel::ReadPageTemp(int pageNo) {
     if (pageNo < 1 || pageNo > readSource->PageCount()) {
         return {};
     }
-    Str text = ReadModeMarkdownTemp(readSource, pageNo);
-    if (len(text)) {
-        return text;
+    auto* p = LoadedReadPage(pageNo);
+    if (!p) {
+        p = new ReadModePage();
+        ExtractReadPage(readSource, pageNo, *p, running, len(readPages) == 0);
+        VecAppend(readPages, p);
     }
-    return Tr("No text on this page. Try recognizing text in the original PDF.");
+    if (len(p->blocks) == 0) {
+        return Tr("No text on this page. Try recognizing text in the original PDF.");
+    }
+    str::Builder out;
+    if (p->suggestOcr) {
+        out.Append(Tr("The text on this page may be unreliable. Try recognizing text in the original PDF."));
+        out.Append(StrL("\n\n"));
+    }
+    bool list = false;
+    for (auto& b : p->blocks) {
+        if (len(out)) out.Append(b.list && list ? StrL("\n") : StrL("\n\n"));
+        list = b.list;
+        if (b.picture) {
+            out.Append(fmt("![](figure-%d-%d.png)", pageNo, b.index));
+        } else {
+            out.Append(p->text[b.index]);
+        }
+        if (b.paragraph && !b.box.IsEmpty()) {
+            out.Append(fmt(" [↗](source-%d-%d)", pageNo, b.index));
+        }
+    }
+    return ToStrTemp(out);
 }
 
 Str MarkdownModel::GetDataForUrl(Str url) {
@@ -605,7 +665,12 @@ Str MarkdownModel::GetDataForUrl(Str url) {
         return data ? CacheData(plainUrl, data) : Str{};
     }
     if (readSource) {
-        Str md = ReadPageTemp(pages.Find(plainUrl) + 1);
+        int page = pages.Find(plainUrl) + 1;
+        if (!page) {
+            Str png = ReadFigure(plainUrl);
+            return png ? CacheData(plainUrl, png) : Str{};
+        }
+        Str md = ReadPageTemp(page);
         if (!len(md)) {
             return {};
         }
@@ -980,7 +1045,7 @@ bool MarkdownModel::Load(Str fileName) {
 }
 
 // Each page is a private URL. No directory scan, file-backed navigation,
-// image requests or generated Markdown files for this model.
+// external resources or generated Markdown files for this model.
 MarkdownModel* MarkdownModel::CreateReadMode(EngineBase* source, u64 tabId, int pageNo, DocControllerCallback* cb) {
     auto* md = new MarkdownModel(cb);
     source->AddRef();
@@ -1001,6 +1066,8 @@ void MarkdownModel::RefreshReadMode(int pageNo) {
     {
         ScopedMutex scope(&docAccess);
         ClearDataCache();
+        DeleteVecMembers(readPages);
+        running.Reset();
         int count = readSource->PageCount();
         if (count != PageCount()) {
             pages.Reset();

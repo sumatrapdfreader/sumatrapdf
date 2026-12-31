@@ -900,9 +900,17 @@ TempStr MarkdownServedResultTemp(int* exitCodeOut) {
     if (mm->readSource) {
         int page = mm->CurrentPageNo();
         Str url = mm->ScrollUrlForPageTemp(page);
+        StrVec urls;
+        mm->GetCachedUrls(urls);
         ScopedMutex scope(&mm->docAccess);
+        int figures = 0;
+        for (Str u : urls) {
+            if (str::EndsWith(u, StrL(".png")) && str::StartsWith(mm->GetCachedData(u), StrL("\x89PNG"))) {
+                figures++;
+            }
+        }
         Str content = mm->GetCachedData(url);
-        return fmt("page=%d/%d\n%s", page, mm->PageCount(), content);
+        return fmt("page=%d/%d figures=%d\n%s", page, mm->PageCount(), figures, content);
     }
     StrVec urls;
     mm->GetCachedUrls(urls);
