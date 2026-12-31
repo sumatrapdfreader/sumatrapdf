@@ -19,6 +19,7 @@
 #include "AppHelpersCommon.h"
 #include "PagePosition.h"
 #include "StripGroups.h"
+#include "Tabs.h"
 #if OS_WIN
 #include "VirtualDesktop.h"
 #endif
@@ -184,6 +185,8 @@ static void RememberSessionState(Vec<SavedLazyTab>& lazyTabs) {
                 if (!tab->ctrl && tab->tabState) {
                     VecAppend(lazyTabs, SavedLazyTab{tab, len(*sessionState), len(*windowState->tabStates)});
                 }
+                // A duplicate gets its own name. Only save the override for session restore.
+                str::ReplaceWithCopy(&ts->tabName, tab->tabName);
                 StripGroupSaveTab(win, tab, ts);
                 VecAppend(*windowState->tabStates, ts);
             }
@@ -236,6 +239,14 @@ void SaveWindowSessionState() {
     RememberSessionState(lazyTabs);
     SyncInitialSessionData(lazyTabs);
     SyncTabGroups();
+}
+
+void RestoreSessionTab(WindowTab* tab, TabState* state, StripGroupRestore& groups) {
+    if (state->tabName) {
+        str::ReplaceWithCopy(&tab->tabName, state->tabName);
+        RefreshTabTitles(tab->win, tab);
+    }
+    StripGroupRestoreTab(tab->win, tab, state, groups);
 }
 
 void SetTabState(WindowTab* tab, TabState* state) {

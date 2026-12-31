@@ -116,7 +116,8 @@ static void GoToPageOk(MainWindow* win) {
         auto done = gGoToPage.onTextDone;
         gGoToPage.onTextDone = {};
         CloseGoToPageDialog();
-        done.Call(text);
+        // A null string signals Cancel. OK can submit an empty name.
+        done.Call(text.s ? text : StrL(""));
         return;
     }
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded() || !win->ctrl) {

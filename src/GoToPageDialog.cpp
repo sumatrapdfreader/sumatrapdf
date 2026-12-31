@@ -136,7 +136,8 @@ void GoToPageWnd::OnOk(VirtMouseEvent*) {
         onTextDone = {};
         TempStr text = editPage->GetTextTemp();
         ScheduleDelete();
-        done.Call(text);
+        // A null string signals Cancel. OK can submit an empty name.
+        done.Call(text.s ? text : StrL(""));
         return;
     }
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded() || !win->ctrl) {

@@ -7,6 +7,8 @@ constexpr int kVerticalTabsMaxDx = 600;
 bool UseVerticalTabs();
 int VerticalTabsWidth();
 void ToggleVerticalTabs();
+void RenameTab(WindowTab*);
+void RefreshTabTitles(MainWindow*, WindowTab* only = nullptr);
 
 struct MenuModel;
 

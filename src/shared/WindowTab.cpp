@@ -14,6 +14,7 @@
 
 #include "Settings.h"
 #include "DocController.h"
+#include "DocProperties.h"
 #include "EngineBase.h"
 #include "EngineAll.h"
 #include "AppSettings.h"
@@ -84,6 +85,8 @@ void WindowTab::SetFilePath(Str path) {
         ClearPendingFolderLoad();
 #endif
         DeleteOpenCacheCopyOf(this, filePath);
+        str::FreePtr(&tabName);
+        str::FreePtr(&documentTitle);
         temporaryFileNotified = false;
         delete savedFind;
         savedFind = nullptr;
@@ -245,6 +248,8 @@ WindowTab::~WindowTab() {
     filePath = {};
     str::Free(displayName);
     displayName = {};
+    str::Free(tabName);
+    str::Free(documentTitle);
     str::Free(frameTitle);
     frameTitle = {};
     str::Free(loadErrorReason);
@@ -316,7 +321,37 @@ EngineBase* WindowTab::GetEngine() const {
     return nullptr;
 }
 
+void WindowTab::UpdateDocumentTitle() {
+    // GetPropertyTemp can return document-owned text. Normalize a copy.
+    TempStr title = ctrl ? str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Title)) : TempStr{};
+    if (!str::Eq(documentTitle, title)) {
+        str::ReplaceWithCopy(&documentTitle, title);
+    }
+}
+
+TempStr WindowTab::BuildFrameTitleTemp() const {
+    Str label = GetTabTitle();
+    if (len(label) == 0) {
+        return str::DupTemp(Str(kSumatraWindowTitle));
+    }
+    TempStr suffix = StrL("");
+    if (len(tabName) == 0 && !gSettings->useDocumentTitle && documentTitle) {
+        suffix = fmt("- [%s] ", documentTitle);
+    }
+    if (IsUIRtl()) {
+        // Reverse the title so filenames aren't garbled.
+        return fmt("%s %s- %s", Str(kSumatraWindowTitle), suffix, label);
+    }
+    return fmt("%s %s- %s", label, suffix, Str(kSumatraWindowTitle));
+}
+
 Str WindowTab::GetTabTitle() const {
+    if (tabName) {
+        return tabName;
+    }
+    if (gSettings->useDocumentTitle && documentTitle) {
+        return documentTitle;
+    }
     if (displayName) {
         return displayName;
     }

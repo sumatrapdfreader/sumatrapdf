@@ -8,6 +8,7 @@ AllowExternalImages = false
 EnableTeXEnhancements = false
 EscToExit = false
 FullPathInTitle = false
+UseDocumentTitle = false
 DdeNotifyTopic = control
 LazyLoading = false
 MainWindowBackground = #80fff200

@@ -521,6 +521,7 @@ const CommandInfo gCommands[] = {
     {CmdPdfPoster, "CmdPdfPoster\0", StrL("Poster Printing...")},
     {CmdStartSlideshow, "CmdStartSlideshow\0", StrL("Start Slideshow...")},
     {CmdTabOverview, "CmdTabOverview\0", StrL("Open Tabs Overview")},
+    {CmdRenameTab, "CmdRenameTab\0", StrL("Rename Tab...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

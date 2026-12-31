@@ -1622,6 +1622,7 @@ fileState.sort((a, b) => fileStateLayout.indexOf(a.Name) - fileStateLayout.index
 
 const tabState: Field[] = [
   field("FilePath", Str, null, "path of the document"),
+  field("TabName", Str, null, "custom name for this tab, set with Rename Tab").ver("3.7"),
   field("DisplayMode", Str, "automatic", "layout of pages in this tab").enum(kDisplayModes),
   field("PageNo", Str, "1", "Last page read, or bm:<bookmark> for a location in a book with chapters."),
   field("Zoom", Str, "fit page", "Saved zoom. " + zoomValues),
@@ -1732,7 +1733,13 @@ const globalPrefs: Field[] = [
     "If true, Esc closes the current window when there is nothing to cancel. In presentation or " +
       "fullscreen mode, Esc leaves that mode first.",
   ),
-  field("FullPathInTitle", Bool, false, "if true, show the full path to the document in the title bar").ver("3.0"),
+  field("FullPathInTitle", Bool, false, "show the full file path in tabs and the window title").ver("3.0"),
+  field(
+    "UseDocumentTitle",
+    Bool,
+    false,
+    "prefer the document title from metadata in tabs and window titles, falling back to the file name or path",
+  ).ver("3.7"),
   field(
     "DdeNotifyServer",
     Str,
@@ -2981,6 +2988,7 @@ const globalPrefsLayout = [
   "EnableTeXEnhancements",
   "EscToExit",
   "FullPathInTitle",
+  "UseDocumentTitle",
   "LazyLoading",
   "NoHomeTab",
   "NoCaj2pdfConverterDownload",

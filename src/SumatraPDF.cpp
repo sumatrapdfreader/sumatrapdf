@@ -1863,39 +1863,8 @@ bool OpenDocumentFromMemory(MainWindow* win, Str data, Str nameHint) {
 }
 
 static void SetFrameTitleForTab(WindowTab* tab, bool needRefresh) {
-    Str titlePath = tab->displayName ? Str(tab->displayName) : tab->filePath;
-    // the Home tab has no file; name it like its tab (issue #6367)
-    if (tab->IsAboutTab()) {
-        titlePath = Tr("Home");
-    }
-    if (tab->IsHexTab()) {
-        titlePath = tab->GetTabTitle();
-    }
-    TempStr embeddedFileName = ParseEmbeddedPdfName(titlePath).fileName;
-    if (embeddedFileName) {
-        titlePath = embeddedFileName;
-    }
-    if (!gSettings->fullPathInTitle) {
-        titlePath = path::GetBaseNameTemp(titlePath);
-    }
-
-    TempStr docTitle = StrL("");
-    if (tab->ctrl) {
-        // NormalizeWSTemp (not in-place): GetPropertyTemp() may return a string
-        // owned by the document, which we must not mutate
-        TempStr title = str::NormalizeWSTemp(tab->ctrl->GetPropertyTemp(DocProp::Title));
-        if (len(title) > 0) {
-            docTitle = fmt("- [%s] ", title);
-        }
-    }
-
-    TempStr s;
-    if (!IsUIRtl()) {
-        s = fmt("%s %s- %s", titlePath, docTitle, Str(kSumatraWindowTitle));
-    } else {
-        // explicitly revert the title, so that filenames aren't garbled
-        s = fmt("%s %s- %s", Str(kSumatraWindowTitle), docTitle, titlePath);
-    }
+    tab->UpdateDocumentTitle();
+    TempStr s = tab->BuildFrameTitleTemp();
     if (needRefresh && tab->ctrl) {
         // TODO: this isn't visible when tabs are used
         // base the prefix on the freshly-built title 's', not tab->frameTitle:
@@ -3382,11 +3351,34 @@ void UpdateAfterThemeChange() {
     UpdateDocumentColors();
 }
 
+void RefreshTabTitles(MainWindow* win, WindowTab* only) {
+    if (!win->tabsCtrl) {
+        return;
+    }
+    // Update labels in one layout pass. Leave file tooltips alone, especially
+    // for lazy session tabs whose files may be on sleeping drives.
+    for (int i = 0; i < win->TabCount(); i++) {
+        WindowTab* tab = win->GetTab(i);
+        if ((only && tab != only) || len(tab->filePath) == 0) {
+            continue;
+        }
+        str::ReplaceWithCopy(&tab->frameTitle, tab->BuildFrameTitleTemp());
+        TabInfo* info = win->tabsCtrl->GetTab(i);
+        str::ReplaceWithCopy(&info->text, tab->GetTabTitle());
+        if (tab == win->CurrentTab()) {
+            HwndSetText(win->hwndFrame, tab->frameTitle);
+        }
+    }
+    win->tabsCtrl->LayoutTabs();
+    HwndInvalidate(win->tabsCtrl->hwnd);
+}
+
 void ReloadSettingsUpdateWindows() {
     // the palette's and favorites dialog's rows point into the old gSettings
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
+        RefreshTabTitles(win);
         FindBarSyncHistory(win);
         FindWindowSyncHistory(win);
         // does nothing if the mode didn't change
@@ -11394,6 +11386,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             RunCommandPalette(win, Str(kPalettePrefixFavorites), 0);
             break;
 
+        case CmdRenameTab:
+            RenameTab(win->CurrentTab());
+            break;
+
         case CmdTabOverview:
             RunCommandPalette(win, Str(kPalettePrefixTabOverview), 0);
             break;
@@ -18594,7 +18590,7 @@ ContinueOpenWindow:
                 int nTabsBefore = win->TabCount();
                 RestoreTabOnStartup(win, state, gSettings->lazyLoading, restored != nRestore);
                 if (win->TabCount() > nTabsBefore) {
-                    StripGroupRestoreTab(win, win->GetTab(win->TabCount() - 1), state, groupsRestore);
+                    RestoreSessionTab(win->GetTab(win->TabCount() - 1), state, groupsRestore);
                 }
             }
             win->currentTabTemp = nullptr;

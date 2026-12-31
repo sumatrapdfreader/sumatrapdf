@@ -414,6 +414,7 @@ void ReloadSettingsUpdateWindows() {
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
+        UpdateWindowTitle(win);
         FindBarSyncHistory(win);
         FindWindowSyncHistory(win);
         // does nothing if the mode didn't change
@@ -881,36 +882,20 @@ TempStr WindowStateDuringLoadResultTemp(int* exitCodeOut) {
 
 // --- window title and menu --------------------------------------------------
 
-// orig's SetFrameTitleForTab: the path (GetTabTitle() follows FullPathInTitle
-// and names an embedded file), then the document's title
-static TempStr WindowTitleTemp(MainWindow* win) {
-    WindowTab* tab = win->CurrentTab();
-    Str titlePath = tab ? tab->GetTabTitle() : Str{};
-    if (len(titlePath) == 0) {
-        return str::DupTemp(Str(kSumatraWindowTitle));
+void RefreshTabTitles(MainWindow* win, WindowTab* only) {
+    // The tab strip reads GetTabTitle() on every frame.
+    if (!only || win->CurrentTab() == only) {
+        UpdateWindowTitle(win);
     }
-
-    TempStr docTitle = StrL("");
-    if (tab->ctrl) {
-        // NormalizeWSTemp (not in-place): GetPropertyTemp() may return a string
-        // owned by the document, which we must not mutate
-        TempStr title = str::NormalizeWSTemp(tab->ctrl->GetPropertyTemp(DocProp::Title));
-        if (len(title) > 0) {
-            docTitle = fmt("- [%s] ", title);
-        }
-    }
-
-    if (!IsUIRtl()) {
-        return fmt("%s %s- %s", titlePath, docTitle, Str(kSumatraWindowTitle));
-    }
-    // explicitly revert the title, so that filenames aren't garbled
-    return fmt("%s %s- %s", Str(kSumatraWindowTitle), docTitle, titlePath);
+    win->RedrawAll(true);
 }
 
 void UpdateWindowTitle(MainWindow* win) {
-    TempStr title = WindowTitleTemp(win);
     WindowTab* tab = win->CurrentTab();
+    TempStr title = Str(kSumatraWindowTitle);
     if (tab) {
+        tab->UpdateDocumentTitle();
+        title = tab->BuildFrameTitleTemp();
         str::ReplaceWithCopy(&tab->frameTitle, title);
     }
     AppShellSetTitle(win, title);
@@ -6348,6 +6333,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdNavigateFavorites:
             // alias for `CmdCommandPalette $`: open the palette in favorites mode
             RunCommandPalette(win, Str(kPalettePrefixFavorites), 0);
+            break;
+
+        case CmdRenameTab:
+            RenameTab(win->CurrentTab());
             break;
 
         case CmdTabOverview:

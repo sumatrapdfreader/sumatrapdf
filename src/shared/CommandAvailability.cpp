@@ -792,6 +792,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdTabOverview) {
         return SettingsUseTabs() && ctx.hasDocTabs ? CommandVisibility::Show : CommandVisibility::Hide;
     }
+    if (cmdId == CmdRenameTab) {
+        return SettingsUseTabs() && len(ctx.filePath) > 0 ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
     if (cmdId == CmdGoToHomePage || cmdId == CmdNewTab || cmdId == CmdToggleVerticalTabs) {
         return SettingsUseTabs() ? CommandVisibility::Show : CommandVisibility::Hide;
     }

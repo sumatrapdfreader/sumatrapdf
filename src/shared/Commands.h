@@ -514,8 +514,9 @@ enum {
     CmdPdfPoster = 711,
     CmdStartSlideshow = 712,
     CmdTabOverview = 713,
+    CmdRenameTab = 714,
 
-    CmdLast = 713,
+    CmdLast = 714,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -1,6 +1,8 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: Simplified BSD (see COPYING.BSD) */
 
+constexpr const char* kSumatraWindowTitle = "SumatraPDF";
+
 // those are defined in SumatraConfig.cpp
 // those are set based on various pre-processor defines
 // but we prefer to use variables. this way ensure

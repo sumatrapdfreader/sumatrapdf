@@ -424,6 +424,7 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     // not temp: creating the window reuses the temp arena
     Str path = str::Dup(tab->filePath);
     Str displayName = str::Dup(tab->displayName);
+    Str tabName = str::Dup(tab->tabName);
     TabState* state = NewTabStateFromTab(tab);
     MigratingTabFind find(tab, engine);
     RemoveTab(tab);
@@ -478,7 +479,8 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     if (newTab == previous || (newTab && newTab->IsNonDocumentTab())) {
         newTab = nullptr;
     }
-    if (newTab && len(displayName) > 0) {
+    if (newTab && (displayName || tabName)) {
+        str::ReplaceWithCopy(&newTab->tabName, tabName);
         newTab->SetDisplayName(displayName);
         UpdateWindowTitle(newWin);
     }
@@ -493,6 +495,7 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     }
     str::Free(path);
     str::Free(displayName);
+    str::Free(tabName);
     CloseWindowIfNoDocuments(oldWin);
     return newWin;
 }
@@ -687,6 +690,9 @@ void TabContextMenuCommand(MainWindow* win, WindowTab* tabUnderMouse, int cmdId)
             return;
         case CmdDuplicateInNewTab:
             DuplicateTabInNewTab(tabUnderMouse);
+            return;
+        case CmdRenameTab:
+            RenameTab(tabUnderMouse);
             return;
         case CmdSetTabColor:
             ShowSetTabColorDialog(win, tabUnderMouse);

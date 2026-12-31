@@ -32,6 +32,7 @@
 #include "Translations.h"
 #include "AppTools.h"
 #include "Tabs.h"
+#include "SumatraDialogs.h"
 #include "TabsCommon.h"
 #include "StripGroups.h"
 #include "FilterUtil.h"
@@ -40,6 +41,35 @@
 #include "gui/AppShell.h"
 #include "gui/TabsUI.h"
 #endif
+
+struct RenameTabData {
+    WindowTab* tab;
+    u64 lifetimeId;
+};
+
+static void ApplyTabName(RenameTabData* data, Str name) {
+    AutoDelete cleanup(data);
+    WindowTab* tab = data->tab;
+    if (!name.s || !IsWindowTabValid(tab) || tab->lifetimeId != data->lifetimeId || len(tab->filePath) == 0) {
+        return;
+    }
+    TempStr normalized = str::NormalizeWSTemp(name);
+    if (str::Eq(normalized, tab->tabName) || (len(tab->tabName) == 0 && str::Eq(name, tab->GetTabTitle()))) {
+        return;
+    }
+    str::ReplaceWithCopy(&tab->tabName, normalized);
+    RefreshTabTitles(tab->win, tab);
+    ScheduleSaveSettings();
+}
+
+void RenameTab(WindowTab* tab) {
+    if (!tab || len(tab->filePath) == 0) {
+        return;
+    }
+    auto* data = new RenameTabData{tab, tab->lifetimeId};
+    ShowDocumentTextDialog(tab->win, Tr("Rename Tab"), Tr("Tab name (leave blank to reset)"), tab->GetTabTitle(),
+                           MkFunc1(ApplyTabName, data));
+}
 
 TabOverview::TabOverview(MainWindow* win, Str filter) {
     str::TrimPrefix(filter, Str(kPalettePrefixTabOverview));

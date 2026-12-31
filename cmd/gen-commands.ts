@@ -527,6 +527,7 @@ const commandsRaw = [
     "CmdPdfPoster", "Poster Printing...",
     "CmdStartSlideshow", "Start Slideshow...",
     "CmdTabOverview", "Open Tabs Overview",
+    "CmdRenameTab", "Rename Tab...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

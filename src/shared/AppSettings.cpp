@@ -632,6 +632,7 @@ void ApplySettingsToOpenWindows() {
 TabState* CloneTabState(const TabState* src) {
     TabState* dst = (TabState*)AllocStruct<TabState>();
     str::ReplaceWithCopy(&dst->filePath, src->filePath);
+    str::ReplaceWithCopy(&dst->tabName, src->tabName);
     str::ReplaceWithCopy(&dst->displayMode, src->displayMode);
     str::ReplaceWithCopy(&dst->pageNo, src->pageNo);
     str::ReplaceWithCopy(&dst->zoom, src->zoom);

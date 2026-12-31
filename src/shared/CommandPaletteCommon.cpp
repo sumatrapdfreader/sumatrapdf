@@ -314,7 +314,7 @@ void AppendTab(StrVecCP& tabs, WindowTab* tab, WindowTab* currTab, int& currTabI
     if (tab->IsAboutTab()) {
         tabs.Append(Tr("Home"), data);
     } else {
-        auto name = path::GetBaseNameTemp(tab->filePath);
+        Str name = tab->GetTabTitle();
         if (len(name) == 0) {
             return;
         }

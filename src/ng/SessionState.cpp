@@ -224,7 +224,7 @@ bool RestoreSession(MainWindow* firstWin, MainWindow** startWinOut) {
             int nTabsBefore = win->TabCount();
             RestoreTabOnStartup(win, state);
             if (win->TabCount() > nTabsBefore) {
-                StripGroupRestoreTab(win, win->GetTab(win->TabCount() - 1), state, groupsRestore);
+                RestoreSessionTab(win->GetTab(win->TabCount() - 1), state, groupsRestore);
             }
             nInWindow++;
         }

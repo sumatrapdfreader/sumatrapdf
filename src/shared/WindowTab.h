@@ -216,6 +216,8 @@ struct WindowTab {
     i64 tooltipFileSize = kTabFileSizeUnknown;
     bool tooltipFileSizeDirty = false;
     Str displayName;
+    Str tabName;       // user override for this tab only
+    Str documentTitle; // normalized metadata, cached for tab painting
     // why the load failed, shown under the error message (owned; empty if we
     // couldn't tell). See FileLoadErrorReasonTemp()
     Str loadErrorReason;
@@ -359,6 +361,8 @@ struct WindowTab {
     BrowserDocController* AsBrowser() const;
 
     Str GetTabTitle() const;
+    void UpdateDocumentTitle();
+    TempStr BuildFrameTitleTemp() const;
     bool IsDocLoaded() const;
     void MoveDocBy(int dx, int dy) const;
     float NextToggleZoom() const;

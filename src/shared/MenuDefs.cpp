@@ -1837,6 +1837,10 @@ MenuDef menuDefContextTab[] = {
         menuDefContextTabDuplicate,
     },
     {
+        TrN("Rename Tab..."),
+        CmdRenameTab,
+    },
+    {
         TrN("Change Tab Color..."),
         CmdSetTabColor,
     },
