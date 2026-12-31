@@ -17,3 +17,10 @@ inline Color TabTextColorForBackground(Color text, Color tabBg, Color activeText
 inline Color ActiveTabOutlineColor(Color text, Color tabBg) {
     return EnsureContrastRatio(BlendOver(text, tabBg, 160), tabBg, 3.f);
 }
+
+// A shorter, lighter line than the active frame, inside the tab's padding.
+constexpr int kTabSeparatorInset = 4;
+
+inline Color TabSeparatorColor(Color text, Color tabBg) {
+    return EnsureContrastRatio(BlendOver(text, tabBg, 104), tabBg, 1.8f);
+}

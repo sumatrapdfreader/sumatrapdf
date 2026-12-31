@@ -78,6 +78,7 @@ struct TabCtrl : VirtCtrl {
     TabInfo* ti = nullptr;
     VirtCloseButton* closeBtn = nullptr;
     Size idealSize;
+    int prevTabIdx = -1; // adjacent tab in the horizontal strip, or -1 after a group header
     // the ✕ glyph itself, inside the close button's larger hit area
     Rect rClose;
 
@@ -268,6 +269,15 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     }
     if (selected) {
         gfx->DrawRect(outline, ActiveTabOutlineColor(textColor, tabBgCol), DpiScale(2));
+    } else if (!tabsCtrl->rowDy) {
+        // Selection (including Ctrl+Tab preview) can change without a layout.
+        TabCtrl* prev = tabsCtrl->TabCtrlAt(prevTabIdx);
+        int inset = DpiScale(kTabSeparatorInset);
+        if (prev && !prev->IsSelected() && r.dy > 2 * inset) {
+            int dx = std::min(r.dx, DpiScale(1));
+            int x = isRtl ? r.Right() - dx : r.x;
+            gfx->FillRect({x, r.y + inset, dx, r.dy - 2 * inset}, TabSeparatorColor(textColor, tabBgCol));
+        }
     }
 
     // draw text — inset from the close glyph (size varies with tab height),
@@ -827,6 +837,7 @@ void TabsCtrl::LayoutTabs() {
     Vec<VirtCtrl*> cells;
     Vec<int> cellDx;
     int totalW = 0;
+    int prevTabIdx = -1;
     for (int i = 0; i < nTabs; i++) {
         int groupId = tabs[i]->groupId;
         bool startsGroup = groupId != 0 && (i == 0 || tabs[i - 1]->groupId != groupId);
@@ -838,11 +849,16 @@ void TabsCtrl::LayoutTabs() {
                 VecAppend(cells, (VirtCtrl*)h);
                 VecAppend(cellDx, hdx);
                 totalW += hdx;
+                prevTabIdx = -1;
             }
         }
         bool hidden = IsTabHidden(i);
         tabCtrls[i]->visibility = hidden ? Visibility::Collapse : Visibility::Visible;
         int tdx = hidden ? 0 : tabCtrls[i]->idealSize.dx;
+        tabCtrls[i]->prevTabIdx = prevTabIdx;
+        if (tdx > 0) {
+            prevTabIdx = i;
+        }
         VecAppend(cells, (VirtCtrl*)tabCtrls[i]);
         VecAppend(cellDx, tdx);
         totalW += tdx;

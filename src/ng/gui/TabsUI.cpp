@@ -745,13 +745,9 @@ static gp::El* BuildChip(MainWindow* win, gp::Ctx* cx, StripGroup* g) {
         ->Child(inner);
 }
 
-static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
+static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx, bool isSelected, bool separator) {
     TabsUI* ui = Ui(win);
     WindowTab* tab = win->GetTab(idx);
-    // while the Ctrl+Tab list is open it previews the tab it points at, as
-    // orig's TabsCtrl::SetHighlighted does
-    WindowTab* preview = TabSwitcherHighlighted(win);
-    bool isSelected = preview ? (tab == preview) : IsCurrentTab(win, tab);
     bool isUnderMouse = ui->highlighted == idx;
     Color bgCol = TabBgColor(tab, isSelected, isUnderMouse);
     if (tab->multiSelected && !isSelected) {
@@ -801,6 +797,14 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     if (isSelected) {
         outline = gp::Div(cx->a)->Absolute()->Inset0()->Border(2, ToGpui(ActiveTabOutlineColor(textCol, bgCol)));
         el->Child(outline);
+    } else if (separator) {
+        el->Child(gp::Div(cx->a)
+                      ->Absolute()
+                      ->InsetS(0, cx->app)
+                      ->W(1)
+                      ->Top(kTabSeparatorInset)
+                      ->Bottom(kTabSeparatorInset)
+                      ->Bg(ToGpui(TabSeparatorColor(textCol, bgCol))));
     }
     if (tab->multiSelected) {
         el->Child(gp::Div(cx->a)->Absolute()->Top(0)->Left(0)->Right(0)->H(2)->Bg(ToGpui(MkRgb(0x1a, 0x73, 0xe8))));
@@ -942,6 +946,7 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy, int columnDx) {
     };
     Vec<Cell> cells;
     int selected = -1;
+    // Ctrl+Tab previews the highlighted tab, as orig's TabsCtrl::SetHighlighted does.
     auto* active = TabSwitcherHighlighted(win);
     if (!active) active = win->CurrentTab();
     for (int i = 0; i < nTabs; i++) {
@@ -968,7 +973,9 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy, int columnDx) {
             if (!cell.header) ui->tabBounds[cell.tab] = {};
             continue;
         }
-        auto* item = cell.header ? BuildChip(win, cx, cell.header) : BuildTab(win, cx, cell.tab, tabDx);
+        bool separator = !vertical && row > 0 && !cells[row - 1].header && row - 1 != selected;
+        auto* item = cell.header ? BuildChip(win, cx, cell.header)
+                                 : BuildTab(win, cx, cell.tab, tabDx, row == selected, separator);
         if (vertical) item->H((float)barDy);
         bar->Child(item);
     }
