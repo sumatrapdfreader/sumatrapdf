@@ -980,7 +980,7 @@ void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages) {
 
 HWND FindSidebarHwnd(MainWindow* win) {
     auto* w = win->findWindow;
-    return w && w->docked && (GetWindowLongW(w->hwnd, GWL_STYLE) & WS_VISIBLE) ? w->hwnd : nullptr;
+    return w && w->docked ? w->hwnd : nullptr;
 }
 
 void ShowFindWindow(MainWindow* win, bool focus) {
@@ -1182,6 +1182,8 @@ void FindWindowLanguageChanged(MainWindow* win) {
     }
     if (IsFindWindowVisible(win)) {
         w->Layout();
+        // The page range edit draws its border in WM_NCPAINT (#6785).
+        RedrawWindow(w->hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
     }
 }
 

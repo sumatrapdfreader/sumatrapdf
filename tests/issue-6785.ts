@@ -67,7 +67,7 @@ const kEditRtl = 0x7000;
 
 type App = Awaited<ReturnType<typeof launchControlled>> & { dir: string };
 
-async function open(lang: string, file: string, settings = "", floating = false): Promise<App> {
+async function open(lang: string, file: string, settings = ""): Promise<App> {
   const dir = writeAppdata(
     "issue-6785",
     `UiLanguage = ${lang}
@@ -76,7 +76,6 @@ RestoreSession = false
 ShowToc = true
 AlwaysShowSidebar = true
 SidebarDx = 230
-SearchUIFloating = ${floating}
 ${settings}`,
   );
   const app = await launchControlled(["-appdata", dir, file]);
@@ -263,30 +262,50 @@ async function openDialog(app: App, cmd: string): Promise<number> {
 
 // The field follows the UI alignment, but RTL reading would put the trailing
 // hyphen of an open-ended range before the first digit.
-async function checkPageRanges() {
+function checkRangeStyle(edit: number, rtl: boolean) {
+  assert.equal(getWindowLong(edit, GWL_EXSTYLE) & kEditRtl, 0, "page range should read left to right");
+  assert.equal(!!(getWindowLong(edit, GWL_STYLE) & ES_RIGHT), rtl, "page range alignment");
+}
+
+// Check the actual one-pixel frame. Forcing a repaint here would hide the bug.
+function hasRangeBorder(edit: number) {
+  const { w, h, data } = capture(edit);
+  const rgb = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return data[i]! | (data[i + 1]! << 8) | (data[i + 2]! << 16);
+  };
+  const x = Math.floor(w / 2);
+  const y = Math.floor(h / 2);
+  const edge = rgb(x, 0);
+  return edge !== rgb(x, 2) && [rgb(x, h - 1), rgb(0, y), rgb(w - 1, y)].every((c) => c === edge);
+}
+
+async function checkPageRanges(docked: boolean) {
   const pdf = tmpPath("issue-6785-range.pdf");
   writeFileSync(pdf, makePdf(11, 612, 792, 0), "latin1");
-  const app = await open("ar", pdf, "", true);
-  const check = (edit: number, rtl: boolean) => {
-    assert.equal(getWindowLong(edit, GWL_EXSTYLE) & kEditRtl, 0, "page range should read left to right");
-    assert.equal(!!(getWindowLong(edit, GWL_STYLE) & ES_RIGHT), rtl, "page range alignment");
-  };
+  const app = await open("ar", pdf, docked ? "SearchUI = sidebar" : "SearchUI = floating");
   try {
-    const find = await openDialog(app, "CmdFindFirst");
-    const pages = edits(find).find((h) => getParentWindow(h) === find);
+    const before = new Set(edits(app.frame));
+    await openFind(app);
+    const find = docked ? app.frame : topWindows(app).find((h) => edits(h).length > 0);
+    assert(find, "missing Find window");
+    const pages = edits(find).find((h) => !before.has(h) && getClassName(getParentWindow(h)) !== "ComboBox");
     assert(pages, "missing Find page range");
-    check(pages, true);
+    checkRangeStyle(pages, true);
     assert.equal(getControlText(pages), "");
     sendText(pages, "2,5-7,10-");
-    for (const lang of ["en", "ar"]) {
-      await switchLanguage(app, lang);
-      check(pages, lang === "ar");
+    for (const lang of ["en", "cn", "ar", "fa", "fr", "ar"]) {
+      const [code, result] = await app.client.request(ControlCommand.TestFindUiState, ["language-" + lang]);
+      assert.equal(code, 0, String(result));
+      checkRangeStyle(pages, lang === "ar" || lang === "fa");
       assert.equal(getControlText(pages), "2,5-7,10-");
+      await pollUntil(() => hasRangeBorder(pages), Boolean, { error: `${lang}: missing Find page range border` });
     }
+    if (docked) return;
     const replace = await openDialog(app, "CmdFindReplace");
     const range = edits(replace).find((h) => getControlText(h) === "1-11");
     assert(range, "missing Find and Replace page range");
-    check(range, true);
+    checkRangeStyle(range, true);
   } finally {
     await close(app);
   }
@@ -604,7 +623,8 @@ export async function testit(): Promise<void> {
   await checkDialog("ar");
   if (USE_NG) return;
   await checkPageTotals();
-  await checkPageRanges();
+  await checkPageRanges(false);
+  await checkPageRanges(true);
   await checkHover();
   await checkChm("en", "ar");
   await checkChm("ar", "en");

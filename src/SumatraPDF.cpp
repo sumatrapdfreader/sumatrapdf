@@ -922,7 +922,9 @@ static void SetFrameChildrenRtl(MainWindow* win, bool isRtl) {
     // document positions its own windows, and once they were mirrored it ended up
     // over the rest of the frame after a resize (#6785). The AI chat panel has a
     // browser too. The bookmarks tree follows the document's language.
-    HWND skip[] = {win->hwndCanvas, win->hwndAiChatBox, win->tocTreeView ? win->tocTreeView->hwnd : nullptr};
+    // FindWindowLanguageChanged already mirrored the sidebar and kept its page range LTR.
+    HWND skip[] = {win->hwndCanvas, win->hwndAiChatBox, win->tocTreeView ? win->tocTreeView->hwnd : nullptr,
+                   FindSidebarHwnd(win)};
     Vec<HWND> children;
     EnumChildWindows(win->hwndFrame, CollectChildrenCallback, (LPARAM)&children);
     for (HWND hwnd : children) {
@@ -7747,6 +7749,9 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     win->pageInfoBarSlot->dy = infoBarDy;
 
     HWND findSidebar = FindSidebarHwnd(win);
+    if (findSidebar && !HwndIsWindowStyleSet(findSidebar, WS_VISIBLE)) {
+        findSidebar = nullptr;
+    }
     SetVis(win->findSidebarSlot, findSidebar != nullptr);
     int findDx = findSidebar ? std::min(DpiScale(kFindSidebarDx), bodyDx / 2) : 0;
     win->findSidebarSlot->dx = findDx;
