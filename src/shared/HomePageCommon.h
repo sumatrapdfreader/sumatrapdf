@@ -15,7 +15,7 @@ TempStr GetAppVersionTemp();
 TempStr AboutVersionLineTemp();
 void AboutSourceRow(Str* text, Str* url);
 int CountHomePageFiles();
-void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords);
+int CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords);
 TempStr HomeThumbnailMetaTemp(FileState* fs, float* progressOut);
 Color HomePinColor();
 constexpr i64 kHomeFileSizePending = -2;

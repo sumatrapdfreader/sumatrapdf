@@ -308,6 +308,10 @@ struct FileState {
     HIMAGELIST himl;
     // path of the document
     Str filePath;
+    // document title for Home search
+    Str docTitle;
+    // document author for Home search
+    Str docAuthor;
     // hex encoded MD5 fingerprint of the file content (32 chars) followed
     // by the crypt key (64 chars); only applies to PDF documents
     Str decryptionKey;
@@ -1758,7 +1762,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[47];
+extern const FieldInfo gFileStateFields[49];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

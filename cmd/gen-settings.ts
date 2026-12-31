@@ -1342,6 +1342,8 @@ const fileEBookUI: Field[] = [
 ];
 
 const fileState: Field[] = [
+  field("DocTitle", Str, null, "document title for Home search"),
+  field("DocAuthor", Str, null, "document author for Home search"),
   field("FilePath", Str, null, "path of the document"),
   array("Favorites", favorite, "pages of this document bookmarked in the Favorites menu"),
   field("IsPinned", Bool, false, "If true, keep this document pinned on the home page as other files are opened."),
@@ -1572,6 +1574,8 @@ const fileStateLayout = [
   "Thumbnail",
   "Himl",
   "FilePath",
+  "DocTitle",
+  "DocAuthor",
   "DecryptionKey",
   "SidebarView",
   "DisplayMode",

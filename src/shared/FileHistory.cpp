@@ -9,6 +9,8 @@ License: GPLv3 */
 #include "Settings.h"
 #include "AppSettings.h"
 #include "FileHistory.h"
+#include "DocController.h"
+#include "DocProperties.h"
 
 void DeleteThumbnailForFile(Str path);
 void HomePageInvalidateLayoutCache();
@@ -91,7 +93,7 @@ FileState* FileHistoryFindByPath(Str filePath) {
     return nullptr;
 }
 
-FileState* FileHistoryMarkFileLoaded(Str filePath) {
+FileState* FileHistoryMarkFileLoaded(Str filePath, DocController* ctrl) {
     ReportIf(len(filePath) == 0);
     // if a history entry with the same name already exists,
     // then reuse it. That way we don't have duplicates and
@@ -103,6 +105,11 @@ FileState* FileHistoryMarkFileLoaded(Str filePath) {
     } else {
         VecRemove(*gStates, fs);
         fs->isMissing = false;
+    }
+    // Lazy session tabs keep their last metadata until the document loads.
+    if (ctrl) {
+        str::ReplaceWithCopy(&fs->docTitle, str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Title)));
+        str::ReplaceWithCopy(&fs->docAuthor, str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Author)));
     }
     VecInsertAt(*gStates, 0, fs);
     if (fs->openCount < INT_MAX) {

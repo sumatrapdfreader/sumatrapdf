@@ -986,6 +986,8 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, eBookUI), SettingType::StructPtr, (intptr_t)&gFileEBookUIInfo},
     {offsetof(FileState, tocState), SettingType::IntArray, 0},
     {offsetof(FileState, filePath), SettingType::String, 0},
+    {offsetof(FileState, docTitle), SettingType::String, 0},
+    {offsetof(FileState, docAuthor), SettingType::String, 0},
     {offsetof(FileState, decryptionKey), SettingType::String, 0, false, true},
     {offsetof(FileState, sidebarView), SettingType::String, 0, false, false, gEnumFileStateSidebarView, "bookmarks"},
     {offsetof(FileState, displayMode), SettingType::String, (intptr_t)"automatic", false, false,
@@ -1035,52 +1037,53 @@ StructInfo gFileStateInfo = {
     sizeof(FileState),
     (u16)dimof(gFileStateFields),
     gFileStateFields,
-    "Favorites\0EBookUI\0TocState\0FilePath\0DecryptionKey\0SidebarView\0DisplayMode\0Zoom\0BgCol\0TabCol\0LayerStates"
-    "\0MeasurementUnit\0Measurements\0ContentSha1\0MeasurementScale\0OpenCount\0LastClosedTime\0PageNo\0PageCount\0Flat"
-    "PageNo\0Rotation\0Brightness\0Contrast\0WindowState\0SidebarDx\0SplitView\0ScrollPos\0WindowPos\0IsPinned\0IsMissi"
-    "ng\0UseDefaultState\0ShowToc\0DisplayR2L\0UniformPageWidth\0TrimEmptyMargins\0UserCrop\0FreePan\0FacingStepOne\0Mi"
-    "rror\0ReadingAutoScrollSpeed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBottom\0Columns\0Automa"
-    "ticColumns",
+    "Favorites\0EBookUI\0TocState\0FilePath\0DocTitle\0DocAuthor\0DecryptionKey\0SidebarView\0DisplayMode\0Zoom\0BgCol"
+    "\0TabCol\0LayerStates\0MeasurementUnit\0Measurements\0ContentSha1\0MeasurementScale\0OpenCount\0LastClosedTime\0Pa"
+    "geNo\0PageCount\0FlatPageNo\0Rotation\0Brightness\0Contrast\0WindowState\0SidebarDx\0SplitView\0ScrollPos\0WindowP"
+    "os\0IsPinned\0IsMissing\0UseDefaultState\0ShowToc\0DisplayR2L\0UniformPageWidth\0TrimEmptyMargins\0UserCrop\0FreeP"
+    "an\0FacingStepOne\0Mirror\0ReadingAutoScrollSpeed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBo"
+    "ttom\0Columns\0AutomaticColumns",
     "pages of this document bookmarked in the Favorites menu\0Ebook preferences for this document. Empty or zero "
     "values inherit the corresponding EBookUI settings. Use FileStates.BgCol and FileStates.DisplayMode for the canvas "
-    "color and layout.\0Saved expansion state of the document's bookmarks.\0path of the document\0Saved key for "
-    "reopening a protected PDF without entering its password again. Keep the settings file private.\0what the "
-    "sidebar's top panel shows: bookmarks (the default), thumbnails, favorites, signatures or layers\0layout of "
-    "pages\0Saved zoom. Use fit page, fit width, fit height, fit content, fit visible, shrink to fit, fit by "
-    "orientation, or a percentage such as 125%.\0Background color around the pages of this document. Leave empty to "
-    "use the usual canvas color.\0if given, overrides the tab color for this document\0visibility of the PDF's layers "
-    "(optional content groups), if changed: 1 (shown) or 0 (hidden) for each layer, in document order\0unit name for "
-    "calibrated measurements\0finished measurements in page coordinates\0sha1 of the file's content, then its size and "
-    "modification time when hashed, to match SumatraPDF Web files\0calibrated measurement units per document "
-    "coordinate; 0 uses points\0Number of times the file was opened, halved each week so recent opens count more when "
-    "sorting by frequency.\0when this document was last closed; zero if never\0Last page read, or bm:<bookmark> for a "
-    "location in a book with chapters.\0number of pages in the document when it was last open; 0 if unknown. Used to "
-    "show reading progress on the home page\0last whole-book page for a chapter bookmark, or 0 if pagination was "
-    "incomplete\0how far pages have been rotated as a multiple of 90 degrees\0brightness of rendered pages, -100 to "
-    "100; 0 leaves them unchanged. Set with CmdAdjustBrightness\0contrast of rendered pages, -100 to 100; 0 leaves "
-    "them unchanged. Set with CmdAdjustContrast\0Saved window state. 0 means unset, 1 normal, 2 maximized, 3 "
-    "fullscreen and 4 minimized.\0width of the bookmarks / favorites sidebar in screen pixels, as last resized\0layout "
-    "and position of the second view of this document\0Horizontal and vertical position on the page in document "
-    "units.\0Saved window position and size in screen pixels. The window can be on any monitor.\0If true, keep this "
-    "document pinned on the home page as other files are opened.\0If true, hide the missing file from the document "
-    "history while retaining its saved information.\0If true, use the default view when opening this document. The "
-    "saved page, zoom and layout are ignored.\0if true, show the table of contents (Bookmarks) sidebar when the "
-    "document has one\0if true, the document is displayed right-to-left in facing and book view modes\0if true, "
-    "percentage zoom scales every page to the width page 1 has at that zoom level\0if true, empty margins around page "
-    "content are trimmed from display\0Visible area of each page, set with CmdTrimPagesToSelection. The four values "
-    "are left, top, width and height as fractions of the page dimensions. All zeros show the entire page.\0if true, "
-    "the view can be panned past the page edges, so any part of a page can be brought to the center of the window\0If "
-    "true, move one page at a time when displaying multiple columns. For example, pages 1 and 2 are followed by pages "
-    "2 and 3.\0if true, pages are shown (and printed) mirrored left to right\0Automatically Scroll speed for this "
-    "document, in pixels per second; 0 uses the global ReadingAutoScrollSpeed\0if true, scrolling reads a two-column "
-    "page down its left column, then its right one (View / Read Columns)\0if true, the empty space above and below "
-    "each page's content is trimmed from display\0if true, running headers and footers are trimmed from display "
-    "too\0fraction of every page's height trimmed off its top by hand (0 to 0.45)\0fraction of every page's height "
-    "trimmed off its bottom by hand (0 to 0.45)\0number of pages shown side by side in facing / multi-column layouts: "
-    "0 uses the mode default (1 single page, 2 facing), 2 to 8 is an explicit column count (View / Columns)\0if true, "
-    "show as many pages side by side as fit in the window at the current zoom (View / Columns)",
+    "color and layout.\0Saved expansion state of the document's bookmarks.\0path of the document\0document title for "
+    "Home search\0document author for Home search\0Saved key for reopening a protected PDF without entering its "
+    "password again. Keep the settings file private.\0what the sidebar's top panel shows: bookmarks (the default), "
+    "thumbnails, favorites, signatures or layers\0layout of pages\0Saved zoom. Use fit page, fit width, fit height, "
+    "fit content, fit visible, shrink to fit, fit by orientation, or a percentage such as 125%.\0Background color "
+    "around the pages of this document. Leave empty to use the usual canvas color.\0if given, overrides the tab color "
+    "for this document\0visibility of the PDF's layers (optional content groups), if changed: 1 (shown) or 0 (hidden) "
+    "for each layer, in document order\0unit name for calibrated measurements\0finished measurements in page "
+    "coordinates\0sha1 of the file's content, then its size and modification time when hashed, to match SumatraPDF Web "
+    "files\0calibrated measurement units per document coordinate; 0 uses points\0Number of times the file was opened, "
+    "halved each week so recent opens count more when sorting by frequency.\0when this document was last closed; zero "
+    "if never\0Last page read, or bm:<bookmark> for a location in a book with chapters.\0number of pages in the "
+    "document when it was last open; 0 if unknown. Used to show reading progress on the home page\0last whole-book "
+    "page for a chapter bookmark, or 0 if pagination was incomplete\0how far pages have been rotated as a multiple of "
+    "90 degrees\0brightness of rendered pages, -100 to 100; 0 leaves them unchanged. Set with "
+    "CmdAdjustBrightness\0contrast of rendered pages, -100 to 100; 0 leaves them unchanged. Set with "
+    "CmdAdjustContrast\0Saved window state. 0 means unset, 1 normal, 2 maximized, 3 fullscreen and 4 minimized.\0width "
+    "of the bookmarks / favorites sidebar in screen pixels, as last resized\0layout and position of the second view of "
+    "this document\0Horizontal and vertical position on the page in document units.\0Saved window position and size in "
+    "screen pixels. The window can be on any monitor.\0If true, keep this document pinned on the home page as other "
+    "files are opened.\0If true, hide the missing file from the document history while retaining its saved "
+    "information.\0If true, use the default view when opening this document. The saved page, zoom and layout are "
+    "ignored.\0if true, show the table of contents (Bookmarks) sidebar when the document has one\0if true, the "
+    "document is displayed right-to-left in facing and book view modes\0if true, percentage zoom scales every page to "
+    "the width page 1 has at that zoom level\0if true, empty margins around page content are trimmed from "
+    "display\0Visible area of each page, set with CmdTrimPagesToSelection. The four values are left, top, width and "
+    "height as fractions of the page dimensions. All zeros show the entire page.\0if true, the view can be panned past "
+    "the page edges, so any part of a page can be brought to the center of the window\0If true, move one page at a "
+    "time when displaying multiple columns. For example, pages 1 and 2 are followed by pages 2 and 3.\0if true, pages "
+    "are shown (and printed) mirrored left to right\0Automatically Scroll speed for this document, in pixels per "
+    "second; 0 uses the global ReadingAutoScrollSpeed\0if true, scrolling reads a two-column page down its left "
+    "column, then its right one (View / Read Columns)\0if true, the empty space above and below each page's content is "
+    "trimmed from display\0if true, running headers and footers are trimmed from display too\0fraction of every page's "
+    "height trimmed off its top by hand (0 to 0.45)\0fraction of every page's height trimmed off its bottom by hand (0 "
+    "to 0.45)\0number of pages shown side by side in facing / multi-column layouts: 0 uses the mode default (1 single "
+    "page, 2 facing), 2 to 8 is an explicit column count (View / Columns)\0if true, show as many pages side by side as "
+    "fit in the window at the current zoom (View / Columns)",
     false};
-static_assert(dimof(gFileStateFields) == 47);
+static_assert(dimof(gFileStateFields) == 49);
 
 static const FieldInfo gPointF_2_Fields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},

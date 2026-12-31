@@ -2428,7 +2428,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
     WatchTabFile(tab);
 
     if (SettingsRememberOpenedFiles() && !tab->skipHistory) {
-        FileState* loaded = FileHistoryMarkFileLoaded(fullPath);
+        FileState* loaded = FileHistoryMarkFileLoaded(fullPath, tab->ctrl);
         if (gSettings->showStartPage) {
             CreateThumbnailForFile(win, loaded);
         }

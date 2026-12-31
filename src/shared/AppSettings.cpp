@@ -1943,7 +1943,8 @@ static bool FileStateWorthKeepingWithoutHistory(FileState* fs) {
 // FileState identity kept when RememberStatePerDocument is false. Display
 // fields (page, zoom, scroll, window) are omitted (#5907).
 static SeqStrings kFileStateKeepNoPerDoc =
-    "Favorites\0EBookUI\0FilePath\0DecryptionKey\0OpenCount\0LastClosedTime\0IsPinned\0IsMissing\0UseDefaultState\0";
+    "Favorites\0EBookUI\0FilePath\0DocTitle\0DocAuthor\0DecryptionKey\0OpenCount\0LastClosedTime\0IsPinned\0IsMissing\0"
+    "UseDefaultState\0";
 
 // prevData is used to preserve fields that exists in prevField but not in Settings
 // caller has to free()
@@ -1977,6 +1978,10 @@ Str SerializeSettings(Settings* prefs, Str prevData, SerializeOpt opt) {
             return {};
         }
         VecLast(states).useDefaultState = true;
+        if (dropHistory) {
+            VecLast(states).docTitle = {};
+            VecLast(states).docAuthor = {};
+        }
     }
 
     Vec<FileState*> statePtrs;

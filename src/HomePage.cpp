@@ -1514,31 +1514,10 @@ static void ApplyHomeLayoutCache(HomePageLayout& l, int scrollY) {
 static void LayoutHomePage(HomePageLayout& l) {
     EnsureTipsParsed();
 
-    Vec<FileState*> allFileStates;
-    FileHistoryGetHomePageOrder(allFileStates);
     auto rc = l.rc;
     auto* win = l.win;
-
-    TempStr searchQuery = HomeSearchQueryTemp(win);
-    bool hasFilter = searchQuery && searchQuery.s[0];
-    if (hasFilter) {
-        SplitFilterToWords(searchQuery, l.filterWords);
-    }
     Vec<FileState*> fileStates;
-    for (int i = 0; i < len(allFileStates); i++) {
-        FileState* fs = allFileStates[i];
-        // a state without a path can't be opened or thumbnailed - don't show it
-        if (len(fs->filePath) == 0) {
-            continue;
-        }
-        if (hasFilter) {
-            TempStr baseName = path::GetBaseNameTemp(fs->filePath);
-            if (!FilterMatches(baseName, l.filterWords)) {
-                continue;
-            }
-        }
-        VecAppend(fileStates, fs);
-    }
+    int nFilesForLayout = CollectHomePageFiles(HomeSearchQueryTemp(win), fileStates, l.filterWords);
     ServerFilesEnsureListed();
     AppendServerOnlyFiles(fileStates, l.filterWords);
 
@@ -1547,7 +1526,6 @@ static void LayoutHomePage(HomePageLayout& l) {
 
     // --- Pre-compute thumbnail grid x offset so header can align with it ---
     // use unfiltered count so layout stays stable when search filters results
-    int nFilesForLayout = len(allFileStates);
     Size frame = ThumbnailFrameSize();
     int colsForLayout =
         (rc.dx - kThumbsMarginLeft - kThumbsMarginRight + kThumbsSpaceBetweenX) / (frame.dx + kThumbsSpaceBetweenX);

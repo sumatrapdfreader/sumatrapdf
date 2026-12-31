@@ -306,7 +306,7 @@ void AboutSourceRow(Str* text, Str* url) {
 
 // Home-list entries with a path (same set as thumbnails when search is empty).
 // the history files the home page shows, in its sort order, matching searchQuery
-void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords) {
+int CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords) {
     Vec<FileState*> allFileStates;
     FileHistoryGetHomePageOrder(allFileStates);
 
@@ -322,12 +322,14 @@ void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& 
         }
         if (hasFilter) {
             TempStr baseName = path::GetBaseNameTemp(fs->filePath);
-            if (!FilterMatches(baseName, filterWords)) {
+            TempStr label = fmt("%s %s %s", baseName, fs->docTitle, fs->docAuthor);
+            if (!FilterMatches(label, filterWords)) {
                 continue;
             }
         }
         VecAppend(fileStates, fs);
     }
+    return len(allFileStates);
 }
 
 int CountHomePageFiles() {

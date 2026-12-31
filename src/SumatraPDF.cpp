@@ -3800,7 +3800,7 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
 
     if (SettingsRememberOpenedFiles() && !skipHistory) {
         ReportIf(!str::Eq(fullPath, path));
-        FileState* ds = FileHistoryMarkFileLoaded(fullPath);
+        FileState* ds = FileHistoryMarkFileLoaded(fullPath, currTab->ctrl);
         if (gSettings->showStartPage && !lazyLoad) {
             CreateThumbnailForFile(win, ds);
         }
