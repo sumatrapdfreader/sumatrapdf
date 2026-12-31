@@ -751,7 +751,8 @@ void FindWindowView::OnCmd(FindWindowView* self, gp::Ctx* cx, const gp::ClickEve
             FindToggleWildcards(win);
             break;
         case CmdFindSidebar:
-            DockFindOnLeft(win);
+        case kFindBarPinCmdId:
+            SetFindWindowDocked(win, cmdId == CmdFindSidebar);
             break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win);
@@ -1040,8 +1041,11 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
         header->Child(WinButton(w, cx, StrL("find-win-wildcards"), gp::IconName::None, {}, Tr("Use Wildcards"),
                                 CmdFindToggleWildcards, win->findWildcards, gIconWildcards));
     }
-    if (!docked) {
-        header->Child(WinButton(w, cx, StrL("find-win-sidebar"), gp::IconName::None, {}, Tr("Dock Find on Left"),
+    if (docked) {
+        header->Child(WinButton(w, cx, StrL("find-win-float"), gp::IconName::ExternalLink, {}, Tr("Open in a window"),
+                                kFindBarPinCmdId, false));
+    } else {
+        header->Child(WinButton(w, cx, StrL("find-win-sidebar"), gp::IconName::None, {}, Tr("Dock to sidebar"),
                                 CmdFindSidebar, false, gIconSidebar));
     }
     header->Child(WinButton(w, cx, StrL("find-win-pin"), gp::IconName::Minimize, {}, Tr("Dock to toolbar"),

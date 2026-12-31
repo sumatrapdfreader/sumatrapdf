@@ -65,7 +65,7 @@ gpui::InputState* EnsureFindEdit(MainWindow* win);
 // Switch the current tab and remember the choice for tabs opening Find for the first time.
 void ToggleFloatingFindUI(MainWindow* win);
 bool FindInSidebar(MainWindow* win);
-void DockFindOnLeft(MainWindow* win);
+void SetFindWindowDocked(MainWindow* win, bool docked);
 void SwitchFindUI(MainWindow* win);
 Rect SavedFindWindowPos(MainWindow* win);
 void SaveFindWindowPos(MainWindow* win, Rect pos);

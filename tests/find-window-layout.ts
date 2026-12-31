@@ -2,8 +2,8 @@
 // hit count, so moving to the last result cannot resize the search combo box.
 import { writeFileSync } from "node:fs";
 import { ControlCommand, type ControlClient } from "./control.ts";
-import { cmdId, runStandalone, tmpPath, USE_NG } from "./util.ts";
-import { killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
+import { cmdId, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { clickAt, killAndWait, launchControlled, ngInput, sendCommandSync } from "./win-automation.ts";
 import {
   enumWindows,
   enumChildWindows,
@@ -225,6 +225,25 @@ async function checkDocked(client: ControlClient, frame: number): Promise<void> 
       width = dx;
     }
   }
+
+  // Open the floating window directly from the sidebar (#6825).
+  if (USE_NG) {
+    const layout = await toolReq(client, ["layout", "frame"]);
+    const b = /node rect=([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+) role=\d+ label='Open in a window'/.exec(layout);
+    if (!b) throw new Error("find-window-layout: missing Open in a window button");
+    await ngInput(client, ["click", Math.round(+b[1]! + +b[3]! / 2), Math.round(+b[2]! + +b[4]! / 2)]);
+  } else {
+    const panel = getParentWindow(findVisibleChildWindow(frame, "ComboBox"));
+    const buttons = (await client.virtTree()).filter((v) => v.hwnd === panel && v.kind === "virtCtrlIconButton");
+    if (buttons.length !== 8) throw new Error(`expected 8 sidebar buttons, got ${buttons.length}`);
+    const r = buttons[5]!.rect;
+    await clickAt(panel, Math.round(r.x + r.dx / 2), Math.round(r.y + r.dy / 2));
+  }
+  await pollUntil(
+    async () => String((await client.request(ControlCommand.TestFindUiState, ["state"]))[1]),
+    (s) => s.includes("floating=1") && s.includes("sidebar=0") && s.includes("range=1-9 term=absent"),
+    { error: (s) => "find-window-layout: undocking lost the search: " + s },
+  );
 }
 
 // ng draws the find window in GPUI, so there is no ComboBox hwnd. The search
@@ -297,10 +316,10 @@ export async function testit(): Promise<void> {
     await waitForSelection(client, 0);
     if (USE_NG) {
       await testNg(client);
-      const dock = /node rect=([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+) role=\d+ label='Dock Find on Left'/.exec(
+      const dock = /node rect=([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+) role=\d+ label='Dock to sidebar'/.exec(
         await findLayout(client),
       );
-      if (!dock) throw new Error("find-window-layout: missing Dock Find on Left button");
+      if (!dock) throw new Error("find-window-layout: missing Dock to sidebar button");
       await clickHit(client, { x: Number(dock[1]), y: Number(dock[2]), w: Number(dock[3]), h: Number(dock[4]) });
       await checkDocked(client, frame);
       return;

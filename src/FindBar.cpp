@@ -41,17 +41,12 @@
 #include "FindWindowCommon.h"
 
 // the bar's buttons, in order; btns[], the icons and these must line up
-constexpr int kFindBarBtnCmds[] = {CmdFindPrev,
-                                   CmdFindNext,
-                                   CmdFindToggleMatchCase,
-                                   CmdFindToggleMatchWholeWord,
-                                   CmdFindToggleWildcards,
-                                   CmdFindReplace,
-                                   CmdFindRedact,
-                                   CmdFindSidebar,
-                                   kFindBarPinCmdId,
-                                   kFindBarCloseCmdId};
+constexpr int kFindBarBtnCmds[] = {
+    CmdFindPrev,    CmdFindNext,      CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
+    CmdFindSidebar, kFindBarPinCmdId, kFindBarCloseCmdId};
 constexpr int kFindBarBtnCount = dimof(kFindBarBtnCmds);
+constexpr int kBtnWildcards = 4;
+static_assert(kFindBarBtnCmds[kBtnWildcards] == CmdFindToggleWildcards);
 
 // width of the "n / m" status slot, wide enough for the largest count it will
 // show. Shared with the floating find window so both size it the same way.
@@ -79,7 +74,6 @@ struct FindBarWnd : WindowBase {
     Spacer* gapAfterStatus = nullptr;
     Padding* padLayout = nullptr;
     int layoutDpi = 96;
-    // prev / next / match-case / match-whole-word / pop-out / close
     VirtIconButton* btns[kFindBarBtnCount]{};
 
     int barDx = 0;
@@ -134,12 +128,8 @@ static TempStr FindBarButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Use Wildcards"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
-        case CmdFindReplace:
-            return AppendCmdAccel(Tr("Find and Replace"), cmd);
-        case CmdFindRedact:
-            return Tr("Find and Redact");
         case CmdFindSidebar:
-            return AppendCmdAccel(Tr("Dock Find on Left"), cmd);
+            return AppendCmdAccel(Tr("Dock to sidebar"), cmd);
         case kFindBarPinCmdId:
             return Tr("Open in a window");
         case kFindBarCloseCmdId:
@@ -158,9 +148,8 @@ FindBarWnd::~FindBarWnd() {
 // the icons come from the shared cache, which renders them for the current
 // theme and size
 void FindBarWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {
-        gIconChevronUp,       gIconChevronDown, gIconMatchCase, gIconMatchWholeWord, gIconWildcards,
-        gIconEditAnnotations, gIconAnnotRedact, gIconSidebar,   gIconArrowsDiagonal, gIconClose};
+    static const char* icons[] = {gIconChevronUp, gIconChevronDown, gIconMatchCase,      gIconMatchWholeWord,
+                                  gIconWildcards, gIconSidebar,     gIconArrowsDiagonal, gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -304,13 +293,6 @@ void FindBarWnd::Layout(int forceBarDx) {
     // WM_SIZE can arrive from CreateCustom, before the tree exists
     if (!layout) {
         return;
-    }
-    for (auto* b : btns) {
-        if (b && b->id == CmdFindToggleWildcards) {
-            b->SetIsVisible(win->AsFixed() != nullptr);
-        }
-        if (b && (b->id == CmdFindReplace || b->id == CmdFindRedact))
-            b->SetIsVisible(win->CurrentTab() && IsPdfDoc(win->CurrentTab()));
     }
     if (forceBarDx > 0) {
         Rect wr = HwndWindowRect(hwnd);
@@ -570,8 +552,6 @@ void FindBarWnd::OnCommand(WindowBase::CommandEvent* ev) {
         case CmdFindToggleWildcards:
             FindToggleWildcards(win);
             break;
-        case CmdFindReplace:
-        case CmdFindRedact:
         case CmdFindSidebar:
             HwndPostCommand(win->hwndFrame, cmd);
             break;
@@ -688,6 +668,13 @@ void RecreateFindBar(MainWindow* win) {
 // is shown, else just below the frame top.
 static void PositionFindBar(FindBarWnd* bar) {
     MainWindow* win = bar->win;
+    // The hidden bar is created before the first document loads. Check on
+    // show and tab changes, preserving the width the user chose (#6825).
+    bool wildcards = win->AsFixed() != nullptr;
+    if (bar->btns[kBtnWildcards]->IsVisible() != wildcards) {
+        bar->btns[kBtnWildcards]->SetIsVisible(wildcards);
+        bar->Layout(bar->barDx);
+    }
     Rect btn = GetToolbarButtonScreenRect(win, CmdFindFirst);
     Rect fr = HwndWindowRect(win->hwndFrame);
     // Align to the edge of the client area, not the outer window rect:
@@ -978,7 +965,6 @@ void FindBarSetStatus(MainWindow* win, Str s, int totalHits) {
 // idx into FindBarWnd::btns
 constexpr int kBtnMatchCase = 2;
 constexpr int kBtnMatchWholeWord = 3;
-constexpr int kBtnWildcards = 4;
 static_assert(kFindBarBtnCmds[kBtnMatchCase] == CmdFindToggleMatchCase);
 static_assert(kFindBarBtnCmds[kBtnMatchWholeWord] == CmdFindToggleMatchWholeWord);
 

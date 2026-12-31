@@ -7481,7 +7481,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdFindSidebar:
-            DockFindOnLeft(win);
+            SetFindWindowDocked(win, true);
             break;
         case CmdFindHistory:
         case CmdFindFirst:

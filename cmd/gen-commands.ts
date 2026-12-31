@@ -522,7 +522,7 @@ const commandsRaw = [
     "CmdFindToggleWildcards", "Find: Toggle Wildcards",
     "CmdInkHighlighter", "Freehand Highlighter",
     "CmdToggleInkHighlight", "Toggle Ink Highlight",
-    "CmdFindSidebar", "Dock Find on Left",
+    "CmdFindSidebar", "Dock Find to Sidebar",
     "CmdPdfHeadersFooters", "Add Headers and Footers...",
     "CmdPdfPoster", "Poster Printing...",
     "CmdStartSlideshow", "Start Slideshow...",

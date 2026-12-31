@@ -516,7 +516,7 @@ const CommandInfo gCommands[] = {
     {CmdFindToggleWildcards, "CmdFindToggleWildcards\0", StrL("Find: Toggle Wildcards")},
     {CmdInkHighlighter, "CmdInkHighlighter\0", StrL("Freehand Highlighter")},
     {CmdToggleInkHighlight, "CmdToggleInkHighlight\0", StrL("Toggle Ink Highlight")},
-    {CmdFindSidebar, "CmdFindSidebar\0", StrL("Dock Find on Left")},
+    {CmdFindSidebar, "CmdFindSidebar\0", StrL("Dock Find to Sidebar")},
     {CmdPdfHeadersFooters, "CmdPdfHeadersFooters\0", StrL("Add Headers and Footers...")},
     {CmdPdfPoster, "CmdPdfPoster\0", StrL("Poster Printing...")},
     {CmdStartSlideshow, "CmdStartSlideshow\0", StrL("Start Slideshow...")},

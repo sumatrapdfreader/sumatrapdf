@@ -12320,7 +12320,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdFindSidebar:
-            DockFindOnLeft(win);
+            SetFindWindowDocked(win, true);
             break;
         case CmdFindHistory:
         case CmdFindFirst:

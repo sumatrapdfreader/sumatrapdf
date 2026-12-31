@@ -635,7 +635,7 @@ MenuDef menuDefGoTo[] = {
         TrN("Fin&d..."),
         CmdFindFirst,
     },
-    {TrN("Dock Find on Left"), CmdFindSidebar},
+    {TrN("Dock Find to Sidebar"), CmdFindSidebar},
     {
         TrN("Find in Files..."),
         CmdFindInFiles,

@@ -106,6 +106,7 @@ struct FindWindowWnd : WindowBase {
     void UpdateButtonIcons(int dpi = 0);
     void BuildLayout();
     void Layout();
+    void RedrawAfterLayout();
     void UpdateDpi(int dpi);
     bool UpdateStatusWidth(int totalHits, bool capped);
     void SavePos();
@@ -163,7 +164,9 @@ static TempStr FindWindowButtonTooltip(int cmd) {
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
         case CmdFindSidebar:
-            return AppendCmdAccel(Tr("Dock Find on Left"), cmd);
+            return AppendCmdAccel(Tr("Dock to sidebar"), cmd);
+        case kFindBarPinCmdId:
+            return Tr("Open in a window");
         case kFindWinCloseCmdId:
             return Tr("Close");
         case kFindWinPinCmdId:
@@ -201,7 +204,8 @@ void FindWindowWnd::UpdateButtonIcons(int dpi) {
     static_assert(dimof(icons) == kFindWinBtnCount);
     for (int i = 0; i < kFindWinBtnCount; i++) {
         if (btns[i]) {
-            btns[i]->pixmap = GetCachedPixmapForSvg(Str(icons[i]), isz, isz);
+            const char* icon = btns[i]->id == kFindBarPinCmdId ? gIconArrowsDiagonal : icons[i];
+            btns[i]->pixmap = GetCachedPixmapForSvg(Str(icon), isz, isz);
         }
     }
 }
@@ -220,17 +224,14 @@ void FindWindowWnd::CreateButtons() {
     for (int i = 0; i < kFindWinBtnCount; i++) {
         auto* b = new FindIconButton();
         b->id = cmds[i];
-        if (cmds[i] == CmdFindSidebar) {
-            b->SetIsVisible(!docked);
+        if (docked && b->id == CmdFindSidebar) {
+            b->id = kFindBarPinCmdId;
         }
         if (cmds[i] == kFindWinCloseCmdId) {
             b->SetIsVisible(docked);
         }
-        if (cmds[i] == CmdFindToggleWildcards) {
-            b->SetIsVisible(win->AsFixed() != nullptr);
-        }
         b->padding = Insets{pad, pad, pad, pad};
-        b->SetTooltip(FindWindowButtonTooltip(cmds[i]));
+        b->SetTooltip(FindWindowButtonTooltip(b->id));
         b->onClick = MkFunc1(FindWindowButtonClicked, this);
         btns[i] = b;
     }
@@ -495,11 +496,22 @@ void FindWindowWnd::Layout() {
     if (!layout) {
         return;
     }
+    for (auto* b : btns) {
+        if (b->id == CmdFindToggleWildcards) {
+            b->SetIsVisible(win->AsFixed() != nullptr);
+        }
+    }
     DoLayout();
-    // Erase margins (and any area the list just vacated when shrinking) so
-    // snippet/page-number pixels don't ghost at the bottom/side of the window
-    // when the dialog is resized narrower than the previous text (#5796).
+    RedrawAfterLayout();
+}
+
+void FindWindowWnd::RedrawAfterLayout() {
+    // Erase any area the list just vacated (#5796). When the page range
+    // moves, its one-pixel frame needs WM_NCPAINT too (#6785, #6825).
     HwndInvalidate(hwnd, true);
+    if (editPages && editPages->hwnd) {
+        RedrawWindow(editPages->hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
+    }
 }
 
 void FindWindowWnd::RefreshResults(bool allowNavigation) {
@@ -763,9 +775,7 @@ void FindWindowWnd::OnHistoryCommitted() {
 
 void FindWindowWnd::OnSize(WindowBase::SizeEvent* ev) {
     if (ev->msg == WM_SIZE) {
-        // autoLayout already reflowed `layout`; erase so snippet pixels
-        // don't ghost when the dialog shrinks (#5796)
-        HwndInvalidate(hwnd, true);
+        RedrawAfterLayout();
         if (ev->type == SIZE_RESTORED) {
             // Restoring an owned floating window can expose the document
             // without causing the canvas to repaint. Find-match highlights
@@ -889,6 +899,12 @@ void FindWindowWnd::OnKeyDown(KeyEvent* ev) {
     }
 }
 
+static void FloatDockedFindWindow(MainWindow* win) {
+    if (IsMainWindowValidAndNotClosing(win) && IsFindWindowVisible(win) && FindInSidebar(win)) {
+        SetFindWindowDocked(win, false);
+    }
+}
+
 void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
     int cmd = LOWORD(ev->wparam);
     switch (cmd) {
@@ -913,6 +929,10 @@ void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
         case CmdFindSidebar:
             // Docking destroys this window. Finish dispatching the click first.
             HwndPostCommand(win->hwndFrame, cmd);
+            break;
+        case kFindBarPinCmdId:
+            // Undocking also recreates the window.
+            uitask::Post(MkFunc0<MainWindow>(FloatDockedFindWindow, win), "FloatDockedFindWindow");
             break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win); // dock back to the compact toolbar bar
@@ -1182,8 +1202,6 @@ void FindWindowLanguageChanged(MainWindow* win) {
     }
     if (IsFindWindowVisible(win)) {
         w->Layout();
-        // The page range edit draws its border in WM_NCPAINT (#6785).
-        RedrawWindow(w->hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
     }
 }
 

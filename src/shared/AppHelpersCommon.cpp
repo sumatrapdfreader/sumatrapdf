@@ -365,7 +365,7 @@ bool FindInSidebar(MainWindow* win) {
     return tab && tab->findMode == WindowTab::FindMode::Sidebar;
 }
 
-void DockFindOnLeft(MainWindow* win) {
+void SetFindWindowDocked(MainWindow* win, bool docked) {
     WindowTab* tab = win->CurrentTab();
     if (!tab || !win->ctrl) {
         return;
@@ -374,8 +374,8 @@ void DockFindOnLeft(MainWindow* win) {
     if (IsFindUIVisible(win)) {
         HideFindBar(win);
     }
-    tab->findMode = WindowTab::FindMode::Sidebar;
-    str::ReplaceWithCopy(&gSettings->searchUI, StrL("sidebar"));
+    tab->findMode = docked ? WindowTab::FindMode::Sidebar : WindowTab::FindMode::Floating;
+    str::ReplaceWithCopy(&gSettings->searchUI, docked ? StrL("sidebar") : StrL("floating"));
     ScheduleSaveSettings();
     ShowFindBar(win);
     FindEditSetText(win, term);

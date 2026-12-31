@@ -159,6 +159,8 @@ async function checkFindBar(app: App, rtl: boolean) {
   const canvas = getWindowRect(findCanvas(app.frame));
   const bar = topWindows(app).find((h) => edits(h).length > 0);
   assert(bar, "the find bar isn't open");
+  const buttons = (await app.client.virtTree()).filter((v) => v.hwnd === bar && v.kind === "virtCtrlIconButton");
+  assert.equal(buttons.length, 8, "compact Find button count changed with language (#6825)");
   const box = getWindowRect(bar);
   // away from the sidebar
   const onLeft = box.left - canvas.left < canvas.right - box.right;
@@ -300,6 +302,13 @@ async function checkPageRanges(docked: boolean) {
       checkRangeStyle(pages, lang === "ar" || lang === "fa");
       assert.equal(getControlText(pages), "2,5-7,10-");
       await pollUntil(() => hasRangeBorder(pages), Boolean, { error: `${lang}: missing Find page range border` });
+      if (!docked && lang === "en") {
+        // Force the header to wrap and unwrap without repainting the edit ourselves (#6825).
+        for (const width of [320, 840]) {
+          setWindowPos(find, 100, 100, width, 420);
+          await pollUntil(() => hasRangeBorder(pages), Boolean, { error: `missing page range border at ${width}px` });
+        }
+      }
     }
     if (docked) return;
     const replace = await openDialog(app, "CmdFindReplace");
