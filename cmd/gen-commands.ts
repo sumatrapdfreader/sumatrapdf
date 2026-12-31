@@ -530,6 +530,10 @@ const commandsRaw = [
     "CmdRenameTab", "Rename Tab...",
     "CmdToggleParagraphFocus", "Paragraph Focus",
     "CmdExportMarkdownArchive", "Export as Markdown Archive...",
+    "CmdReadModeOriginal", "Read Mode Original",
+    "CmdReadModeTranslated", "Translate Read Mode",
+    "CmdReadModeBilingual", "Bilingual Read Mode",
+    "CmdReadModeSentenceLines", "One Sentence per Line",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

@@ -362,6 +362,7 @@ struct WindowTab {
     MarkdownModel* AsMarkdown() const;
     bool IsReadMode() const;
     bool CanToggleReadMode() const;
+    void ResumeReadTranslation();
     BrowserDocController* AsBrowser() const;
 
     Str GetTabTitle() const;
@@ -380,6 +381,7 @@ bool SaveDataToFile(HWND hwndParent, Str fileName, Str data);
 bool IsPdfDoc(WindowTab* tab);
 bool IsEpubDoc(WindowTab* tab);
 bool IsMupdfNonPdfDoc(WindowTab* tab);
+bool ReadDisplayChecked(MainWindow* win, int cmdId);
 bool IsCajDoc(WindowTab* tab);
 TempStr LoadingMessageTemp(WindowTab* tab, Str path = {});
 

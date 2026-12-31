@@ -483,43 +483,6 @@ int ReadAloudWordEndUtf8(Str text, int pos) {
     return end;
 }
 
-bool IsReadAloudSentPunct(int c) {
-    return c == '.' || c == '!' || c == '?' || c == 0x3002 || c == 0xFF01 || c == 0xFF1F || c == 0x2026;
-}
-
-bool IsReadAloudCloser(int c) {
-    return c == '"' || c == '\'' || c == ')' || c == ']' || c == '}' || c == 0x2019 || c == 0x201D || c == 0x00BB;
-}
-
-// Byte after punctuation (and closers / spaces). 0 if this looks like "e.g. the".
-int ReadAloudAfterSentEnd(Str text, int afterPunct) {
-    int after = afterPunct;
-    while (after < text.len) {
-        int t = after;
-        int d = Utf8CodepointNext(text, t);
-        if (!IsReadAloudCloser(d)) {
-            break;
-        }
-        after = t;
-    }
-    while (after < text.len) {
-        int t = after;
-        int d = Utf8CodepointNext(text, t);
-        if (d != ' ' && d != '\t') {
-            break;
-        }
-        after = t;
-    }
-    if (after < text.len) {
-        int t = after;
-        int d = Utf8CodepointNext(text, t);
-        if (d >= 'a' && d <= 'z') {
-            return 0;
-        }
-    }
-    return after;
-}
-
 bool ReadAloudSentenceRange(Str text, int pos, int* startOut, int* endOut) {
     if (!startOut || !endOut || len(text) == 0) {
         return false;

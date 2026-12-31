@@ -100,6 +100,8 @@
 #include "AIChatCommon.h"
 #include "AIChatPanel.h"
 #include "SelectionTranslate.h"
+#include "SelectionTranslateCommon.h"
+#include "Cli.h"
 #include "SelectionHandlers.h"
 #include "GoogleLens.h"
 #include "CommandPalette.h"
@@ -1946,6 +1948,12 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleStackedSplit:
             on = SplitChecked(win, cmdId);
             return true;
+        case CmdReadModeOriginal:
+        case CmdReadModeTranslated:
+        case CmdReadModeBilingual:
+        case CmdReadModeSentenceLines:
+            on = ReadDisplayChecked(win, cmdId);
+            return true;
         case CmdToggleReadMode:
             on = tab && tab->IsReadMode();
             return true;
@@ -2345,6 +2353,200 @@ void SelectTabInWindow(WindowTab* tab) {
         return;
     }
     TabsSelect(win, win->GetTabIdx(tab));
+}
+
+bool ReadDisplayChecked(MainWindow* win, int cmdId) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    auto* md = tab ? tab->AsMarkdown() : nullptr;
+    if (!md || !md->readSource) return false;
+    if (cmdId == CmdReadModeSentenceLines) return md->sentenceLines;
+    if (cmdId == CmdReadModeBilingual) return md->language == MarkdownModel::Language::Bilingual;
+    if (cmdId == CmdReadModeTranslated) return md->language == MarkdownModel::Language::Translated;
+    return md->language == MarkdownModel::Language::Original;
+}
+
+// Recheck before each paragraph. Never fall back to another provider or send
+// more text to a changed endpoint without another user command.
+static TempStr ReaderTranslationKey(TranslateEngine engine) {
+    if (!EngineIsAI(engine) || !IsAIChatAllowed() || !HasPermission(Perm::CopySelection) ||
+        !IsEngineAvailable(engine)) {
+        return {};
+    }
+    auto& ai = gSettings->customAI;
+    return fmt("%s\n%s\n%s\n%s\n%s", EngineDisplayName(engine), DefaultSourceLanguageTemp(),
+               DefaultDestinationLanguageTemp(), ai.baseURL, ai.model);
+}
+
+void SetReadDisplay(MainWindow* win, int cmdId) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    if (!tab || !tab->IsReadMode()) return;
+    auto* md = tab->AsMarkdown();
+    if (cmdId == CmdReadModeSentenceLines) {
+        {
+            ScopedMutex scope(&md->docAccess);
+            md->sentenceLines = !md->sentenceLines;
+        }
+        md->ReloadReadPage();
+        return;
+    }
+    auto mode = MarkdownModel::Language::Original;
+    if (cmdId == CmdReadModeTranslated) mode = MarkdownModel::Language::Translated;
+    if (cmdId == CmdReadModeBilingual) mode = MarkdownModel::Language::Bilingual;
+    Str key;
+    if (mode != MarkdownModel::Language::Original) {
+        key = ReaderTranslationKey(EngineFromName(gSettings->translateEngine));
+        if (len(key) == 0) {
+            ShowWarningNotification(
+                win, Tr("Choose an available AI translator and target language in Translate Selection first."),
+                kNotif5SecsTimeOut);
+            return;
+        }
+    }
+    {
+        ScopedMutex scope(&md->docAccess);
+        md->readerTabId = tab->lifetimeId;
+        md->translationPaused = false;
+        if (mode == MarkdownModel::Language::Original) {
+            md->translationRequest = 0;
+        } else if (!str::Eq(key, md->translationKey)) {
+            md->translationRequest = 0;
+            str::ReplaceWithCopy(&md->translationKey, key);
+            for (auto* p : md->readPages) {
+                for (int i = 0; i < len(p->translated); i++) p->translated.SetAt(i, StrL(""));
+            }
+        }
+        md->language = mode;
+    }
+    md->ReloadReadPage();
+}
+
+// The worker owns just the prepared request, never a pointer into the model.
+// A tab lifetime plus a per-request number rejects stale completions after
+// closing, refreshing, switching languages or returning to the original.
+struct ReaderTranslation {
+    u64 tabId = 0;
+    u64 request = 0;
+    int page = 0;
+    int block = 0;
+    TranslationJob job;
+    bool ok = false;
+    Str result;
+    ~ReaderTranslation() { str::Free(result); }
+};
+
+static WindowTab* FindReaderTab(u64 id) {
+    for (auto* win : gWindows) {
+        for (auto* tab : win->Tabs()) {
+            if (tab->lifetimeId == id && tab->IsReadMode()) return tab;
+        }
+    }
+    return nullptr;
+}
+
+static void TranslateNextBlock(WindowTab* tab, bool changed);
+
+static void ReadTranslationFailed(WindowTab* tab, Str error) {
+    auto* win = tab->win;
+    if (IsCurrentTab(win, tab)) {
+        ShowWarningNotification(win, error, kNotif5SecsTimeOut);
+        SetReadDisplay(win, CmdReadModeOriginal);
+    } else {
+        auto* md = tab->AsMarkdown();
+        ScopedMutex scope(&md->docAccess);
+        md->language = MarkdownModel::Language::Original;
+        md->translationPaused = true;
+    }
+}
+
+static void ReadTranslationDone(ReaderTranslation* task) {
+    AutoDelete cleanup(task);
+    auto* tab = FindReaderTab(task->tabId);
+    if (!tab) return;
+    auto* md = tab->AsMarkdown();
+    if (md->translationRequest != task->request) return;
+    md->translationRequest = 0;
+    if (!task->ok) {
+        ReadTranslationFailed(tab, FormatTranslationErrorForDisplayTemp(task->job.backend, task->result));
+        return;
+    }
+    {
+        ScopedMutex scope(&md->docAccess);
+        auto* p = md->LoadedReadPage(task->page);
+        if (!p) return;
+        p->translated.SetAt(task->block, task->result);
+    }
+    // Navigation while the provider was working changes which page is next.
+    TranslateNextBlock(tab, true);
+}
+
+static void TranslateReadBlock(ReaderTranslation* task) {
+    task->ok = RunTranslationJob(task->job, task->result);
+    if (!uitask::Post(MkFunc0(ReadTranslationDone, task), "ReadTranslationDone")) delete task;
+}
+
+static void TranslateNextBlock(WindowTab* tab, bool changed) {
+    auto* md = tab->AsMarkdown();
+    if (!IsCurrentTab(tab->win, tab)) {
+        md->translationPaused = true;
+        return;
+    }
+    if (md->translationPaused) {
+        md->translationPaused = false;
+        md->ReloadReadPage();
+        return;
+    }
+    if (md->language == MarkdownModel::Language::Original || md->translationRequest) return;
+    auto engine = EngineFromName(gSettings->translateEngine);
+    if (!str::Eq(md->translationKey, ReaderTranslationKey(engine)) ||
+        (!gDisableDocumentRestrictions && !md->readSource->allowsCopyingText)) {
+        ReadTranslationFailed(tab, Tr("Translation settings changed. Choose a reading language again."));
+        return;
+    }
+    int page = md->CurrentPageNo();
+    int index = -1;
+    Str text;
+    {
+        ScopedMutex scope(&md->docAccess);
+        auto* p = md->LoadedReadPage(page);
+        if (!p) return;
+        for (auto& b : p->blocks) {
+            if (len(p->plain[b.index]) && !len(p->translated[b.index])) {
+                index = b.index;
+                text = str::DupTemp(p->plain[index]);
+                break;
+            }
+        }
+    }
+    if (index < 0) {
+        if (changed) md->ReloadReadPage();
+        return;
+    }
+    auto* task = new ReaderTranslation();
+    task->job.quiet = true;
+    task->tabId = tab->lifetimeId;
+    task->page = page;
+    task->block = index;
+    Str error;
+    if (!PrepareTranslation(BackendFromEngine(engine), DefaultSourceLanguageTemp(), DefaultDestinationLanguageTemp(),
+                            text, task->job, error)) {
+        delete task;
+        ReadTranslationFailed(tab, error);
+        str::Free(error);
+        return;
+    }
+    static u64 nextRequest = 0;
+    task->request = md->translationRequest = ++nextRequest;
+    RunAsync(MkFunc0(TranslateReadBlock, task), StrL("TranslateReadBlock"));
+}
+
+static void StartReadTranslation(u64* id) {
+    AutoDelete cleanup(id);
+    if (auto* tab = FindReaderTab(*id)) TranslateNextBlock(tab, false);
+}
+
+void QueueReadTranslation(u64 tabId) {
+    auto* id = new u64(tabId);
+    if (!uitask::Post(MkFunc0(StartReadTranslation, id), "ReadTranslation")) delete id;
 }
 
 struct ReadModeJump {

@@ -493,6 +493,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.canRecognizePages = CanRecognizePages(ctx.tab);
         ctx.canExportOffice = CanExportOffice(ctx.tab);
         ctx.canToggleReadMode = ctx.tab->CanToggleReadMode();
+        ctx.isReadMode = ctx.tab->IsReadMode();
         ctx.ocrSearchEnabled = ctx.canRecognizePages && ctx.tab->searchScannedPages;
         ctx.isEpub = IsEpubDoc(ctx.tab);
         ctx.isReflowable = engine && engine->isReflowable;

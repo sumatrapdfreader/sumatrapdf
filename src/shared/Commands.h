@@ -517,8 +517,12 @@ enum {
     CmdRenameTab = 714,
     CmdToggleParagraphFocus = 715,
     CmdExportMarkdownArchive = 716,
+    CmdReadModeOriginal = 717,
+    CmdReadModeTranslated = 718,
+    CmdReadModeBilingual = 719,
+    CmdReadModeSentenceLines = 720,
 
-    CmdLast = 716,
+    CmdLast = 720,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

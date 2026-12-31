@@ -6860,6 +6860,12 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdToggleVerticalTabs:
             ToggleVerticalTabs();
             break;
+        case CmdReadModeOriginal:
+        case CmdReadModeTranslated:
+        case CmdReadModeBilingual:
+        case CmdReadModeSentenceLines:
+            SetReadDisplay(win, cmdId);
+            break;
         case CmdToggleReadMode:
             ToggleReadMode(win);
             break;

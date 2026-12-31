@@ -21,6 +21,7 @@ extern bool gForceRtl;
 bool ShouldSaveThumbnail(FileState* ds);
 TempStr BuildZoomString(float zoomLevel);
 void ToggleReadMode(MainWindow* win);
+void SetReadDisplay(MainWindow* win, int cmdId);
 void UpdatePageInfoHelper(MainWindow* win, NotificationWnd* wnd, int pageNo);
 
 // PageInfoLocation

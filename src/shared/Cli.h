@@ -50,6 +50,8 @@ struct ReadBlock {
 struct ReadModePage {
     int pageNo = 0;
     StrVec text;
+    StrVec plain;
+    StrVec translated;
     Vec<ReadBlock> blocks;
     bool suggestOcr = false;
 };

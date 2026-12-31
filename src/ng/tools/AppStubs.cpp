@@ -38,6 +38,7 @@ void EndComparison(DisplayModel*) {}
 
 // The engine test tools link MarkdownModel without the CLI or a reader UI.
 void ExtractReadPage(EngineBase*, int, ReadModePage&, StrVec&, bool) {}
+void QueueReadTranslation(u64) {}
 void PostReadModeJump(u64, EngineBase*, int, RectF) {}
 Str RenderReadFigure(EngineBase*, int, RectF) {
     return {};

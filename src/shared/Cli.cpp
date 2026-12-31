@@ -1694,11 +1694,13 @@ struct MdChunks {
     RectF box;
     StrVec texts;
     Vec<MdKind> kinds;
-    void Add(MdKind kind, Str text) {
+    void Add(MdKind kind, Str text, Str plain = {}) {
         if (reader) {
             ReadBlock b{box, len(reader->text), kind == MdKind::Image, kind == MdKind::Para, kind == MdKind::List};
             VecAppend(reader->blocks, b);
             reader->text.Append(text);
+            reader->plain.Append(plain);
+            reader->translated.Append(StrL(""));
             box = {};
             return;
         }
@@ -1989,7 +1991,7 @@ static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs,
                 h.AppendChar('#');
             }
             h.Append(fmt(" %s", EscapeHeadingTemp(text)));
-            out.Add(MdKind::Heading, ToStr(h));
+            out.Add(MdKind::Heading, ToStr(h), plain);
         } else if (nMono * 10 >= nChars * 9) {
             out.Add(MdKind::Code, fmt("```\n%s\n```", BlockInlineTemp(p, i, end, true)));
         } else {
@@ -2015,11 +2017,11 @@ static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs,
                         fmt("%s%s%s", len(items) > 0 ? StrL("\n") : StrL(""), bullet ? StrL("- ") : StrL(""), item));
                     k = e;
                 }
-                out.Add(MdKind::List, ToStr(items));
+                out.Add(MdKind::List, ToStr(items), plain);
             } else {
                 TempStr text = BlockInlineTemp(p, i, end, false);
                 str::TrimWSInPlace(text, str::TrimOpt::Both);
-                out.Add(MdKind::Para, EscapeLineStartTemp(text));
+                out.Add(MdKind::Para, EscapeLineStartTemp(text), plain);
             }
         }
         i = end;
@@ -2035,7 +2037,7 @@ static void PlainPageToMarkdown(Str text, MdChunks& out) {
     str::Builder para;
     auto flush = [&]() {
         if (len(para) > 0) {
-            out.Add(MdKind::Para, EscapeLineStartTemp(EscapeInlineTemp(ToStr(para))));
+            out.Add(MdKind::Para, EscapeLineStartTemp(EscapeInlineTemp(ToStr(para))), ToStr(para));
             para.Reset();
         }
     };

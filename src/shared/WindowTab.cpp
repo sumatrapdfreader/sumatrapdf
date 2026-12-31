@@ -293,6 +293,13 @@ bool WindowTab::IsReadMode() const {
     return md && md->readSource;
 }
 
+void WindowTab::ResumeReadTranslation() {
+    auto* md = AsMarkdown();
+    if (md && md->translationPaused) {
+        QueueReadTranslation(lifetimeId);
+    }
+}
+
 bool WindowTab::CanToggleReadMode() const {
     if (IsReadMode()) {
         return true;

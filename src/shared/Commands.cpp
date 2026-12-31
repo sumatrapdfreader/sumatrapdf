@@ -524,6 +524,10 @@ const CommandInfo gCommands[] = {
     {CmdRenameTab, "CmdRenameTab\0", StrL("Rename Tab...")},
     {CmdToggleParagraphFocus, "CmdToggleParagraphFocus\0", StrL("Paragraph Focus")},
     {CmdExportMarkdownArchive, "CmdExportMarkdownArchive\0", StrL("Export as Markdown Archive...")},
+    {CmdReadModeOriginal, "CmdReadModeOriginal\0", StrL("Read Mode Original")},
+    {CmdReadModeTranslated, "CmdReadModeTranslated\0", StrL("Translate Read Mode")},
+    {CmdReadModeBilingual, "CmdReadModeBilingual\0", StrL("Bilingual Read Mode")},
+    {CmdReadModeSentenceLines, "CmdReadModeSentenceLines\0", StrL("One Sentence per Line")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

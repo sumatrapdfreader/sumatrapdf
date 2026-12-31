@@ -912,6 +912,9 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     MenuSetChecked(win->menu, CmdToggleSplitView, SplitChecked(win, CmdToggleSplitView));
     MenuSetChecked(win->menu, CmdToggleStackedSplit, SplitChecked(win, CmdToggleStackedSplit));
     MenuSetChecked(win->menu, CmdToggleVerticalTabs, UseVerticalTabs());
+    for (int cmd = CmdReadModeOriginal; cmd <= CmdReadModeSentenceLines; cmd++) {
+        MenuSetChecked(win->menu, cmd, ReadDisplayChecked(win, cmd));
+    }
     MenuSetChecked(win->menu, CmdToggleReadMode, win->CurrentTab() && win->CurrentTab()->IsReadMode());
     MenuSetChecked(win->menu, CmdToggleParagraphFocus, ParagraphFocusOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));

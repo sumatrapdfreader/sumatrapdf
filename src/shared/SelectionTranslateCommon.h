@@ -85,6 +85,7 @@ enum class TranslateRun {
 struct AIChatAPIRequest;
 // a translation prepared on the UI thread, which reads gSettings, to run on a worker thread
 struct TranslationJob {
+    bool quiet = false;
     AIChatBackend backend = AIChatBackend::None;
     // an AI CLI
     Str cmdLine;

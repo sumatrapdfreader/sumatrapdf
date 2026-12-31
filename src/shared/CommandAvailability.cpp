@@ -840,6 +840,14 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdStartSlideshow && !ctx.isFixedPage) {
         return CommandVisibility::Hide;
     }
+    if (cmdId == CmdReadModeSentenceLines) {
+        return ctx.isReadMode ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+    if (cmdId >= CmdReadModeOriginal && cmdId <= CmdReadModeBilingual) {
+        bool allowed = cmdId == CmdReadModeOriginal ||
+                       HasPermission(Perm::CopySelection | Perm::AIChat | Perm::InternetAccess | Perm::DiskAccess);
+        return ctx.isReadMode && allowed ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
     if (cmdId == CmdToggleReadMode) {
         return ctx.canToggleReadMode ? CommandVisibility::Show : CommandVisibility::Hide;
     }

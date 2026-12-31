@@ -197,6 +197,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     }
     win->currentTabTemp = tab;
     win->ctrl = tab->ctrl;
+    tab->ResumeReadTranslation();
     // as orig: the incoming document takes the window's presentation / F11 layout
     if (DisplayModel* dm = tab->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, false);

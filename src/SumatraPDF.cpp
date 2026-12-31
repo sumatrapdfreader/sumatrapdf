@@ -4891,6 +4891,7 @@ void LoadModelIntoTab(WindowTab* tab) {
 
     win->currentTabTemp = tab;
     win->ctrl = tab->ctrl;
+    tab->ResumeReadTranslation();
     if (DisplayModel* dm = tab->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, false);
     }
@@ -12064,6 +12065,12 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdToggleVerticalTabs:
             ToggleVerticalTabs();
+            break;
+        case CmdReadModeOriginal:
+        case CmdReadModeTranslated:
+        case CmdReadModeBilingual:
+        case CmdReadModeSentenceLines:
+            SetReadDisplay(win, cmdId);
             break;
         case CmdToggleReadMode:
             ToggleReadMode(win);

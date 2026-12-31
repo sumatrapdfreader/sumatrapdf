@@ -35,6 +35,7 @@ struct AppCommandCtx {
     bool isImageCollection = false;
     bool canExportOffice = false;
     bool canToggleReadMode = false;
+    bool isReadMode = false;
     bool hasRecognizedImageText = false;
     bool isEpub = false;
     bool isOfd = false;

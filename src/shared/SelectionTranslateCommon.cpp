@@ -481,8 +481,9 @@ Str BackendDisplayName(AIChatBackend backend) {
     return StrL("AI");
 }
 
-static void LogTranslation(AIChatBackend backend, Str direction, Str text) {
-    logf("selection-translate %s %s: %s\n", BackendLogName(backend), direction, text);
+static void LogTranslation(const TranslationJob& job, Str direction, Str text) {
+    if (job.quiet) return;
+    logf("selection-translate %s %s: %s\n", BackendLogName(job.backend), direction, text);
 }
 
 TranslationJob::~TranslationJob() {
@@ -504,8 +505,8 @@ bool PrepareTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str tex
             return false;
         }
         TempStr prompt = BuildTranslationPromptTemp(srcLang, dstLang, text);
-        LogTranslation(backend, StrL(">>> dstLang"), dstLang);
-        LogTranslation(backend, StrL(">>> prompt"), prompt);
+        LogTranslation(job, StrL(">>> dstLang"), dstLang);
+        LogTranslation(job, StrL(">>> prompt"), prompt);
         job.apiRequest = AIChatNewAPIRequestSync(prompt, errorOut);
         return job.apiRequest != nullptr;
     }
@@ -528,11 +529,11 @@ bool PrepareTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str tex
         cmdLine = BuildAntiGravityTranslateCmdLineTemp(exePath, prompt);
     }
 
-    LogTranslation(backend, StrL(">>> backend"), BackendDisplayName(backend));
-    LogTranslation(backend, StrL(">>> srcLang"), srcLang);
-    LogTranslation(backend, StrL(">>> dstLang"), dstLang);
-    LogTranslation(backend, StrL(">>> prompt"), prompt);
-    LogTranslation(backend, StrL(">>> cmd"), cmdLine);
+    LogTranslation(job, StrL(">>> backend"), BackendDisplayName(backend));
+    LogTranslation(job, StrL(">>> srcLang"), srcLang);
+    LogTranslation(job, StrL(">>> dstLang"), dstLang);
+    LogTranslation(job, StrL(">>> prompt"), prompt);
+    LogTranslation(job, StrL(">>> cmd"), cmdLine);
     job.cmdLine = str::Dup(cmdLine);
     job.cwd = str::Dup(cwd);
     return true;
@@ -545,7 +546,7 @@ static bool RunCustomAIJob(TranslationJob& job, Str& msgOut) {
     Str error;
     if (!AIChatRunAPIRequestSync(request, reply, error)) {
         msgOut = error;
-        LogTranslation(job.backend, StrL("<<< error"), msgOut);
+        LogTranslation(job, StrL("<<< error"), msgOut);
         return false;
     }
     Str trimmed = reply;
@@ -553,7 +554,7 @@ static bool RunCustomAIJob(TranslationJob& job, Str& msgOut) {
     bool ok = len(trimmed) > 0;
     msgOut = ok ? str::Dup(trimmed) : str::Dup(Tr("Translation response did not contain text."));
     str::Free(reply);
-    LogTranslation(job.backend, ok ? StrL("<<< parsed") : StrL("<<< error"), msgOut);
+    LogTranslation(job, ok ? StrL("<<< parsed") : StrL("<<< error"), msgOut);
     return ok;
 }
 
@@ -569,29 +570,29 @@ bool RunTranslationJob(TranslationJob& job, Str& msgOut) {
     TranslateRun run = RunTranslateCli(job.cmdLine, job.cwd, output);
     if (run == TranslateRun::LaunchFailed) {
         msgOut = str::Dup(Tr("Failed to launch the AI CLI."));
-        LogTranslation(backend, StrL("<<< error"), msgOut);
+        LogTranslation(job, StrL("<<< error"), msgOut);
         return false;
     }
     if (run == TranslateRun::TimedOut) {
         msgOut = str::Dup(Tr("Translation timed out."));
-        LogTranslation(backend, StrL("<<< error"), msgOut);
+        LogTranslation(job, StrL("<<< error"), msgOut);
         return false;
     }
 
-    LogTranslation(backend, StrL("<<< raw"), ToStr(output));
+    LogTranslation(job, StrL("<<< raw"), ToStr(output));
 
     str::Builder translation;
     str::BuilderReserve(translation, 1024);
     ParseTranslationOutput(backend, ToStr(output), translation);
-    LogTranslation(backend, StrL("<<< parsed"), ToStr(translation));
+    LogTranslation(job, StrL("<<< parsed"), ToStr(translation));
     if (len(translation) == 0) {
         msgOut = str::Dup(Tr("Translation response did not contain text."));
-        LogTranslation(backend, StrL("<<< error"), msgOut);
+        LogTranslation(job, StrL("<<< error"), msgOut);
         return false;
     }
     if (TranslationLooksLikeError(ToStr(translation))) {
         msgOut = translation.TakeStr();
-        LogTranslation(backend, StrL("<<< error"), msgOut);
+        LogTranslation(job, StrL("<<< error"), msgOut);
         return false;
     }
     msgOut = translation.TakeStr();

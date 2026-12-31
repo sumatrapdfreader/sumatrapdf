@@ -7,6 +7,7 @@ struct MainWindow;
 struct MarkdownLaunchTask;
 struct Archive;
 struct ReadModePage;
+void QueueReadTranslation(u64 tabId);
 void PostReadModeJump(u64 sourceId, EngineBase*, int pageNo, RectF box);
 struct MarkdownTocBuildTask;
 
@@ -77,6 +78,20 @@ struct MarkdownModel : BrowserDocController {
     TempStr FileToVirtualUrlTemp(Str filePath) const;
     TempStr VirtualUrlToFileTemp(Str url) const;
     TempStr LinkedDocPathTemp(Str url) const;
+    // A reader starts in the original language. Only a user command
+    // enables translation. Background find and preload never initiate it.
+    enum class Language {
+        Original,
+        Translated,
+        Bilingual
+    };
+    Language language = Language::Original;
+    bool sentenceLines = false;
+    u64 readerTabId = 0;
+    u64 translationRequest = 0;
+    bool translationPaused = false;
+    Str translationKey;
+    void ReloadReadPage();
     StrVec running;
     Vec<ReadModePage*> readPages;
     ReadModePage* LoadedReadPage(int pageNo) const;

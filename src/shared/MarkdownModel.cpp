@@ -26,6 +26,7 @@
 #include "PagePosition.h"
 #include "MarkdownModel.h"
 #include "Cli.h"
+#include "ReadAloud.h"
 #include "SumatraConfig.h"
 #include "Translations.h"
 
@@ -203,6 +204,7 @@ MarkdownModel::~MarkdownModel() {
     }
     CloseBrowser();
     DeleteVecMembers(readPages);
+    str::Free(translationKey);
     SafeEngineRelease(&readSource);
     delete archive;
     DestroyOwnedTocTree(tocTree);
@@ -564,6 +566,9 @@ void MarkdownModel::OnDocumentComplete(Str url) {
     } else if (GetSavedHtmlScrollPosForUrl(plainUrl, &htmlScrollPos)) {
         restoreHtmlScrollPos = true;
     }
+    if (readSource && language != Language::Original && !translationRequest) {
+        QueueReadTranslation(readerTabId);
+    }
     FinishDocumentLoad(pageNo);
 }
 
@@ -618,6 +623,29 @@ Str MarkdownModel::ReadFigure(Str url) {
     return {};
 }
 
+// Treat provider replies as plain text, including Markdown punctuation,
+// URLs, HTML and any embedded line breaks.
+static void AppendReadText(str::Builder& out, Str text, bool sentences, bool quote = false) {
+    text = str::NormalizeWSTemp(text);
+    for (int i = 0; i < len(text);) {
+        int start = i;
+        int c = Utf8CodepointNext(text, i);
+        if (c < 128 && strchr("\\*_[]\x60<>&~|#!()+-=.", c)) out.AppendChar('\\');
+        out.Append(Str(text.s + start, i - start));
+        if (!sentences || !IsReadAloudSentPunct(c)) continue;
+        int next = ReadAloudAfterSentEnd(text, i);
+        if (next <= 0 || next >= len(text)) continue;
+        // Don't split decimals or an ellipsis in mid-word.
+        if (c < 128 && text.s[next - 1] != ' ') continue;
+        while (i < next && text.s[i] != ' ') {
+            if (text.s[i] == ')' || text.s[i] == ']') out.AppendChar('\\');
+            out.AppendChar(text.s[i++]);
+        }
+        out.Append(quote ? StrL("  \n> ") : StrL("  \n"));
+        i = next;
+    }
+}
+
 Str MarkdownModel::ReadPageTemp(int pageNo) {
     if (pageNo < 1 || pageNo > readSource->PageCount()) {
         return {};
@@ -636,17 +664,40 @@ Str MarkdownModel::ReadPageTemp(int pageNo) {
         out.Append(Tr("The text on this page may be unreliable. Try recognizing text in the original PDF."));
         out.Append(StrL("\n\n"));
     }
+    if (language != Language::Original) {
+        for (auto& b : p->blocks) {
+            if (len(p->plain[b.index]) && !len(p->translated[b.index])) {
+                out.Append(Tr("Translating this page..."));
+                out.Append(StrL("\n\n"));
+                break;
+            }
+        }
+    }
     bool list = false;
     for (auto& b : p->blocks) {
         if (len(out)) out.Append(b.list && list ? StrL("\n") : StrL("\n\n"));
         list = b.list;
+        Str reply = p->translated[b.index];
+        bool translated = language != Language::Original && len(reply);
         if (b.picture) {
             out.Append(fmt("![](figure-%d-%d.png)", pageNo, b.index));
+        } else if (translated && language == Language::Translated) {
+            Str original = p->text[b.index];
+            while (str::TrimPrefix(original, StrL("#"))) out.AppendChar('#');
+            if (len(original) < len(p->text[b.index])) out.AppendChar(' ');
+            if (b.list) out.Append(StrL("- "));
+            AppendReadText(out, reply, sentenceLines && b.paragraph);
+        } else if (sentenceLines && b.paragraph) {
+            AppendReadText(out, p->plain[b.index], true);
         } else {
             out.Append(p->text[b.index]);
         }
         if (b.paragraph && !b.box.IsEmpty()) {
             out.Append(fmt(" [↗](source-%d-%d)", pageNo, b.index));
+        }
+        if (translated && language == Language::Bilingual) {
+            out.Append(StrL("\n\n> "));
+            AppendReadText(out, reply, sentenceLines && b.paragraph, true);
         }
     }
     return ToStrTemp(out);
@@ -1055,6 +1106,15 @@ MarkdownModel* MarkdownModel::CreateReadMode(EngineBase* source, u64 tabId, int 
     return md;
 }
 
+void MarkdownModel::ReloadReadPage() {
+    SaveHtmlScrollPos();
+    {
+        ScopedMutex scope(&docAccess);
+        ClearDataCache();
+    }
+    GoToPage(currentPageNo, false);
+}
+
 // OCR and page edits in the original tab can change even a previously visited page.
 void MarkdownModel::RefreshReadMode(int pageNo) {
 #if defined(SUMATRA_NG)
@@ -1066,6 +1126,9 @@ void MarkdownModel::RefreshReadMode(int pageNo) {
     {
         ScopedMutex scope(&docAccess);
         ClearDataCache();
+        language = Language::Original;
+        translationRequest = 0;
+        translationPaused = false;
         DeleteVecMembers(readPages);
         running.Reset();
         int count = readSource->PageCount();

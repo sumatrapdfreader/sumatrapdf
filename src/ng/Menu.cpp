@@ -887,6 +887,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = gSettings->verticalTabs;
             continue;
         }
+        if (it.cmdId >= CmdReadModeOriginal && it.cmdId <= CmdReadModeSentenceLines) {
+            it.checked = ReadDisplayChecked(win, it.cmdId);
+            continue;
+        }
         if (it.cmdId == CmdToggleReadMode) {
             auto* tab = win->CurrentTab();
             it.checked = tab && tab->IsReadMode();

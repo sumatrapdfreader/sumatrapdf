@@ -160,9 +160,45 @@ bool ReadAloudSentenceRange(Str text, int pos, int* startOut, int* endOut);
 bool IsReadAloudLowerAscii(char c);
 bool IsReadAloudLineBreak(char c);
 bool IsReadAloudHorizontalSpace(char c);
-bool IsReadAloudCloser(int c);
-bool IsReadAloudSentPunct(int c);
-int ReadAloudAfterSentEnd(Str text, int afterPunct);
+
+// Used by Read Mode even in builds without a speech engine.
+inline bool IsReadAloudSentPunct(int c) {
+    return c == '.' || c == '!' || c == '?' || c == 0x3002 || c == 0xFF01 || c == 0xFF1F || c == 0x2026;
+}
+
+inline bool IsReadAloudCloser(int c) {
+    return c == '"' || c == '\'' || c == ')' || c == ']' || c == '}' || c == 0x2019 || c == 0x201D || c == 0x00BB;
+}
+
+// Byte after punctuation (and closers / spaces). 0 if this looks like "e.g. the".
+inline int ReadAloudAfterSentEnd(Str text, int afterPunct) {
+    int after = afterPunct;
+    while (after < text.len) {
+        int t = after;
+        int d = Utf8CodepointNext(text, t);
+        if (!IsReadAloudCloser(d)) {
+            break;
+        }
+        after = t;
+    }
+    while (after < text.len) {
+        int t = after;
+        int d = Utf8CodepointNext(text, t);
+        if (d != ' ' && d != '\t') {
+            break;
+        }
+        after = t;
+    }
+    if (after < text.len) {
+        int t = after;
+        int d = Utf8CodepointNext(text, t);
+        if (d >= 'a' && d <= 'z') {
+            return 0;
+        }
+    }
+    return after;
+}
+
 int ReadAloudWordEndUtf8(Str text, int pos);
 bool ReadAloudByteLocHasRect(const ReadAloudByteLoc& loc);
 Rect ReadAloudByteLocToRect(const ReadAloudByteLoc& loc);
