@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { IS_MAC } from "./host.ts";
-import type { ControlClient, LayoutInfo, LayoutItem } from "./control.ts";
+import { ControlCommand, type ControlClient, type LayoutInfo, type LayoutItem } from "./control.ts";
 import { makeBlankPdf, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 import { canMoveCursor, clientToScreen, setCursorPos, sleep } from "./winapi.ts";
@@ -70,6 +70,15 @@ export async function testit(): Promise<void> {
     const down = await waitLayout(client, "caption not hidden", (l) => !captionUp(l));
     if (down.items.toolbar.rect.y !== before.items.toolbar.rect.y)
       throw new Error(`issue-6537: toolbar not restored\n${down.raw}`);
+
+    // Pinning the revealed caption must leave the toolbar below the tabs (#6821).
+    hover(frame, Math.floor(before.items.frame.rect.dx / 2), 3);
+    await waitLayout(client, "caption not revealed again", captionUp);
+    const [code, detail] = await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleCaption on"]);
+    if (code !== 0) throw new Error(`issue-6537: could not pin caption: ${detail}`);
+    const pinned = await waitLayout(client, "caption not pinned", (l) => !captionUp(l) && l.items.tabs.visible);
+    if (pinned.items.toolbar.rect.y < bottom(pinned.items.tabs))
+      throw new Error(`issue-6537: toolbar overlaps pinned tabs\n${pinned.raw}`);
   });
 
   await withSettings("hide", async (client, frame) => {

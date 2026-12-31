@@ -7693,9 +7693,10 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
             tabs->tabWidthFrozen = false;
             tabs->LayoutTabs();
         }
-        if (vertical || !gSettings->showCaption) {
-            bool visible = showColumn || showTabsBar || (!vertical && win->captionOverlayShown && win->tabsVisible);
-            if (tabs->IsVisible() != visible) tabs->SetIsVisible(visible);
+        // UpdateCaptionOverlay hides and shows the horizontal tabs HWND.
+        // Collapsing the virtual control would leave the restored strip blank (#6821).
+        if (vertical && tabs->IsVisible() != showColumn) {
+            tabs->SetIsVisible(showColumn);
         }
     }
     if (showCaption) {
@@ -14802,7 +14803,8 @@ static void PlaceChromeForCaption(MainWindow* win, bool shown) {
                 win->toolbarYBeforeCaption = r.y;
             }
             SetWindowPos(tb, HWND_TOP, r.x, capBottom, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-        } else if (!shown && win->toolbarYBeforeCaption >= 0) {
+        } else if (!shown && !gSettings->showCaption && win->toolbarYBeforeCaption >= 0) {
+            // Pinning the caption already laid out the toolbar below it (#6821).
             SetWindowPos(tb, nullptr, r.x, win->toolbarYBeforeCaption, 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
