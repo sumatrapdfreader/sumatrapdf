@@ -1936,6 +1936,7 @@ struct MenuBarPopupNav {
     HMENU rootMenu = nullptr;
     HMENU currentMenu = nullptr;
     UINT currentFlags = 0;
+    Point lastMousePos;
     int nextMenuIdx = -1;
     // nextMenuIdx was picked with Left / Right, not by moving the mouse
     bool nextByKeyboard = false;
@@ -1964,17 +1965,11 @@ static bool ShouldSwitchCustomMenuBarPopup(UINT vk) {
         return false;
     }
 
-    int step = 0;
-    if (vk == VK_LEFT) {
-        step = -1;
-    } else if (vk == VK_RIGHT) {
-        step = 1;
-    }
-    if (step == 0) {
+    if (vk != VK_LEFT && vk != VK_RIGHT) {
         return false;
     }
-
-    gMenuBarPopupNav.nextMenuIdx += step;
+    int step = vk == VK_RIGHT ? 1 : -1;
+    gMenuBarPopupNav.nextMenuIdx += IsUIRtl() ? -step : step;
     if (gMenuBarPopupNav.nextMenuIdx < 0) {
         gMenuBarPopupNav.nextMenuIdx = menuCount - 1;
     } else if (gMenuBarPopupNav.nextMenuIdx >= menuCount) {
@@ -1991,7 +1986,14 @@ static bool ShouldSwitchMenuBarOnMouseMove() {
     }
     HWND hwndTb = gMenuBarPopupNav.win->hwndMenuToolbar;
 
-    int cmd = MenuBarButtonAt(hwndTb, HwndGetCursorPos(hwndTb));
+    // Replacing a popup can generate WM_MOUSEMOVE under a stationary
+    // pointer. Don't let it undo the keyboard selection (#6824).
+    Point pt = HwndGetCursorPos(hwndTb);
+    if (pt == gMenuBarPopupNav.lastMousePos) {
+        return false;
+    }
+    gMenuBarPopupNav.lastMousePos = pt;
+    int cmd = MenuBarButtonAt(hwndTb, pt);
     if (!cmd || cmd - kMenuBarCmdFirst == gMenuBarPopupNav.nextMenuIdx) {
         return false;
     }
@@ -2306,6 +2308,7 @@ bool HandleMenuBarCommand(MainWindow* win, int cmdId, bool fromKeyboard) {
         gMenuBarPopupNav.rootMenu = subMenu;
         gMenuBarPopupNav.currentMenu = subMenu;
         gMenuBarPopupNav.currentFlags = 0;
+        gMenuBarPopupNav.lastMousePos = HwndGetCursorPos(win->hwndMenuToolbar);
         gMenuBarPopupNav.nextMenuIdx = menuIdx;
 
         if (fromKeyboard) {

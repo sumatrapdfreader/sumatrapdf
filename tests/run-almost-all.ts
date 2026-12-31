@@ -451,6 +451,7 @@ import { testit as issue6752 } from "./issue-6752.ts";
 import { testit as issue6809 } from "./issue-6809.ts";
 import { testit as issue6812 } from "./issue-6812.ts";
 import { testit as issue6823 } from "./issue-6823.ts";
+import { testit as issue6824 } from "./issue-6824.ts";
 import { testit as issue6754 } from "./issue-6754.ts";
 import { testit as issue6757 } from "./issue-6757.ts";
 import { testit as findHistoryAltDown } from "./find-history-alt-down.ts";
@@ -1592,6 +1593,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6809", issue6809],
   ["issue-6812", issue6812],
   ["issue-6823", issue6823],
+  ["issue-6824", issue6824],
   ["issue-6754", issue6754],
   ["issue-6757", issue6757],
   ["insert-image-reload", insertImageReload],
