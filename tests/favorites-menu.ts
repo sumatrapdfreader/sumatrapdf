@@ -1,5 +1,5 @@
 // The favorites in the Favorites menu are CmdFavorite commands carrying the
-// file path and the page as arguments: each entry needs its own id, the id must
+// file path and favorite identity as arguments: each entry needs its own id, the id must
 // survive a menu rebuild, and invoking it must go to that page.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ function collectIds(menu: bigint, names: string[], ids: number[]): void {
   }
 }
 
-async function favoritesMenuIds(
+export async function favoritesMenuIds(
   frame: number,
   names: string[],
   client: { request: (cmd: ControlCommand, args: (string | number)[]) => Promise<unknown[]> },

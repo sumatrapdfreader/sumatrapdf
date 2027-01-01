@@ -1164,7 +1164,7 @@ static void ScrollVertical(MainWindow* win, ScrollMsg msg, int nTrackPos, int li
                 break;
         }
         if (targetPage != ctrl->CurrentPageNo()) {
-            ctrl->GoToPage(targetPage, true);
+            dm->ScrollToPage(targetPage);
         }
         if (scrollDown || scrollUp) {
             OnDocumentVerticalScrollIntent(win, scrollDown);
@@ -1401,11 +1401,7 @@ static void WheelTurnPage(MainWindow* win, int dir) {
     if (dir == 0) {
         return;
     }
-    if (dir > 0) {
-        win->ctrl->GoToPrevPage();
-    } else {
-        win->ctrl->GoToNextPage();
-    }
+    win->ctrl->ScrollToAdjacentPage(dir < 0, ScrollPageTurn::WholePage);
     win->wheelAccumDelta = 0;
 }
 
@@ -1723,14 +1719,7 @@ static void CanvasOnMouseWheel(MainWindow* win, int delta, bool isCtrl, bool isS
         win->wheelAccumDelta = 0;
         return;
     }
-    if (delta > 0) {
-        win->ctrl->GoToPrevPage(true);
-    } else if (dm) {
-        // this page turn continues a scroll, so start the new page at its top
-        dm->GoToNextPage(false);
-    } else {
-        win->ctrl->GoToNextPage();
-    }
+    win->ctrl->ScrollToAdjacentPage(delta < 0, ScrollPageTurn::WheelEdge);
     win->wheelAccumDelta = 0;
     Ui(win)->wheelPageTurnTime = TimeGet();
     Ui(win)->wheelDidTurnPage = true;

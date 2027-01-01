@@ -112,6 +112,7 @@ TempStr DisplayModel::GetPropertyTemp(DocProp prop) {
 }
 
 void DisplayModel::GoToPage(int pageNo, bool addNavPoint) {
+    floatingFavoriteId = 0;
     GoToPage(pageNo, 0, addNavPoint);
 }
 
@@ -756,7 +757,7 @@ static int ColumnViewX(const Rect& viewPort, const Rect& s, int col, int margin)
 // Single page view shows the page first.
 void DisplayModel::ShowColumn(int pageNo, int col, bool top) {
     if (!IsContinuous(GetDisplayMode()) && pageNo != CurrentPageNo()) {
-        GoToPage(pageNo, false);
+        GoToPage(pageNo, 0);
     }
     Rect s = CvtToScreen(pageNo, ColumnRect(pageNo, col));
     int margin = DpiScale(kColumnMarginPx);
@@ -4090,6 +4091,7 @@ static void GetRememberedViewOffset(DisplayModel* dm, int pageNo, int* scrollXOu
    Returns true if advanced to the next page or false if couldn't advance
    (e.g. because already was at the last page) */
 bool DisplayModel::GoToNextPage() {
+    floatingFavoriteId = 0;
     return GoToNextPage(gSettings->rememberViewOffsetOnPageTurn);
 }
 
@@ -4184,6 +4186,7 @@ bool DisplayModel::IsAtDocumentEnd() const {
 }
 
 bool DisplayModel::GoToPrevPage(bool toBottom) {
+    floatingFavoriteId = 0;
     SyncWithEngineLayout();
     bool continuous = IsContinuous(GetDisplayMode());
     bool remember = !toBottom && gSettings->rememberViewOffsetOnPageTurn;
@@ -4410,6 +4413,9 @@ void DisplayModel::ScrollXTo(int xOff) {
     if (CurrentPageNo() != currPageNo) {
         cb->PageNoChanged(this, CurrentPageNo());
     }
+    if (floatingFavoriteId) {
+        cb->FavoriteScrolled(this);
+    }
     RepaintDisplay();
 }
 
@@ -4430,6 +4436,9 @@ static void FinishYScroll(DisplayModel* dm, int prevPageNo) {
     if (pageNo != prevPageNo) {
         dm->cb->PageNoChanged(dm, pageNo);
     }
+    if (dm->floatingFavoriteId) {
+        dm->cb->FavoriteScrolled(dm);
+    }
     dm->RepaintDisplay();
 }
 
@@ -4437,6 +4446,29 @@ void DisplayModel::ScrollYTo(int yOff) {
     int currPageNo = CurrentPageNo();
     viewPort.y = yOff;
     FinishYScroll(this, currPageNo);
+}
+
+// In single page view the scrollbar's thumb selects a page directly.
+void DisplayModel::ScrollToPage(int pageNo) {
+    int id = floatingFavoriteId;
+    GoToPage(pageNo, true);
+    floatingFavoriteId = id;
+    if (id) {
+        cb->FavoriteScrolled(this);
+    }
+}
+
+// Crossing a page boundary with the wheel is still a scroll. The same
+// page turn requested by a navigation command ends tracking.
+void DisplayModel::ScrollToAdjacentPage(bool forward, ScrollPageTurn turn) {
+    int id = floatingFavoriteId;
+    // A wheel notch past the bottom must start the new page at its top.
+    bool keepOffset = turn != ScrollPageTurn::WheelEdge && gSettings->rememberViewOffsetOnPageTurn;
+    bool moved = forward ? GoToNextPage(keepOffset) : GoToPrevPage(turn != ScrollPageTurn::WholePage);
+    floatingFavoriteId = id;
+    if (id && moved) {
+        cb->FavoriteScrolled(this);
+    }
 }
 
 /* Scroll the doc in y-axis by 'dy'. If 'changePage' is TRUE, automatically
@@ -4460,7 +4492,7 @@ void DisplayModel::ScrollYBy(int dy, bool changePage) {
     if (!IsContinuous(GetDisplayMode()) && changePage) {
         if ((dy < 0) && (0 == currYOff)) {
             if (startPage > 1) {
-                GoToPrevPage(true);
+                ScrollToAdjacentPage(false);
                 return;
             }
         }
@@ -4468,7 +4500,7 @@ void DisplayModel::ScrollYBy(int dy, bool changePage) {
         /* see if we have to change page when scrolling forward */
         if ((dy > 0) && (startPage < PageCount())) {
             if (viewPort.y + viewPort.dy >= canvasSize.dy) {
-                GoToNextPage();
+                ScrollToAdjacentPage(true);
                 return;
             }
         }
@@ -4906,6 +4938,7 @@ bool DisplayModel::ShowResultRectToScreen(Vec<TextSel>* res) {
 }
 
 bool DisplayModel::ScrollScreenToRect(int pageNo, Rect rec) {
+    floatingFavoriteId = 0;
     // don't scroll if the whole result is already visible
     if (Rect(Point(), viewPort.Size()).Intersect(rec) == rec) {
         return false;
@@ -5123,6 +5156,7 @@ constexpr int kMaxNavHistoryLen = 50;
    With rememberZoom the entry also carries the current zoom, so navigating back
    to it undoes a zoom change as well as the scrolling (Zoom To Selection). */
 void DisplayModel::AddNavPoint(bool rememberZoom) {
+    floatingFavoriteId = 0;
     ScrollState ss = GetScrollState();
     if (rememberZoom) {
         ss.zoom = zoomVirtual;
@@ -5159,6 +5193,7 @@ void DisplayModel::Navigate(int dir) {
     if (!CanNavigate(dir)) {
         return;
     }
+    floatingFavoriteId = 0;
     // update the current history entry, keeping the zoom it was recorded with
     ScrollState ss = GetScrollState();
     if (navHistoryIdx < len(navHistory)) {
@@ -5196,6 +5231,7 @@ bool DisplayModel::ShouldCacheRendering(int /*pageNo*/) const {
 }
 
 void DisplayModel::ScrollTo(int pageNo, RectF rect, float zoom) {
+    floatingFavoriteId = 0;
     // the caller may have picked pageNo before a chapter laid out and shifted
     // the flat numbering; resync first and bail if pageNo no longer exists
     SyncWithEngineLayout();

@@ -8,10 +8,10 @@ table of contents)).
 
 We can have multiple favorites per file.
 
-A favorite is identified by a (mandatory) page number, an optional name
-(provided by the user), an optional page label (from EngineBase::GetPageLabel),
-and the scroll position on that page (so jumping back lands where you were,
-not only at the top).
+A favorite stores a page number, an optional name and page label, and
+the scroll position on that page. Several favorites can share a position.
+A floating favorite follows scrolling after a jump to it or a manual
+position update. Only its position and floating flag persist, not activation.
 
 Favorites do not remember presentation settings like zoom or viewing mode -
 they are for navigation only. Presentation settings are remembered on a
@@ -20,6 +20,7 @@ per-file basis in FileHistory.
 
 struct WindowTab;
 struct DocController;
+struct DisplayModel;
 struct MainWindow;
 struct MenuModel;
 struct CustomCommand;
@@ -124,6 +125,12 @@ enum class FavMove {
 
 void BuildFavEditRows(Vec<FavEditRow>& rows);
 TempStr FavEditRowTextTemp(const FavEditRow& row);
+int FavoriteId(Favorite* fav);
+Favorite* FindFavoriteById(FileState* fs, int id);
+bool CanUpdateFavorite(MainWindow* win, FileState* fs, Favorite* fav);
+void UpdateFavoritePosition(MainWindow* win, FileState* fs, Favorite* fav);
+void SetFavoriteFloating(FileState* fs, Favorite* fav, bool floating);
+void UpdateFloatingFavorite(DisplayModel* dm);
 void RenameFavorite(FileState* fs, Favorite* fav, Str name);
 bool CanMoveFavorite(FileState* fs, Favorite* fav, FavMove dir);
 void MoveFavorite(FileState* fs, Favorite* fav, FavMove dir);
@@ -132,20 +139,19 @@ void MoveFavorite(FileState* fs, Favorite* fav, FavMove dir);
 
 struct FavMenuEntry {
     Str filePath;
-    Str pageNo;
+    int favoriteId;
     int cmdId;
 };
 
 struct GoToFavoritePageData {
     MainWindow* win;
-    Str pageNo; // owned
-    PointF scrollPos;
+    int favoriteId;
 };
 
 FileState* GetByFavorite(Favorite* fn);
 FileState* GetFavByFilePath(Str filePath);
 PointF CurrentFavoriteScrollPos(MainWindow* win, int pageNo);
-void ApplyFavoriteView(MainWindow* win, Str pageNoStr, PointF scrollPos, bool addNavPt);
+bool ApplyFavoriteView(MainWindow* win, Str pageNoStr, PointF scrollPos, bool addNavPt);
 void AddOrReplaceFav(Str filePath, Str storedPagePos, Str name, Str pageLabel, PointF scrollPos, Location loc);
 void RemoveAllFavForFile(Str filePath);
 TempStr FavCompactReadableNameTemp(FileState* fav, Favorite* fn, bool isCurrent = false);
@@ -153,7 +159,7 @@ void SetFavCmdIds(Vec<FavMenuEntry>& favs);
 void GetSortedFilePaths(StrVec& filePathsSortedOut, FileState* toIgnore = nullptr);
 void GoToFavoritePage(GoToFavoritePageData* d);
 // implemented by each app
-void GoToFavoritePage(MainWindow* win, Str pageNo, PointF scrollPos);
+void GoToFavoritePage(MainWindow* win, Favorite* fav);
 FavTreeModel* BuildFavTreeModel(MainWindow* win, Str filter);
 TocItem* TocItemForPageNo(TocItem* item, int pageNo);
 void RememberFavTreeExpansionStateForAllWindows();

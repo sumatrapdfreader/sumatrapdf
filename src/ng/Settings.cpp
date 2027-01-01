@@ -880,19 +880,21 @@ static const FieldInfo gFavoriteFields[] = {
     {offsetof(Favorite, pageNo), SettingType::String, (intptr_t)"1"},
     {offsetof(Favorite, pageLabel), SettingType::String, 0},
     {offsetof(Favorite, scrollPos), SettingType::Compact, (intptr_t)&gPointFInfo},
+    {offsetof(Favorite, floating), SettingType::Bool, false},
     {offsetof(Favorite, isTemporary), SettingType::Bool, false, true},
 };
 const StructInfo gFavoriteInfo = {
     sizeof(Favorite),
     (u16)dimof(gFavoriteFields),
     gFavoriteFields,
-    "Name\0PageNo\0PageLabel\0ScrollPos\0IsTemporary",
+    "Name\0PageNo\0PageLabel\0ScrollPos\0Floating\0IsTemporary",
     "name of this favorite as shown in the menu\0Bookmarked page number, or bm:<bookmark> for a location in a book "
     "with chapters.\0label for this page (only present if logical and physical page numbers are not the "
-    "same)\0position on the page when the favorite was added (document units; -1 if not stored)\0If true, this "
-    "favorite lasts only for the current session.",
+    "same)\0position on the page when the favorite was added (document units; -1 if not stored)\0follow scrolling "
+    "after selecting this favorite or updating its position\0If true, this favorite lasts only for the current "
+    "session.",
     true};
-static_assert(dimof(gFavoriteFields) == 5);
+static_assert(dimof(gFavoriteFields) == 6);
 
 static const FieldInfo gFileEBookUIFields[] = {
     {offsetof(FileEBookUI, fontName), SettingType::String, (intptr_t)""},

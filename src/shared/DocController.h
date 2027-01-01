@@ -49,6 +49,7 @@ struct DocControllerCallback {
     // DisplayModel //
     virtual void Repaint() = 0;
     virtual void UpdateScrollbars(DisplayModel* dm, Size canvas) = 0;
+    virtual void FavoriteScrolled(DisplayModel*) {}
     virtual void RequestRendering(DisplayModel* dm, int pageNo) = 0;
     // start (or continue) chained predictive rendering anchored to originPageNo
     virtual void RequestPredictiveRendering(DisplayModel* dm, int originPageNo, const int* pages, int nPages) = 0;
@@ -80,6 +81,12 @@ struct DocControllerCallback {
 
 struct DocController;
 extern Func1<DocController*> gOnDocControllerDestroyed;
+
+enum class ScrollPageTurn {
+    Normal,
+    WheelEdge,
+    WholePage
+};
 
 struct DocController {
     DocControllerCallback* cb;
@@ -168,6 +175,13 @@ struct DocController {
         }
         GoToPage(CurrentPageNo() - 1, false);
         return true;
+    }
+    virtual void ScrollToAdjacentPage(bool forward, ScrollPageTurn turn = ScrollPageTurn::Normal) {
+        if (forward) {
+            GoToNextPage();
+        } else {
+            GoToPrevPage(turn != ScrollPageTurn::WholePage);
+        }
     }
     virtual bool GoToFirstPage() {
         if (CurrentPageNo() == 1) {

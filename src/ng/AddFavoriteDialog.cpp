@@ -60,6 +60,8 @@ struct AddFavoriteView {
     static void OnRenameInput(AddFavoriteView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnRowClick(AddFavoriteView* self, gp::Ctx* cx, const gp::ClickEvent* ev, int64_t idx);
     static void OnScroll(AddFavoriteView* self, gp::Ctx* cx, const gp::ScrollEvent* ev);
+    static void OnFloating(AddFavoriteView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnUpdate(AddFavoriteView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnRename(AddFavoriteView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnDelete(AddFavoriteView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnMoveUp(AddFavoriteView* self, gp::Ctx* cx, const gp::ClickEvent*);
@@ -249,6 +251,26 @@ void AddFavoriteView::OnScroll(AddFavoriteView*, gp::Ctx* cx, const gp::ScrollEv
     AppShellInvalidate(gAddFav.win);
 }
 
+void AddFavoriteView::OnFloating(AddFavoriteView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    FavEditRow* row = SelectedRow();
+    if (row && row->fav) {
+        Favorite* fav = row->fav;
+        SetFavoriteFloating(row->fs, fav, !fav->floating);
+        ReloadRows(fav);
+        gp::Notify(cx);
+    }
+}
+
+void AddFavoriteView::OnUpdate(AddFavoriteView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    FavEditRow* row = SelectedRow();
+    if (row && row->fav) {
+        Favorite* fav = row->fav;
+        UpdateFavoritePosition(gAddFav.win, row->fs, fav);
+        ReloadRows(fav);
+        gp::Notify(cx);
+    }
+}
+
 void AddFavoriteView::OnRename(AddFavoriteView*, gp::Ctx* cx, const gp::ClickEvent*) {
     RenameSelected();
     gp::Notify(cx);
@@ -391,6 +413,15 @@ gp::El* AddFavoriteDialogBuild(MainWindow* win, gp::Ctx* cx) {
     nameRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(field));
     nameRow->Child(FavButton(cx, StrL("addfav-btn-rename"), Tr("Rename"), &AddFavoriteView::OnRename, fav));
     col->Child(DlgSection(cx)->Child(nameRow));
+
+    gp::El* position =
+        gp::Div(cx->a)->FlexRow()->ItemsCenter()->W(gp::kFill)->Shrink0()->PadX(kToolDlgPadDx)->Gap(kToolDlgGapDx);
+    position->Child(FavButton(cx, StrL("addfav-btn-update"), Tr("Update Position"), &AddFavoriteView::OnUpdate,
+                              CanUpdateFavorite(gAddFav.win, fs, fav)));
+    position->Child(DlgCheck(cx, StrL("addfav-floating"), Tr("Floating"), fav && fav->floating,
+                             gp::ListenTo(gAddFavView, &AddFavoriteView::OnFloating), DlgCheckKind::Checkbox,
+                             !fav || fav->isTemporary));
+    col->Child(position);
 
     gp::El* actions = gp::Div(cx->a)->FlexRow()->ItemsCenter()->W(gp::kFill)->Shrink0()->PadX(kToolDlgPadDx);
     actions->Gap(kToolDlgGapDx);

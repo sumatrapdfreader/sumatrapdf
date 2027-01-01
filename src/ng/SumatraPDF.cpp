@@ -6977,13 +6977,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 for (int i = 0; i < n; i++) {
                     CanvasOnVScroll(win, cmdId == CmdScrollUp ? ScrollMsg::LineUp : ScrollMsg::LineDown);
                 }
-            } else if (cmdId == CmdScrollUp) {
-                // in single page view or fit content, scrolls by page
-                ctrl->GoToPrevPage(true);
-                OnDocumentVerticalScrollIntent(win, false);
             } else {
-                ctrl->GoToNextPage();
-                OnDocumentVerticalScrollIntent(win, true);
+                ctrl->ScrollToAdjacentPage(cmdId == CmdScrollDown);
+                OnDocumentVerticalScrollIntent(win, cmdId == CmdScrollDown);
             }
             break;
         }
@@ -6997,11 +6993,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             int currentPos = CanvasScrollPosV(win);
             CanvasOnVScroll(win, up ? ScrollMsg::HalfPageUp : ScrollMsg::HalfPageDown);
             if (CanvasScrollPosV(win) == currentPos) {
-                if (up) {
-                    ctrl->GoToPrevPage(true);
-                } else {
-                    ctrl->GoToNextPage();
-                }
+                ctrl->ScrollToAdjacentPage(!up);
                 OnDocumentVerticalScrollIntent(win, !up);
             }
             break;
@@ -7018,11 +7010,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 CanvasOnVScroll(win, up ? ScrollMsg::PageUp : ScrollMsg::PageDown);
             }
             if (CanvasScrollPosV(win) == currentPos) {
-                if (up) {
-                    ctrl->GoToPrevPage(true);
-                } else {
-                    ctrl->GoToNextPage();
-                }
+                ctrl->ScrollToAdjacentPage(!up);
                 OnDocumentVerticalScrollIntent(win, !up);
             }
             break;

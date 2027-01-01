@@ -35,6 +35,7 @@
 #include "Translations.h"
 #include "SumatraPDF.h"
 #include "Tabs.h"
+#include "Favorites.h"
 #include "ReadingAutoScroll.h"
 #include "ReadAloud.h"
 #include "AIChatTypes.h"
@@ -120,6 +121,7 @@ struct ControllerCallbackHandler : DocControllerCallback {
         ShowPageInfoIfWanted(win);
         AppShellInvalidate(win);
     }
+    void FavoriteScrolled(DisplayModel* dm) override { UpdateFloatingFavorite(dm); }
     void UpdateScrollbars(DisplayModel* dm, Size canvas) override { CanvasUpdateScrollbars(win, dm, canvas); }
     void RequestRendering(DisplayModel* dm, int pageNo) override {
         if (gRenderCache) {

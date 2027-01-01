@@ -1295,6 +1295,8 @@ const favorite: Field[] = [
   )
     .structName("PointF")
     .ver("3.7"),
+  field("Floating", Bool, false, "follow scrolling after selecting this favorite or updating its position").ver("3.7"),
+  field("RuntimeId", Int, 0, "identity for live menus, bookmarks and scrolling").notSaved(),
   // search-start mark ("/") from Find; session-only. Field is in metadata so
   // SerializeStruct can skip array elements with IsTemporary=true; the field
   // itself is never written (SettingsUtil) (issue #5862)

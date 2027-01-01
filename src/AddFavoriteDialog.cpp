@@ -71,6 +71,8 @@ struct AddFavoriteWnd : WindowBase {
     VirtListBox* listBox = nullptr;
     FavEditListModel* model = nullptr; // owned by listBox
     Edit* editRename = nullptr;
+    Checkbox* floating = nullptr;
+    VirtButton* btnUpdate = nullptr;
     VirtButton* btnRename = nullptr;
     VirtButton* btnDelete = nullptr;
     VirtButton* btnUp = nullptr;
@@ -84,6 +86,8 @@ struct AddFavoriteWnd : WindowBase {
     FavEditRow* SelectedRow();
     void Reload(Favorite* toSelect);
     void OnSelectionChanged();
+    void OnFloating();
+    void OnUpdate(VirtMouseEvent*);
     void OnRename(VirtMouseEvent* ev = nullptr);
     void OnDelete(VirtMouseEvent* ev = nullptr);
     void OnMoveUp(VirtMouseEvent* ev = nullptr);
@@ -150,10 +154,31 @@ void AddFavoriteWnd::OnSelectionChanged() {
     FileState* fs = row ? row->fs : nullptr;
     editRename->SetText(fav ? fav->name : Str{});
     editRename->SetIsEnabled(fav != nullptr);
+    floating->SetIsEnabled(fav && !fav->isTemporary);
+    floating->SetIsChecked(fav && fav->floating);
+    SetDlgButtonEnabled(btnUpdate, DlgButtonStyle::Ghost, CanUpdateFavorite(win, fs, fav));
     SetDlgButtonEnabled(btnRename, DlgButtonStyle::Ghost, fav != nullptr);
     SetDlgButtonEnabled(btnDelete, DlgButtonStyle::Ghost, fav != nullptr);
     SetDlgButtonEnabled(btnUp, DlgButtonStyle::Ghost, CanMoveFavorite(fs, fav, FavMove::Up));
     SetDlgButtonEnabled(btnDown, DlgButtonStyle::Ghost, CanMoveFavorite(fs, fav, FavMove::Down));
+}
+
+void AddFavoriteWnd::OnFloating() {
+    FavEditRow* row = SelectedRow();
+    if (row && row->fav && row->fav->floating != floating->IsChecked()) {
+        Favorite* fav = row->fav;
+        SetFavoriteFloating(row->fs, fav, floating->IsChecked());
+        Reload(fav);
+    }
+}
+
+void AddFavoriteWnd::OnUpdate(VirtMouseEvent*) {
+    FavEditRow* row = SelectedRow();
+    if (row && row->fav) {
+        Favorite* fav = row->fav;
+        UpdateFavoritePosition(win, row->fs, fav);
+        Reload(fav);
+    }
 }
 
 void AddFavoriteWnd::OnRename(VirtMouseEvent*) {
@@ -304,6 +329,16 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
         btnRename->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnRename>(this);
         row->AddChild(btnRename);
         vbox->AddChild(NewDlgSection(row));
+    }
+    {
+        HBox* row = NewDlgRow();
+        btnUpdate = NewFavButton(this, TrD("Update Position"), fontText);
+        btnUpdate->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnUpdate>(this);
+        row->AddChild(btnUpdate);
+        floating = NewDlgCheckbox(hwnd, TrD("Floating"), fontText, false);
+        floating->onStateChanged = MkMethod0<AddFavoriteWnd, &AddFavoriteWnd::OnFloating>(this);
+        row->AddChild(floating);
+        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
     }
     {
         HBox* row = NewDlgRow();

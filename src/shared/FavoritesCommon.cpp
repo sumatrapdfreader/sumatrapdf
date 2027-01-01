@@ -120,6 +120,47 @@ FileState* GetFavByFilePath(Str filePath) {
     return fs;
 }
 
+// Positions and names may coincide, and sorting can change the index. Never
+// retain a Favorite pointer in a controller or a posted navigation task.
+int FavoriteId(Favorite* fav) {
+    static int nextId = 0;
+    if (!fav->runtimeId) {
+        fav->runtimeId = ++nextId;
+    }
+    return fav->runtimeId;
+}
+
+Favorite* FindFavoriteById(FileState* fs, int id) {
+    if (fs && fs->favorites && id) {
+        for (Favorite* f : *fs->favorites) {
+            if (f->runtimeId == id) {
+                return f;
+            }
+        }
+    }
+    return nullptr;
+}
+
+static void StopTrackingFavorite(FileState* fs, int onlyId = 0) {
+    // A second view of this file must not keep writing to the old thread.
+    for (MainWindow* win : gWindows) {
+        for (int i = 0; i < win->TabCount(); i++) {
+            DisplayModel* other = win->GetTab(i)->AsFixed();
+            int id = other ? other->floatingFavoriteId : 0;
+            if (id && (onlyId ? id == onlyId : FindFavoriteById(fs, id) != nullptr)) {
+                other->floatingFavoriteId = 0;
+            }
+        }
+    }
+}
+
+static void ActivateFavorite(DisplayModel* dm, FileState* fs, int id) {
+    StopTrackingFavorite(fs);
+    if (dm) {
+        dm->floatingFavoriteId = id;
+    }
+}
+
 PointF CurrentFavoriteScrollPos(MainWindow* win, int pageNo) {
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
     if (!dm) {
@@ -134,28 +175,26 @@ PointF CurrentFavoriteScrollPos(MainWindow* win, int pageNo) {
 
 // Restore the favorite's page and the stored position on it. addNavPt so
 // Navigate Back returns to wherever we jumped from.
-void ApplyFavoriteView(MainWindow* win, Str pageNoStr, PointF scrollPos, bool addNavPt) {
+bool ApplyFavoriteView(MainWindow* win, Str pageNoStr, PointF scrollPos, bool addNavPt) {
     if (!win || !win->IsDocLoaded() || !win->ctrl) {
-        return;
+        return false;
     }
     StoredPagePos pos = ParseStoredPagePos(pageNoStr);
-    if (pos.bookmark) {
-        Location loc = win->ctrl->LookupBookmark(pos.bookmark);
-        if (loc.IsValid()) {
-            win->ctrl->GoToLocation(loc, addNavPt);
-            return;
-        }
-    }
-    if (win->ctrl->HasChapters()) {
-        Location loc = LocationFromFlatPageNo(win->ctrl, pos.pageNo);
-        if (loc.IsValid()) {
-            win->ctrl->GoToLocation(loc, addNavPt);
-            return;
-        }
-    }
     int pageNo = pos.pageNo;
+    if (pos.bookmark || win->ctrl->HasChapters()) {
+        Location loc =
+            pos.bookmark ? win->ctrl->LookupBookmark(pos.bookmark) : LocationFromFlatPageNo(win->ctrl, pageNo);
+        if (!loc.IsValid()) {
+            return false;
+        }
+        if (!win->AsFixed() || (scrollPos.x == -1 && scrollPos.y == -1)) {
+            win->ctrl->GoToLocation(loc, addNavPt);
+            return true;
+        }
+        pageNo = win->ctrl->PageNoFromLocation(loc);
+    }
     if (!win->ctrl->ValidPageNo(pageNo)) {
-        return;
+        return false;
     }
     DisplayModel* dm = win->AsFixed();
     if (dm) {
@@ -163,16 +202,21 @@ void ApplyFavoriteView(MainWindow* win, Str pageNoStr, PointF scrollPos, bool ad
             dm->AddNavPoint();
         }
         dm->SetScrollState(ScrollState(pageNo, scrollPos.x, scrollPos.y));
-        return;
+        return true;
     }
     win->ctrl->GoToPage(pageNo, addNavPt);
+    return true;
 }
 
 void JumpToFavorite(MainWindow* win, Favorite* fav) {
     if (!win || !fav) {
         return;
     }
-    ApplyFavoriteView(win, fav->pageNo, fav->scrollPos, true);
+    FileState* fs = GetByFavorite(fav);
+    int id = fav->floating ? FavoriteId(fav) : 0;
+    if (ApplyFavoriteView(win, fav->pageNo, fav->scrollPos, true)) {
+        ActivateFavorite(win->AsFixed(), fs, id);
+    }
     win->Focus();
 }
 
@@ -283,7 +327,7 @@ static Favorite* FindByPage(FileState* ds, Str storedPagePos, Location loc = kIn
     if (pageLabel) {
         for (int i = 0; i < n; i++) {
             auto* fav = (*favs)[i];
-            if (str::Eq(fav->pageLabel, pageLabel)) {
+            if (!fav->floating && str::Eq(fav->pageLabel, pageLabel)) {
                 return fav;
             }
         }
@@ -291,6 +335,9 @@ static Favorite* FindByPage(FileState* ds, Str storedPagePos, Location loc = kIn
     StoredPagePos pos = ParseStoredPagePos(storedPagePos);
     for (int i = 0; i < n; i++) {
         auto* fav = (*favs)[i];
+        if (fav->floating) {
+            continue;
+        }
         StoredPagePos favPos = ParseStoredPagePos(fav->pageNo);
         if (favPos.bookmark && loc.IsValid()) {
             if (BookmarkLocationHint(favPos.bookmark) == loc) {
@@ -420,6 +467,73 @@ static void FavoritesEdited() {
     RememberFavTreeExpansionStateForAllWindows();
     UpdateFavoritesTreeForAllWindows();
     ScheduleSaveSettings();
+}
+
+bool CanUpdateFavorite(MainWindow* win, FileState* fs, Favorite* fav) {
+    return win && fav && !fav->isTemporary && fs && IsMainWindowValidAndNotClosing(win) && win->ctrl &&
+           GetFavByFilePath(win->ctrl->GetFilePath()) == fs;
+}
+
+// Return whether the visible page label/order needs refreshing. Preserve
+// the precise offset even if the first page is only partially visible.
+static bool StoreFavoritePosition(DocController* ctrl, Favorite* fav, const ScrollState& ss) {
+    fav->scrollPos = PointF((float)ss.x, (float)ss.y);
+    TempStr page = StoredPagePosForPageTemp(ctrl, ss.page);
+    if (str::Eq(fav->pageNo, page)) {
+        return false;
+    }
+    str::ReplaceWithCopy(&fav->pageNo, page);
+    Str label;
+    if (!ctrl->HasChapters()) {
+        label = ctrl->GetPageLabelTemp(ss.page);
+        if (str::Eq(label, fmt("%d", ss.page))) {
+            label = {};
+        }
+    }
+    str::ReplaceWithCopy(&fav->pageLabel, label);
+    return true;
+}
+
+void UpdateFavoritePosition(MainWindow* win, FileState* fs, Favorite* fav) {
+    if (!CanUpdateFavorite(win, fs, fav)) {
+        return;
+    }
+    DisplayModel* dm = win->AsFixed();
+    ScrollState ss = dm ? dm->GetScrollState() : ScrollState(win->ctrl->CurrentPageNo(), -1, -1);
+    StoreFavoritePosition(win->ctrl, fav, ss);
+    if (fav->floating) {
+        ActivateFavorite(dm, fs, FavoriteId(fav));
+    }
+    SortFileFavorites(fs);
+    FavoritesEdited();
+}
+
+void SetFavoriteFloating(FileState* fs, Favorite* fav, bool floating) {
+    if (!fs || !fav || fav->isTemporary || fav->floating == floating) {
+        return;
+    }
+    fav->floating = floating;
+    // Invalidate any previous activation, including a toggle off and on
+    // without an intervening scroll.
+    if (!floating && fav->runtimeId) {
+        StopTrackingFavorite(fs, fav->runtimeId);
+    }
+    FavoritesEdited();
+}
+
+void UpdateFloatingFavorite(DisplayModel* dm) {
+    FileState* fs = GetFavByFilePath(dm->GetFilePath());
+    Favorite* fav = FindFavoriteById(fs, dm->floatingFavoriteId);
+    if (!fav || !fav->floating) {
+        dm->floatingFavoriteId = 0;
+        return;
+    }
+    // Same-page scrolls need no tree rebuild or settings write per tick.
+    // The new offset is part of the next regular settings save.
+    if (StoreFavoritePosition(dm, fav, dm->GetScrollState())) {
+        SortFileFavorites(fs);
+        uitask::Post(MkFunc0Void(FavoritesEdited), "FloatingFavoritePageChanged");
+    }
 }
 
 // an empty name shows the page instead
@@ -616,7 +730,7 @@ bool HasFavorites() {
 
 // caller has to free() the result
 // shared with CommandPalette.cpp (favorites mode)
-TempStr FavReadableNameTemp(Favorite* fn) {
+static TempStr FavLabelTemp(Favorite* fn) {
     StoredPagePos pos = ParseStoredPagePos(fn->pageNo);
     bool isChaptered = len(pos.bookmark) > 0;
     bool showChapter = isChaptered && gSettings && gSettings->showChaptersInEbooks;
@@ -651,7 +765,11 @@ TempStr FavReadableNameTemp(Favorite* fn) {
     return fmt(Tr("Page %s").s, label);
 }
 
-// caller has to free() the result
+TempStr FavReadableNameTemp(Favorite* fn) {
+    TempStr label = FavLabelTemp(fn);
+    return fn->floating ? fmt("%s · %s", Tr("Floating"), label) : label;
+}
+
 TempStr FavCompactReadableNameTemp(FileState* fav, Favorite* fn, bool isCurrent) {
     TempStr rn = FavReadableNameTemp(fn);
     if (isCurrent) {
@@ -671,18 +789,18 @@ static TempStr FavTreeCompactReadableNameTemp(FileState* fav, Favorite* fn) {
     return fmt("%s : %s", fp, rn);
 }
 
-// A favorite in the menu is a CmdFavorite command carrying the file path and the
-// page as arguments. Custom commands live until the settings are re-read, so reuse
-// the one already made for a favorite instead of making one per menu rebuild.
-// One pass over the commands serves all the entries.
+// A generated menu command follows an identity even after a move. User
+// commands with an explicit page continue to resolve by page.
+static const Str kFavoriteIdArg = StrL("favoriteId");
+
 void SetFavCmdIds(Vec<FavMenuEntry>& favs) {
     Vec<CustomCommand*> cmds;
     GetCommandsWithOrigId(cmds, CmdFavorite);
     for (CustomCommand* cmd : cmds) {
         Str filePath = GetCommandStringArg(cmd, kCmdArgFilePath, {});
-        Str pageNo = GetCommandStringArg(cmd, kCmdArgPage, {});
+        int id = ParseInt(GetCommandStringArg(cmd, kFavoriteIdArg, {}));
         for (FavMenuEntry& fe : favs) {
-            if (fe.cmdId == 0 && str::EqI(filePath, fe.filePath) && str::Eq(pageNo, fe.pageNo)) {
+            if (fe.cmdId == 0 && str::EqI(filePath, fe.filePath) && id == fe.favoriteId) {
                 fe.cmdId = cmd->id;
                 break;
             }
@@ -694,7 +812,7 @@ void SetFavCmdIds(Vec<FavMenuEntry>& favs) {
             continue;
         }
         CommandArg* args = NewStringArg(kCmdArgFilePath, fe.filePath);
-        args->next = NewStringArg(kCmdArgPage, fe.pageNo);
+        args->next = NewStringArg(kFavoriteIdArg, fmt("%d", fe.favoriteId));
         fe.cmdId = CreateCustomCommand(StrL("CmdFavorite"), CmdFavorite, args)->id;
     }
 }
@@ -739,12 +857,16 @@ WindowTab* FindFavoritesTab(MainWindow* win) {
 }
 
 void GoToFavoritePage(GoToFavoritePageData* d) {
-    GoToFavoritePage(d->win, d->pageNo, d->scrollPos);
-    str::Free(d->pageNo);
+    MainWindow* win = d->win;
+    if (IsMainWindowValidAndNotClosing(win) && win->ctrl) {
+        FileState* fs = GetFavByFilePath(win->ctrl->GetFilePath());
+        if (Favorite* fav = FindFavoriteById(fs, d->favoriteId)) {
+            GoToFavoritePage(win, fav);
+        }
+    }
     delete d;
 }
 
-// a favorite in the Favorites menu carries its file path and page as arguments
 void GoToFavoriteByCmd(MainWindow* win, CustomCommand* cmd) {
     Str filePath = GetCommandStringArg(cmd, kCmdArgFilePath, {});
     Str pageNo = GetCommandStringArg(cmd, kCmdArgPage, {});
@@ -752,8 +874,9 @@ void GoToFavoriteByCmd(MainWindow* win, CustomCommand* cmd) {
     if (!fs) {
         return;
     }
+    int id = ParseInt(GetCommandStringArg(cmd, kFavoriteIdArg, {}));
     for (Favorite* fn : *fs->favorites) {
-        if (str::Eq(fn->pageNo, pageNo)) {
+        if (id ? fn->runtimeId == id : str::Eq(fn->pageNo, pageNo)) {
             GoToFavorite(win, fs, fn);
             return;
         }
@@ -987,44 +1110,30 @@ void GoToFavorite(MainWindow* win, FileState* fs, Favorite* fav) {
         return;
     }
 
+    int id = FavoriteId(fav);
     Str fp = fs->filePath;
-    MainWindow* existingWin = FindMainWindowByFile(fp, true);
-    if (existingWin) {
-        auto* data = new GoToFavoritePageData;
-        data->pageNo = str::Dup(fav->pageNo);
-        data->scrollPos = fav->scrollPos;
-        data->win = existingWin;
-        auto fn = MkFunc0<GoToFavoritePageData>(GoToFavoritePage, data);
-        uitask::Post(fn, "TaskGoToFavorite");
-        return;
+    MainWindow* target =
+        win && win->ctrl && GetFavByFilePath(win->ctrl->GetFilePath()) == fs ? win : FindMainWindowByFile(fp, true);
+    if (!target) {
+        if (!CanAccessDisk()) {
+            return;
+        }
+        // Open directly at the saved view where possible. Floating entries
+        // still need the explicit activation once the controller is ready.
+        bool restore = !fs->useDefaultState && gSettings->rememberStatePerDocument;
+        bool floating = fav->floating;
+        if (restore) {
+            str::ReplaceWithCopy(&fs->pageNo, fav->pageNo);
+            fs->scrollPos = fav->scrollPos;
+        }
+        target = LoadDocument(win, fp);
+        if (!target || (restore && !floating)) {
+            return;
+        }
     }
-
-    if (!CanAccessDisk()) {
-        return;
-    }
-
-    // When loading a new document, go directly to selected page instead of
-    // first showing last seen page stored in file history
-    // A hacky solution because I don't want to add even more parameters to
-    // LoadDocument() and LoadDocumentInto()
-    Str pageNo = fav->pageNo;
-    PointF scrollPos = fav->scrollPos;
-    FileState* ds = FileHistoryFindByPath(fs->filePath);
-    if (ds && !ds->useDefaultState && gSettings->rememberStatePerDocument) {
-        str::ReplaceWithCopy(&ds->pageNo, fav->pageNo);
-        ds->scrollPos = fav->scrollPos;
-        pageNo = {};
-    }
-
-    win = LoadDocument(win, fs->filePath);
-    if (win && pageNo) {
-        auto* data = new GoToFavoritePageData;
-        data->pageNo = str::Dup(pageNo);
-        data->scrollPos = scrollPos;
-        data->win = win;
-        auto fn = MkFunc0<GoToFavoritePageData>(GoToFavoritePage, data);
-        uitask::Post(fn, "TaskGoToFavorite2");
-    }
+    auto* data = new GoToFavoritePageData{target, id};
+    auto fn = MkFunc0<GoToFavoritePageData>(GoToFavoritePage, data);
+    uitask::Post(fn, "TaskGoToFavorite");
 }
 
 void AddFavoriteForPage(MainWindow* win, int pageNo) {
@@ -1104,7 +1213,11 @@ void RebuildFavMenu(MainWindow* win, MenuRef menu) {
         }
 
         if (isBookmarked) {
-            MenuSetEnabled(menu, CmdFavoriteAdd, false);
+            // Floating positions can coincide. Allow adding another mark here.
+            FileState* fs = GetFavByFilePath(ctrl->GetFilePath());
+            Location loc = ctrl->HasChapters() ? ctrl->LocationFromPageNo(pageNo) : kInvalidLocation;
+            bool canAdd = !FindByPage(fs, StoredPagePosForPageTemp(ctrl, pageNo), loc);
+            MenuSetEnabled(menu, CmdFavoriteAdd, canAdd);
             MenuSetText(menu, CmdFavoriteDel, delText);
         } else {
             MenuSetEnabled(menu, CmdFavoriteDel, false);

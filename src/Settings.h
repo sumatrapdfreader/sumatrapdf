@@ -254,6 +254,11 @@ struct Favorite {
     // position on the page when the favorite was added (document units; -1
     // if not stored)
     PointF scrollPos;
+    // follow scrolling after selecting this favorite or updating its
+    // position
+    bool floating;
+    // identity for live menus, bookmarks and scrolling
+    int runtimeId;
     // If true, this favorite lasts only for the current session.
     bool isTemporary;
 };

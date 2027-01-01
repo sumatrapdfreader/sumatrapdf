@@ -19,6 +19,7 @@ import {
   isWindowVisible,
   packCoords,
   postMessage,
+  sendMessage,
   sendText,
   sleep,
   VK_DOWN,
@@ -139,6 +140,16 @@ export function origDriver(client: ControlClient, frame: number, pid: number, di
     async click(label) {
       const btn = (await virt()).find((r) => r.text === label)?.rect;
       if (!btn) {
+        // The native Floating checkbox is a child HWND.
+        let checkbox = 0;
+        enumChildWindows(dlg, (h) => {
+          if (getClassName(h) === "Button" && getWindowText(h) === label) checkbox = h;
+          return true;
+        });
+        if (checkbox) {
+          sendMessage(checkbox, 0x00f5 /* BM_CLICK */, 0, 0);
+          return;
+        }
         throw new Error(`edit-favorites: no '${label}' button`);
       }
       clickDlg(dlg, btn.x + (btn.dx >> 1), btn.y + (btn.dy >> 1));

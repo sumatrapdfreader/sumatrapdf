@@ -249,6 +249,10 @@ struct DisplayModel : DocController {
     void ScrollXBy(int dx);
     void ScrollYTo(int yOff);
     void ScrollYBy(int dy, bool changePage);
+    void ScrollToPage(int pageNo);
+    void ScrollToAdjacentPage(bool forward, ScrollPageTurn turn = ScrollPageTurn::Normal) override;
+    // Session-local identity, never a pointer into reloadable settings.
+    int floatingFavoriteId = 0;
     bool ScrollFollowsRotation() const;
     bool ContentScrollHorizontal() const;
     int ContentScrollSign() const;

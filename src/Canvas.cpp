@@ -656,7 +656,7 @@ static void OnVScroll(MainWindow* win, WPARAM wp) {
 
         // Navigate to the target page
         if (targetPage != ctrl->CurrentPageNo()) {
-            ctrl->GoToPage(targetPage, true);
+            dm->ScrollToPage(targetPage);
             ReadAloudOnUserViewChanged(win);
         }
         if (scrollDown || scrollUp) {
@@ -4051,11 +4051,7 @@ static void WheelTurnPage(MainWindow* win, int dir) {
     if (dir == 0) {
         return;
     }
-    if (dir > 0) {
-        win->ctrl->GoToPrevPage();
-    } else {
-        win->ctrl->GoToNextPage();
-    }
+    win->ctrl->ScrollToAdjacentPage(dir < 0, ScrollPageTurn::WholePage);
     StopSmoothScroll(win);
     win->wheelAccumDelta = 0;
     ReadAloudOnUserViewChanged(win);
@@ -4440,16 +4436,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         return 0;
     }
     // logf("  flip page: delta: %d, accumDelta: %d\n", (int)delta, (int)win->wheelAccumDelta);
-    if (delta > 0) {
-        win->ctrl->GoToPrevPage(true);
-    } else if (dm) {
-        // this page turn continues a scroll, so start the new page at its top
-        // even with RememberViewOffsetOnPageTurn on - we're at the bottom of the
-        // old page only because we scrolled there (see GoToNextPage(bool))
-        dm->GoToNextPage(false);
-    } else {
-        win->ctrl->GoToNextPage();
-    }
+    win->ctrl->ScrollToAdjacentPage(delta < 0, ScrollPageTurn::WheelEdge);
     StopSmoothScroll(win);
     win->wheelAccumDelta = 0;
     win->wheelPageTurnTime = TimeGet();

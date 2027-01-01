@@ -95,7 +95,7 @@ void AppendFavMenus(MenuRef m, Str currFilePath) {
         }
         for (int j = 0; j < len(*f->favorites) && j < kMaxFavMenus; j++) {
             Favorite* fn = (*f->favorites)[j];
-            VecAppend(favs, FavMenuEntry{filePath, fn->pageNo, 0});
+            VecAppend(favs, FavMenuEntry{filePath, FavoriteId(fn), 0});
         }
     }
     SetFavCmdIds(favs);
@@ -129,15 +129,8 @@ TempStr FavAddMenuTextTemp(Str addText) {
     return AppendAccelKeyToMenuStringTemp(addText, CmdFavoriteAdd);
 }
 
-void GoToFavoritePage(MainWindow* win, Str pageNo, PointF scrollPos) {
-    if (!IsMainWindowValidAndNotClosing(win)) {
-        return;
-    }
-    ApplyFavoriteView(win, pageNo, scrollPos, true);
-    // we might have been invoked by clicking on a tree view
-    // switch focus so that keyboard navigation works, which enables
-    // a fluid experience
-    win->Focus();
+void GoToFavoritePage(MainWindow* win, Favorite* fav) {
+    JumpToFavorite(win, fav);
 }
 
 void GoToFavForTreeItem(MainWindow* win, TreeItem ti) {

@@ -1117,6 +1117,7 @@ struct ControllerCallbackHandler : DocControllerCallback {
     void Repaint() override { ScheduleRepaint(win, 0); }
     void PageNoChanged(DocController* ctrl, int pageNo) override;
     void ZoomChanged(DocController* ctrl, float zoomVirtual) override;
+    void FavoriteScrolled(DisplayModel* dm) override { UpdateFloatingFavorite(dm); }
     void UpdateScrollbars(DisplayModel* dm, Size canvas) override;
     void RequestRendering(DisplayModel* dm, int pageNo) override;
     void RequestPredictiveRendering(DisplayModel* dm, int originPageNo, const int* pages, int nPages) override;
@@ -12099,7 +12100,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             int currentPos = PageScrollPos(win);
             SendMessageW(win->hwndCanvas, WM_VSCROLL, kSbHalfPageUp, 0);
             if (PageScrollPos(win) == currentPos) {
-                win->ctrl->GoToPrevPage(true);
+                win->ctrl->ScrollToAdjacentPage(false);
                 OnDocumentVerticalScrollIntent(win, false);
             }
             ReadAloudOnUserViewChanged(win);
@@ -12119,7 +12120,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 SendMessageW(win->hwndCanvas, WM_VSCROLL, SB_PAGEUP, 0);
             }
             if (PageScrollPos(win) == currentPos) {
-                win->ctrl->GoToPrevPage(true);
+                win->ctrl->ScrollToAdjacentPage(false);
                 OnDocumentVerticalScrollIntent(win, false);
             }
             ReadAloudOnUserViewChanged(win);
@@ -12142,11 +12143,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 }
             } else {
                 // in single page view or fit content, scrolls by page
-                if (cmdId == CmdScrollUp) {
-                    win->ctrl->GoToPrevPage(true);
-                } else {
-                    win->ctrl->GoToNextPage();
-                }
+                win->ctrl->ScrollToAdjacentPage(cmdId == CmdScrollDown);
                 // VSCROLL path already reports intent; page flips here need it
                 OnDocumentVerticalScrollIntent(win, cmdId == CmdScrollDown);
             }
@@ -12189,7 +12186,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             int currentPos = PageScrollPos(win);
             SendMessageW(win->hwndCanvas, WM_VSCROLL, kSbHalfPageDown, 0);
             if (PageScrollPos(win) == currentPos) {
-                win->ctrl->GoToNextPage();
+                win->ctrl->ScrollToAdjacentPage(true);
                 OnDocumentVerticalScrollIntent(win, true);
             }
             ReadAloudOnUserViewChanged(win);
@@ -12208,7 +12205,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 SendMessageW(win->hwndCanvas, WM_VSCROLL, SB_PAGEDOWN, 0);
             }
             if (PageScrollPos(win) == currentPos) {
-                win->ctrl->GoToNextPage();
+                win->ctrl->ScrollToAdjacentPage(true);
                 OnDocumentVerticalScrollIntent(win, true);
             }
             ReadAloudOnUserViewChanged(win);
