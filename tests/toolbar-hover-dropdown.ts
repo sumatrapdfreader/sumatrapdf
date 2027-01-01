@@ -15,20 +15,38 @@
 import { readFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
-import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
+import {
+  assemblePdf,
+  cmdId,
+  pollUntil,
+  runStandalone,
+  SLOW_BUILD_FACTOR,
+  tmpPath,
+  USE_NG,
+  writeAppdata,
+} from "./util.ts";
 import {
   captureWindowToPng,
   getWorkArea,
   clientToScreen,
+  enumWindows,
   findTopWindow,
+  getCursorPos,
+  getFocusedHwnd,
+  getWindowOwner,
+  getWindowPid,
   getWindowRect,
+  getWindowText,
+  isWindowAbove,
   isWindowVisible,
   readWindowDCRow,
   packCoords,
   sendMessage,
   setCursorPos,
   setProcessDpiAware,
+  setWindowPos,
   sleep,
+  SWP_NOSIZE,
   MK_RBUTTON,
   postMessage,
   WM_CLOSE,
@@ -859,6 +877,71 @@ async function checkViewDropdown(client: ControlClient, frame: number, pid: numb
   await client.request(ControlCommand.TestInvokeCommand, ["CmdSinglePageView"]);
 }
 
+// A hover over an exposed part of a background frame must leave the window
+// in front of it above both the frame and the drop-down (issue #6834).
+async function checkHoverZOrder(pdf: string) {
+  const cursor = getCursorPos();
+  for (const [mode, open, title, zoom, fit] of [
+    ["show", "CmdAdvancedSettings", "Advanced Settings", "CmdZoomIn", "CmdZoomFitWidthAndContinuous"],
+    ["overlay", "CmdOptions", "Settings", "CmdZoomOut", "CmdZoomFitPageAndSinglePage"],
+    ["show", "CmdNewWindow", "SumatraPDF", "CmdZoomOut", "CmdZoomFitWidthAndContinuous"],
+  ] as const) {
+    const appdata = writeAppdata(
+      "toolbar-hover-zorder",
+      `UiLanguage = en\nRestoreSession = false\nToolbar = ${mode}\n`,
+    );
+    const { proc, client, frame } = await launchControlled(["-appdata", appdata, "-window-pos", WINDOW_POS, pdf]);
+    try {
+      await client.waitForRenderIdle();
+      const pid = proc.pid!;
+      const toolbar = toolbarOf(frame);
+      const buttons = await mainButtons(client);
+      sendCommand(frame, cmdId(open));
+      const other = await pollUntil(
+        () => {
+          let found = 0;
+          enumWindows((h) => {
+            if (h !== frame && getWindowPid(h) === pid && isWindowVisible(h) && getWindowText(h) === title) {
+              found = h;
+              return false;
+            }
+            return true;
+          });
+          return found;
+        },
+        Boolean,
+        { error: `${open} did not open a window` },
+      );
+      // Leave the toolbar exposed and the two windows overlapping.
+      setWindowPos(other, 400, 270, 0, 0, SWP_NOSIZE);
+      await sleep(120);
+      const focus = getFocusedHwnd(other);
+      const checkOrder = (when: string) => {
+        if (!isWindowAbove(other, frame)) throw new Error(`${title} fell behind the frame ${when}`);
+        if (getFocusedHwnd(other) !== focus) throw new Error(`${title} lost focus ${when}`);
+      };
+      checkOrder("before hover");
+      for (const name of [zoom, fit]) {
+        const b = buttons.find((b) => b.cmd === cmdId(name) && !b.hidden && b.dx > 0);
+        if (!b) throw new Error(`Missing toolbar button ${name}`);
+        const menu = await hoverUntilMenu(client, toolbar, pid, b.x + (b.dx >> 1), b.y + (b.dy >> 1), name);
+        checkOrder(`while hovering over ${name}`);
+        if (getWindowOwner(menu) !== frame || !isWindowAbove(other, menu) || !isWindowAbove(menu, frame)) {
+          throw new Error(`${name} drop-down should be between ${title} and its owner frame`);
+        }
+        setCursorPos(150, 520);
+        sendMessage(toolbar, WM_MOUSELEAVE, 0, 0);
+        await waitMenu(client, pid, false, `${name} did not close`);
+        checkOrder(`after leaving ${name}`);
+      }
+    } finally {
+      client.close();
+      await killAndWait(proc);
+      setCursorPos(cursor.x, cursor.y);
+    }
+  }
+}
+
 export async function testit(): Promise<void> {
   setProcessDpiAware();
   const dir = tmpPath("toolbar-hover-dropdown");
@@ -866,6 +949,7 @@ export async function testit(): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const pdf = join(dir, "annots.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
+  if (!USE_NG) await checkHoverZOrder(pdf);
   const appdata = join(dir, "appdata");
   mkdirSync(appdata);
   writeFileSync(

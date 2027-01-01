@@ -1736,11 +1736,14 @@ static void OpenHoverDropdown(MainWindow* win, int cmdId) {
     tb->hoverCmdId = cmdId;
     tb->hoverPendingCmdId = 0;
     NoteHoverButtonMove(tb);
-    if (ev.viewPopup) {
-        SetWindowPos(ev.viewPopup->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    } else {
-        host->SetPos(r, true);
+    // Hovering over a background frame must leave other windows above it
+    // (#6834). Insert the popup just below the window above its owner.
+    HWND popup = ev.viewPopup ? ev.viewPopup->hwnd : host->native;
+    HWND insertAfter = GetWindow(win->hwndFrame, GW_HWNDPREV);
+    if (insertAfter == popup) {
+        insertAfter = GetWindow(popup, GW_HWNDPREV);
     }
+    SetWindowPos(popup, insertAfter, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
 
     tb->host->KillTimer(kOpenHoverDropdownTimerId);
     KeepHoverDropdownOpen(tb);

@@ -240,7 +240,14 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     col->AddChild(NewDlgSection(body));
     col->AddChild(NewDlgFooter(cancel, apply, help));
     layout = col;
-    SizeToLayout(this, layout, DpiScale(kConfigureViewDx), 0, win->hwndFrame);
+    int minDx = DpiScale(kConfigureViewDx);
+    if (dropdown) {
+        // The toolbar positions the drop-down. Centering it first would activate it.
+        LayoutAndSizeToContent(layout, minDx, 0, hwnd);
+        DoLayout();
+    } else {
+        SizeToLayout(this, layout, minDx, 0, win->hwndFrame);
+    }
     UpdateTheme();
     UpdateBoxes();
     if (!dropdown) {
