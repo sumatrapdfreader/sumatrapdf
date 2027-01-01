@@ -84,10 +84,35 @@ export async function testit(): Promise<void> {
       await request(client, ControlCommand.TestInvokeCommand, ["CmdRedo"]);
       await waitToc(client, outdented, "redo did not outdent B again");
 
+      // #6837: Add on a row inserts a sibling after its whole subtree.
+      // The destination is the current view, independent of the clicked row.
+      const add = async (after: string, title: string, want: string, cmd = "CmdAddPdfBookmark") => {
+        await request(client, ControlCommand.TestDocumentText, [title]);
+        await edit(client, after, cmd, want);
+      };
+      const sibling = lines("A|page=1", "  C|page=3", "New|page=1", "B|page=2", "D|page=4");
+      await add("A", "New", sibling);
+      await request(client, ControlCommand.TestInvokeCommand, ["CmdUndo"]);
+      await waitToc(client, outdented, "undo did not remove the sibling");
+      await request(client, ControlCommand.TestInvokeCommand, ["CmdRedo"]);
+      await waitToc(client, sibling, "redo did not restore the sibling");
+
+      const tail = lines("New|page=1", "B|page=2", "D|page=4");
+      const children = lines("A|page=1", "  C|page=3", "  Last|page=1");
+      await add("C", "Last", children + tail);
+      const middle = lines("A|page=1", "  C|page=3", "  Middle|page=1", "  Last|page=1");
+      await add("C", "Middle", middle + tail);
+      const added = middle + lines("  Child|page=1") + tail;
+      await add("A", "Child", added, "CmdAddPdfBookmarkChild");
+      await request(client, ControlCommand.TestDocumentText, ["End"]);
+      await request(client, ControlCommand.TestInvokeCommand, ["CmdAddPdfBookmark"]);
+      const final = added + lines("End|page=1");
+      await waitToc(client, final, "Add without a target should append at the root");
+
       await request(client, ControlCommand.TestInvokeCommand, ["CmdSaveAnnotations"]);
       await pollUntil(
         async () => request(client, ControlCommand.TestGetToc, [pdf]),
-        (toc) => toc.includes(outdented),
+        (toc) => toc.includes(final),
         { timeoutMs: 10_000 * SLOW_BUILD_FACTOR, error: (toc) => `pdf-bookmark-indent: not saved\n${toc}` },
       );
     },
