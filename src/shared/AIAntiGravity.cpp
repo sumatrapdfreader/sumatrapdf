@@ -99,10 +99,7 @@ static bool QueryAntiGravityModels(Str exePath, StrVec& models) {
 
 // agy keeps each conversation in ~/.gemini/antigravity-cli/brain/<id>/, its
 // steps in .system_generated/logs/transcript*.jsonl. The transcript doesn't
-// record the cwd, but every prompt we send starts with kAgyFilePrefix, so the
-// first one says which document (and so which folder) the conversation is about.
-static const Str kAgyFilePrefix = StrL("The user is currently reading the file: ");
-
+// record the cwd, so recover the document path from our first prompt.
 static TempStr AgyBrainRootTemp() {
     TempStr home = GetHomeDirTemp();
     if (len(home) == 0) {
@@ -134,28 +131,6 @@ static Str AgyUserRequest(Str content) {
     return content;
 }
 
-// splits our "<kAgyFilePrefix><path>\n\n<message>" prompt
-static bool AgySplitPrompt(Str prompt, Str* filePath, Str* message) {
-    if (!str::StartsWith(prompt, kAgyFilePrefix)) {
-        return false;
-    }
-    Str rest = Str(prompt.s + len(kAgyFilePrefix), len(prompt) - len(kAgyFilePrefix));
-    Str path;
-    Str msg;
-    if (!str::Cut(rest, StrL("\n"), &path, &msg)) {
-        path = rest;
-    }
-    str::TrimWsBoth(path);
-    str::TrimWsBoth(msg);
-    if (filePath) {
-        *filePath = path;
-    }
-    if (message) {
-        *message = msg;
-    }
-    return len(path) > 0;
-}
-
 // Turns a transcript into "U\t<text>", "A\t<text>", "T\t<tool>" and "E\t<error>"
 // entries, in order. User text has our file prefix removed.
 void AIChatParseAgyTranscript(Str data, StrVec& out) {
@@ -166,7 +141,7 @@ void AIChatParseAgyTranscript(Str data, StrVec& out) {
         if (str::Eq(type, StrL("USER_INPUT")) && str::Eq(source, StrL("USER_EXPLICIT"))) {
             Str text = AgyUserRequest(AIChatJsonStrTemp(line, StrL("content")));
             Str message;
-            if (AgySplitPrompt(text, nullptr, &message)) {
+            if (AIChatSplitPrompt(text, nullptr, &message)) {
                 text = message;
             }
             if (len(text) > 0) {
@@ -222,7 +197,7 @@ static TempStr AgyConversationMetaTemp(Str transcriptPath) {
         }
         Str filePath;
         Str message;
-        if (AgySplitPrompt(AgyUserRequest(AIChatJsonStrTemp(line, StrL("content"))), &filePath, &message)) {
+        if (AIChatSplitPrompt(AgyUserRequest(AIChatJsonStrTemp(line, StrL("content"))), &filePath, &message)) {
             meta = fmt("%s\n%s", filePath, len(message) > 0 ? message : StrL("(no description)"));
         }
         break;
@@ -373,7 +348,7 @@ struct AntiGravityProvider : AIChatProvider {
         Str autoApproveFlag = args.flag ? StrL("--dangerously-skip-permissions") : StrL("");
         // agy has no --append-system-prompt (or any system-prompt) flag, so fold
         // the file context into the user prompt itself.
-        TempStr prompt = fmt("%s%s\n\n%s", kAgyFilePrefix, args.filePath, args.escapedInput);
+        TempStr prompt = fmt("%s\n\n%s", AIChatFilePromptTemp(args.filePath), args.escapedInput);
         // agy ignores every flag that appears after -p/--print, so -p and the
         // prompt must come last, after --model/--effort/--output-format/--conversation.
         // Otherwise --output-format stream-json is dropped and agy prints plain

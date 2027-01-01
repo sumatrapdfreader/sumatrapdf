@@ -51,6 +51,40 @@
 
 #include "SumatraLog.h"
 
+static const Str kAIChatFilePrefix = StrL("The user is currently reading the file: ");
+const Str kAIChatCitations = StrL(
+    "When citing this document, use Markdown links like [p. 7](#page=7). "
+    "Use 1-based document page numbers, not printed labels. Only cite pages you used.");
+
+TempStr AIChatFilePromptTemp(Str filePath) {
+    return fmt("%s%s\n%s", kAIChatFilePrefix, filePath, kAIChatCitations);
+}
+
+// splits our "<kAIChatFilePrefix><path>\n[<citation instructions>]\n<message>" prompt
+bool AIChatSplitPrompt(Str prompt, Str* filePath, Str* message) {
+    if (!str::StartsWith(prompt, kAIChatFilePrefix)) {
+        return false;
+    }
+    Str rest = Str(prompt.s + len(kAIChatFilePrefix), len(prompt) - len(kAIChatFilePrefix));
+    Str path;
+    Str msg;
+    if (!str::Cut(rest, StrL("\n"), &path, &msg)) {
+        path = rest;
+    }
+    str::TrimWsBoth(path);
+    str::TrimWsBoth(msg);
+    if (str::TrimPrefix(msg, kAIChatCitations)) {
+        str::TrimWsBoth(msg);
+    }
+    if (filePath) {
+        *filePath = path;
+    }
+    if (message) {
+        *message = msg;
+    }
+    return len(path) > 0;
+}
+
 // Markdown links from an agent are untrusted. Decode once, before checking
 // the scheme, path and extension. Don't probe the file system while rendering.
 TempStr AIChatLocalPathTemp(Str href) {

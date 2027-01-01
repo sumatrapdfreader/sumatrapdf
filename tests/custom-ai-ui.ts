@@ -188,6 +188,8 @@ export async function testit(): Promise<void> {
           await idle();
           const messages = requests.at(-1)!.messages;
           const prompt = messages.at(-1)!.content;
+          if (prompt.includes("[p. 7](#page=7)") !== pages.length > 0)
+            throw new Error("Unexpected citation instructions: " + prompt);
           const markers = Array.from(prompt.matchAll(/\[Page (\d+)\]/g), (m) => Number(m[1]));
           if (String(markers) !== String(pages)) throw new Error("Unexpected context: " + prompt);
           for (const [i, word] of ["PageOneText", "PageTwoText", "PageThreeText"].entries()) {

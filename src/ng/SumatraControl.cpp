@@ -1966,7 +1966,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
 
         case ControlCmd::TestAIChatReplay: {
             int exitCode = 0;
-            Str res = AIChatTestReplayResultTemp(StringArg(req, 0), StringArg(req, 1), &exitCode);
+            Str res = AIChatTestReplayResultTemp(StringArg(req, 0), StringArg(req, 1), StringArg(req, 2), &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

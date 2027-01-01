@@ -833,6 +833,13 @@ static void AIChatProviderTest() {
         utassert(str::Contains(line, StrL(" --resume ")) == !isNew);
     }
 
+    Str path;
+    Str message;
+    TempStr prompt = fmt("%s\n\n%s", AIChatFilePromptTemp(args.filePath), args.escapedInput);
+    utassert(str::Contains(prompt, StrL("[p. 7](#page=7)")));
+    utassert(AIChatSplitPrompt(prompt, &path, &message));
+    utassert(str::Eq(path, args.filePath) && str::Eq(message, args.escapedInput));
+
     // Claude reports a missing resume target only in "errors"
     Str gone = StrL(R"({"type":"result","subtype":"error_during_execution","is_error":true,)"
                     R"("errors":["No conversation found with session ID: x"],)"

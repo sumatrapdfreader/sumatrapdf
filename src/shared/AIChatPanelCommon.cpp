@@ -20,6 +20,7 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "SumatraPDF.h"
+#include "SumatraConfig.h"
 #include "Translations.h"
 #include "Theme.h"
 #include "Notifications.h"
@@ -43,8 +44,24 @@ static bool IsAIChatWebLink(Str href) {
            str::StartsWithI(href, StrL("mailto:"));
 }
 
+// Only accept a complete, positive decimal page number. A reply is untrusted.
+static int AIChatCitationPage(Str fragment) {
+    if (!str::TrimPrefixI(fragment, StrL("#page="))) {
+        return 0;
+    }
+    int page = 0;
+    for (int i = 0; i < len(fragment); i++) {
+        int digit = fragment.s[i] - '0';
+        if (digit < 0 || digit > 9 || page > (INT_MAX - digit) / 10) {
+            return 0;
+        }
+        page = page * 10 + digit;
+    }
+    return page;
+}
+
 bool IsAIChatLink(Str href) {
-    return IsAIChatWebLink(href) || len(AIChatLocalPathTemp(href)) > 0;
+    return AIChatCitationPage(href) || IsAIChatWebLink(href) || len(AIChatLocalPathTemp(href)) > 0;
 }
 
 void OpenAIChatLink(MainWindow* win, Str href) {
@@ -53,7 +70,17 @@ void OpenAIChatLink(MainWindow* win, Str href) {
         return;
     }
     WindowTab* tab = win->CurrentTab();
-    if (!tab || !len(tab->filePath) || !CanAccessDisk() || gPluginMode) {
+    if (!tab) {
+        return;
+    }
+    if (str::StartsWith(href, StrL("#"))) {
+        int page = AIChatCitationPage(href);
+        if (tab->ctrl && tab->ctrl->ValidPageNo(page)) {
+            tab->ctrl->GoToPage(page, true);
+        }
+        return;
+    }
+    if (!len(tab->filePath) || !CanAccessDisk() || gPluginMode) {
         return;
     }
     TempStr filePath = AIChatLocalPathTemp(href);
@@ -270,7 +297,7 @@ TempStr AIChatTestResultTemp(int backend, Str filePath, Str message, int* exitCo
 // same WebView* path a real turn does (addUser + appendText + flushBlock), so the
 // rendering can be debugged fast without a live provider round-trip. Opens the
 // grok panel first if it isn't already showing. For the -dbg-control replay test.
-TempStr AIChatTestReplayResultTemp(Str userMsg, Str response, int* exitCode) {
+TempStr AIChatTestReplayResultTemp(Str userMsg, Str response, Str action, int* exitCode) {
     if (len(gWindows) == 0) {
         if (exitCode) {
             *exitCode = 2;
@@ -278,6 +305,12 @@ TempStr AIChatTestReplayResultTemp(Str userMsg, Str response, int* exitCode) {
         return str::DupTemp(StrL("NOTREADY no-window"));
     }
     MainWindow* win = gWindows[0];
+    if (gForTesting && str::Eq(action, StrL("citation"))) {
+        if (str::StartsWith(response, StrL("#")) && IsAIChatLink(response)) {
+            OpenAIChatLink(win, response);
+        }
+        return str::DupTemp(StrL("OK"));
+    }
     AIChatDebugReset();
     bool grokOpen = win->uiState.aiChatVisible && win->aiChatProvider == (int)AIChatBackend::Grok;
     if (!grokOpen) {

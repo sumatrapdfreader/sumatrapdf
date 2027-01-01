@@ -281,7 +281,7 @@ struct ClaudeCodeProvider : AIChatProvider {
         TempStr session = args.isNewSession ? fmt("--session-id %s --name %s", args.sessionId,
                                                   QuoteCmdLineArgTemp(path::GetBaseNameTemp(args.filePath)))
                                             : fmt("--resume %s", args.sessionId);
-        TempStr sysPrompt = fmt("The user is currently reading the file: %s", args.filePath);
+        TempStr sysPrompt = AIChatFilePromptTemp(args.filePath);
         // In print mode Claude trusts the working directory without asking.
         // Keep it for session lookup, but never load the document folder's settings or hooks.
         return fmt(

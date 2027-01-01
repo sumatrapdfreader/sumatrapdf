@@ -2345,7 +2345,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
             Str userMsg = StringArg(req, 0);
             Str response = StringArg(req, 1);
             Str action = StringArg(req, 2);
-            if (gForTesting && len(action)) {
+            if (gForTesting && len(action) && !str::Eq(action, StrL("citation"))) {
                 MainWindow* win = len(gWindows) ? gWindows[0] : nullptr;
                 if (!win || !win->aiChatWebViewReady || !win->aiChatWebView) {
                     AppendTestResult(req, 2, StrL("Waiting for chat"));
@@ -2390,7 +2390,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 break;
             }
             int exitCode = 0;
-            Str res = AIChatTestReplayResultTemp(userMsg, response, &exitCode);
+            Str res = AIChatTestReplayResultTemp(userMsg, response, action, &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

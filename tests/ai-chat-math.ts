@@ -12,6 +12,7 @@ const reply = [
   "$$\na\n+ b\n\n+ c\n$$",
   "Prices $5-$10 and $HOME/$USER. Escaped \\$x\\$.",
   "Code `` $x$ ` `` and [link](https://example.org/$abc$).",
+  "[p. 7](#page=7) and `[p. 8](#page=8)`",
   "Bare https://example.org/$abc$ and $5 and $10.",
   "```tex\n$x$\n```",
   "~~~\n\\(x\\)\n~~~",
@@ -51,6 +52,8 @@ export async function testit(): Promise<void> {
         assert.equal((await replay("Math", reply))[0], 0);
         const html = await snapshot("end</p>");
         checkMath(html, 6);
+        assert.ok(html.includes('<a href="#page=7">p. 7</a>'), html);
+        assert.ok(html.includes("<code>[p. 8](#page=8)</code>"), html);
         for (const tag of ["msup", "msqrt", "mfrac", "mtable"]) assert.ok(html.includes("<" + tag), html);
         assert.equal(html.match(/class="math-display"/g)?.length, 3);
         assert.ok(html.includes("Prices $5-$10 and $HOME/$USER. Escaped $x$."));

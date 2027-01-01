@@ -492,7 +492,8 @@ static void LoadCodexSessionHistory(MainWindow* win, Str sessionId, Str /*dir*/)
     while (jsonl.Next(line)) {
         TempStr userText = ExtractCodexRolloutUserTextTemp(line);
         if (userText) {
-            AIChatHistoryAddUser(win, userText);
+            Str message;
+            AIChatHistoryAddUser(win, AIChatSplitPrompt(userText, nullptr, &message) ? message : userText);
         } else {
             TempStr assistantText = ExtractCodexRolloutAssistantTextTemp(line);
             if (len(assistantText) > 0) {
@@ -581,7 +582,7 @@ struct CodexBuildProvider : AIChatProvider {
             args.flag ? StrL("--dangerously-bypass-approvals-and-sandbox") : fmt("-s %s", sandboxes[args.option]);
         // Codex has no system-prompt flag; fold file context into the prompt,
         // then quote the whole prompt as one Windows argv element.
-        TempStr prompt = fmt("The user is currently reading the file: %s\n\n%s", args.filePath, args.escapedInput);
+        TempStr prompt = fmt("%s\n\n%s", AIChatFilePromptTemp(args.filePath), args.escapedInput);
         if (args.isNewSession) {
             return fmt("%s exec %s --json -C %s --skip-git-repo-check -m %s %s", AIChatExeCmdTemp(args.exePath), policy,
                        QuoteCmdLineArgTemp(args.dir), QuoteCmdLineArgTemp(args.model), QuoteCmdLineArgTemp(prompt));
