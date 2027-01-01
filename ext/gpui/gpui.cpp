@@ -16680,6 +16680,7 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
             sr.virtualListScrollKey = e->lifecycle->virtualListScrollKey;
         }
         sr.maskHit = e->scrollMaskAxes ? ctx->hitParent : -1;
+        sr.ownerHit = ctx->hitParent;
         sr.onScroll = e->onScroll;
         sr.input = e->input;
         scrollSlot = len(ctx->scrolls);
@@ -31618,16 +31619,16 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
         VecReset(chain);
     }
 
-    {
-        int leaf = HitLeafAt(win->paint, in.x, in.y, true);
-        if (leaf >= 0 && win->paint.hits[leaf].stopMouseDown &&
-            win->paint.hits[leaf].parent < 0) {
-            AppInvalidate(win);
-            return;
-        }
+    int occluder = HitLeafAt(win->paint, in.x, in.y, true);
+    if (occluder >= 0 && (!win->paint.hits[occluder].stopMouseDown ||
+                          win->paint.hits[occluder].parent >= 0)) {
+        occluder = -1;
     }
 
     InputState* field = InputAtPosition(&win->paint, in.x, in.y);
+    if (occluder >= 0 && win->paint.hits[occluder].input != field) {
+        field = nullptr;
+    }
     if (field) {
         Point delta =
             WheelPixels(in, field->inputBounds.w, field->inputBounds.h);
@@ -31661,6 +31662,10 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
     for (int i = len(win->paint.scrolls) - 1; i >= 0; i--) {
         ScrollRect& s = win->paint.scrolls[i];
         if (!s.onScroll.IsValid() || !s.bounds.Contains({in.x, in.y})) {
+            continue;
+        }
+        if (occluder >= 0 &&
+            !HitDescendsFrom(win->paint, s.ownerHit, occluder)) {
             continue;
         }
 
@@ -31800,7 +31805,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
         wheel.TookPacket();
         return;
     }
-    if (win->onScrollWheel.IsValid()) {
+    if (occluder < 0 && win->onScrollWheel.IsValid()) {
         ListenerCall(win->app, win, win->onScrollWheel, &in);
     }
     AppInvalidate(win);
