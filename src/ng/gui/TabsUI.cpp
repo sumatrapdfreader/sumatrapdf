@@ -826,12 +826,23 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx, bool i
                      ->OnMouseDown(gp::ListenTo(Ui(win)->view, &TabsView::OnTabDown, (intptr_t)idx))
                      ->OnMouseUp(gp::ListenTo(Ui(win)->view, &TabsView::OnTabUp, (intptr_t)idx))
                      ->OnHover(gp::ListenTo(Ui(win)->view, &TabsView::OnTabHover, (intptr_t)idx));
-    // Paint the frame and stripes independently without resizing the tab.
-    gp::El* outline = nullptr;
-    if (isSelected) {
-        outline = gp::Div(cx->a)->Absolute()->Inset0()->Border(2, ToGpui(ActiveTabOutlineColor(textCol, bgCol)));
-        el->Child(outline);
-    } else if (separator) {
+    // Keep the indicator clear of the group and multi-selection stripes.
+    StripGroup* group = StripGroupOf(win, tab);
+    if (isSelected && gSettings->tabActiveIndicator) {
+        auto* mark = gp::Div(cx->a)->Absolute()->Bg(ToGpui(ActiveTabIndicatorColor(textCol, bgCol)));
+        if (UseVerticalTabs()) {
+            mark->Top(kTabIndicatorInset)
+                ->Bottom(kTabIndicatorInset)
+                ->W(kTabIndicatorThickness)
+                ->InsetS(group ? 3.f : 0.f, cx->app);
+        } else {
+            mark->Left(kTabIndicatorInset)
+                ->Right(kTabIndicatorInset)
+                ->H(kTabIndicatorThickness)
+                ->Top(tab->multiSelected ? 2.f : 0.f);
+        }
+        el->Child(mark);
+    } else if (!isSelected && separator) {
         el->Child(gp::Div(cx->a)
                       ->Absolute()
                       ->InsetS(0, cx->app)
@@ -842,16 +853,13 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx, bool i
     }
     if (tab->multiSelected) {
         el->Child(gp::Div(cx->a)->Absolute()->Top(0)->Left(0)->Right(0)->H(2)->Bg(ToGpui(MkRgb(0x1a, 0x73, 0xe8))));
-        if (outline) outline->Top(2);
     }
-    if (StripGroup* g = StripGroupOf(win, tab)) {
-        auto* stripe = gp::Div(cx->a)->Absolute()->Bg(ToGpui(g->color));
+    if (group) {
+        auto* stripe = gp::Div(cx->a)->Absolute()->Bg(ToGpui(group->color));
         if (UseVerticalTabs()) {
             stripe->Top(0)->Bottom(0)->W(3)->InsetS(0, cx->app);
-            if (outline) outline->InsetS(3, cx->app);
         } else {
             stripe->Bottom(0)->Left(0)->Right(0)->H(3);
-            if (outline) outline->Bottom(3);
         }
         el->Child(stripe);
     }

@@ -58,6 +58,7 @@ struct TabsCtrl : VirtCtrl {
         int ctrlID = 0;
         int tabDefaultDx = 300;
         bool equalWidth = true;
+        bool activeIndicator = false;
         bool alwaysShowCloseOnHover = false;
         bool isRtl = false;
     };
@@ -134,6 +135,7 @@ struct TabsCtrl : VirtCtrl {
     int tabDefaultDx = 300;
     // false: a tab is as wide as its name, up to tabDefaultDx
     bool equalWidth = true;
+    bool activeIndicator = false;
     bool alwaysShowCloseOnHover = false;
 
     Vec<TabInfo*> tabs;

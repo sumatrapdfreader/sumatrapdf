@@ -1,9 +1,9 @@
 // The active tab used to paint the unused part of the strip in its own color.
-// Check the backgrounds, active outline and title after switching away from the last tab.
+// Check the backgrounds, optional indicator and title after switching away from the last tab.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ControlCommand } from "./control.ts";
-import { makePdf, pollUntil, runStandalone, writeAppdata } from "./util.ts";
+import { ControlCommand, type LayoutInfo } from "./control.ts";
+import { makePdf, pollUntil, runStandalone, USE_NG, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 import { captureWindowPixels } from "./winapi.ts";
 
@@ -12,72 +12,83 @@ const inactive = 0x332a40;
 const control = 0x161b22;
 const strip = 0x224466;
 
-function checkPixels(frame: number, custom: boolean, last: boolean): string {
+type Theme = { custom: boolean; indicator?: boolean; rtl?: boolean };
+
+function checkPixels(
+  frame: number,
+  layout: LayoutInfo,
+  widths: string,
+  selected: number,
+  vertical: boolean,
+  { custom, indicator, rtl }: Theme,
+): string {
   const shot = captureWindowPixels(frame);
   if (!shot) return "no window pixels";
-  const { w, h, data } = shot;
+  const { w, data } = shot;
+  const scale = USE_NG ? w / layout.items.frame.rect.dx : 1;
+  const tabs = layout.items.tabs.rect;
+  const dx = Number(/^dx=(\d+)/.exec(widths)?.[1]);
+  const dy = vertical ? Number(/dy=(\d+)/.exec(widths)?.[1]) : tabs.dy;
+  if (!dx || !dy) return "missing tab dimensions";
+  // PrintWindow mirrors the native RTL client. NG reports screen order.
+  const fromRight = rtl && USE_NG;
   const rgb = (x: number, y: number) => {
-    const i = (y * w + x) * 4;
+    const col = tabs.x + (fromRight ? tabs.dx - 1 - x : x);
+    const i = (Math.floor((tabs.y + y + 0.5) * scale) * w + Math.floor((col + 0.5) * scale)) * 4;
     return (data[i + 2]! << 16) | (data[i + 1]! << 8) | data[i]!;
   };
-  // Find the solid top edge of the active tab without assuming a title bar
-  // height, DPI or position of the Home tab.
-  for (let y = 0; y < h / 3; y++) {
-    let left = 0;
-    while (left < w && rgb(left, y) !== active) left++;
-    let right = left;
-    while (right < w && rgb(right, y) === active) right++;
-    if (right - left < 40) continue;
-    const bar = custom ? strip : control;
-    // Sample beyond the + button so its hover color doesn't affect the test.
-    // The following document tab, if any, can also be hovered.
-    const after = right + Math.floor((right - left) / 2);
-    if (after >= w || (rgb(after, y) === bar) !== last) continue;
-    let hasInactive = false;
-    let hasStrip = false;
-    for (let x = 0; x < w; x++) {
-      if (rgb(x, y) === inactive) hasInactive = true;
-      if (x >= after && rgb(x, y) === bar) hasStrip = true;
+  // Sample past the + button, including after switching away from the last tab.
+  if (!vertical && rgb(3.5 * dx, 0) !== (custom ? strip : control)) return "wrong strip color";
+  let hasInactive = false;
+  for (let i = 0; i < 3; i++) {
+    const pixel = (x: number, y: number) => rgb(x + (vertical ? 0 : i * dx), y + (vertical ? i * dy : 0));
+    const bg = pixel(0, 0);
+    if ((bg === active) !== (i === selected)) return `wrong background on tab ${i}`;
+    if (bg === inactive) hasInactive = true;
+    const midX = Math.floor(dx / 2);
+    const midY = Math.floor(dy / 2);
+    const mark = vertical ? pixel(0, midY) : pixel(midX, 0);
+    if ((mark !== bg) !== (!!indicator && i === selected)) return `wrong indicator on tab ${i}`;
+    if (i !== selected) continue;
+    if (indicator && (mark === 0 || (custom && mark >> 16 >= ((mark >> 8) & 255)))) {
+      return "expected a muted line tinted by the title color";
     }
-    if (!hasInactive || !hasStrip) continue;
-    // The active tab has a continuous frame inside the tab, distinct from
-    // both the inactive tabs and the unused strip.
-    let bottom = y;
-    while (bottom < h && rgb(left + 2, bottom) === active) bottom++;
-    const midX = Math.floor((left + right) / 2);
-    const midY = Math.floor((y + bottom) / 2);
-    const edge = rgb(left - 1, midY);
+    // The line stops short of both corners and leaves the other three edges clear.
     if (
-      edge === inactive ||
-      edge === bar ||
-      edge === active ||
-      rgb(right, midY) !== edge ||
-      rgb(midX, y - 1) !== edge ||
-      rgb(midX, bottom) !== edge
+      pixel(dx - 1, 0) !== bg ||
+      pixel(0, dy - 1) !== bg ||
+      pixel(dx - 1, midY) !== bg ||
+      pixel(midX, dy - 1) !== bg ||
+      (vertical ? pixel(midX, 0) : pixel(0, midY)) !== bg
     ) {
-      return "missing active tab outline";
+      return "unexpected outline";
     }
     // Sample the title away from the close button. With white TextColor,
     // automatic contrast must choose black on the light orange background.
     let ink = 0;
-    for (let row = y; row < bottom; row++) {
-      for (let x = left + 4; x < left + (right - left) * 0.65; x++) {
-        const c = rgb(x, row);
+    for (let row = Math.floor(dy / 4); row < dy * 0.75; row++) {
+      for (let x = 4; x < dx * 0.65; x++) {
+        const c = pixel(x, row);
         const r = c >> 16,
           g = (c >> 8) & 255,
           b = c & 255;
         if (custom ? g > r + 60 && g > b + 40 : Math.max(r, g, b) < 70) ink++;
       }
     }
-    return ink >= 3 ? "ok" : `expected ${custom ? "green" : "black"} title at ${left},${y}, found ${ink} pixels`;
+    if (ink < 3) return `expected ${custom ? "green" : "black"} title, found ${ink} pixels`;
   }
-  return `missing ${last ? "last" : "middle"} active tab or wrong strip color`;
+  return hasInactive ? "ok" : "missing inactive tab";
 }
 
-async function checkTheme(custom: boolean) {
+async function checkTheme(theme: Theme) {
+  const { custom, indicator, rtl } = theme;
   const dir = writeAppdata(
     "issue-6747-" + custom,
-    `UiLanguage = en
+    `UiLanguage = ${rtl ? "he" : "en"}
+NoHomeTab = true
+ShowCaption = true
+ShowMenubar = true
+${indicator === undefined ? "" : "TabActiveIndicator = " + indicator}
 RestoreSession = false
 UseTabs = true
 TabsEqualWidth = true
@@ -105,15 +116,23 @@ Themes [
   const { proc, client, frame } = await launchControlled(["-appdata", dir, "-window-pos", "1200x650@40x40", ...files]);
   try {
     await client.waitForRenderIdle();
-    for (const last of [true, false]) {
-      if (!last) await client.request(ControlCommand.TestInvokeCommand, ["CmdPrevTab"]);
-      await pollUntil(
-        async () => checkPixels(frame, custom, last),
-        (s) => s === "ok",
-        {
-          error: (s) => `issue-6747 (custom=${custom}): ${s}`,
-        },
-      );
+    for (const vertical of [false, true]) {
+      if (vertical) {
+        await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleVerticalTabs on"]);
+        await client.waitForRenderIdle();
+      }
+      for (const selected of [2, 1]) {
+        await client.selectTab(selected);
+        await pollUntil(
+          async () => {
+            const layout = await client.layout();
+            const widths = String((await client.request(ControlCommand.TestTabWidths, []))[1]);
+            return checkPixels(frame, layout, widths, selected, vertical, theme);
+          },
+          (s) => s === "ok",
+          { error: (s) => `issue-6747 (indicator=${indicator} vertical=${vertical} rtl=${rtl} tab=${selected}): ${s}` },
+        );
+      }
     }
   } finally {
     client.close();
@@ -122,8 +141,10 @@ Themes [
 }
 
 export async function testit(): Promise<void> {
-  await checkTheme(true);
-  await checkTheme(false);
+  await checkTheme({ custom: true });
+  await checkTheme({ custom: false, indicator: false });
+  await checkTheme({ custom: true, indicator: true });
+  await checkTheme({ custom: false, indicator: true, rtl: true });
 }
 
 if (import.meta.main) await runStandalone(testit);

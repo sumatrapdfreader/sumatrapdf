@@ -1402,6 +1402,9 @@ struct Settings {
     // If true, horizontal tabs have equal widths. If false, each tab fits
     // its file name up to TabWidth.
     bool tabsEqualWidth;
+    // Show a thin line along the top of the active tab, or along its
+    // leading edge for vertical tabs.
+    bool tabActiveIndicator;
     // By default, hovering over an inactive tab shows its close button
     // only if the tab is wider than 64 pixels at 100% display scaling. Set
     // this to true to show it on hover even on narrow tabs.

@@ -129,6 +129,7 @@ void UpdateTabWidth(MainWindow* win) {
     if (win->tabsCtrl) {
         win->tabsCtrl->tabDefaultDx = DpiScale(gSettings->tabWidth);
         win->tabsCtrl->equalWidth = gSettings->tabsEqualWidth;
+        win->tabsCtrl->activeIndicator = gSettings->tabActiveIndicator;
         win->tabsCtrl->alwaysShowCloseOnHover = gSettings->tabAlwaysShowCloseOnHover;
     }
     // Lay out only when the bar stays visible. Hiding it right after
@@ -664,6 +665,7 @@ void CreateTabbar(MainWindow* win) {
     // logical TabWidth → physical (see UpdateTabWidth / issue #3850)
     args.tabDefaultDx = DpiScale(gSettings->tabWidth);
     args.equalWidth = gSettings->tabsEqualWidth;
+    args.activeIndicator = gSettings->tabActiveIndicator;
     args.alwaysShowCloseOnHover = gSettings->tabAlwaysShowCloseOnHover;
     args.isRtl = false; // LTR hwnd; RTL tab order follows parent frame (see UpdateWindowRtlLayout)
 

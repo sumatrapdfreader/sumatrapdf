@@ -2428,6 +2428,12 @@ const globalPrefs: Field[] = [
     "If true, horizontal tabs have equal widths. If false, each tab fits its file name up to " + "TabWidth.",
   ).ver("3.7"),
   field(
+    "TabActiveIndicator",
+    Bool,
+    false,
+    "Show a thin line along the top of the active tab, or along its leading edge for vertical tabs.",
+  ).ver("3.7"),
+  field(
     "TabAlwaysShowCloseOnHover",
     Bool,
     false,
@@ -2974,6 +2980,7 @@ const globalPrefsLayout = [
   "ReadingBar",
   "TabWidth",
   "TabsEqualWidth",
+  "TabActiveIndicator",
   "TabAlwaysShowCloseOnHover",
   "VerticalTabs",
   "VerticalTabsWidth",

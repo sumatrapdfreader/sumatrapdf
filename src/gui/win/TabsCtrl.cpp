@@ -227,12 +227,8 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     }
 
     gfx->FillRect(r, tabBgCol);
-    Rect outline = r;
     if (ti->multiSelected) {
-        int stripe = DpiScale(2);
-        gfx->FillRect({r.x, r.y, r.dx, stripe}, MkRgb(0x1a, 0x73, 0xe8));
-        outline.y += stripe;
-        outline.dy -= stripe;
+        gfx->FillRect({r.x, r.y, r.dx, DpiScale(2)}, MkRgb(0x1a, 0x73, 0xe8));
     }
 
     bool isRtl = IsTabsRtl(hwnd);
@@ -244,16 +240,23 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
         int stripe = DpiScale(kGroupStripeDy);
         if (tabsCtrl->rowDy) {
             gfx->FillRect({isRtl ? r.Right() - stripe : r.x, r.y, stripe, r.dy}, group->color);
-            outline.x += isRtl ? 0 : stripe;
-            outline.dx -= stripe;
         } else {
             gfx->FillRect({r.x, r.Bottom() - stripe, r.dx, stripe}, group->color);
-            outline.dy -= stripe;
         }
     }
-    if (selected) {
-        gfx->DrawRect(outline, ActiveTabOutlineColor(textColor, tabBgCol), DpiScale(2));
-    } else if (!tabsCtrl->rowDy) {
+    if (selected && tabsCtrl->activeIndicator) {
+        int inset = DpiScale(kTabIndicatorInset);
+        int thickness = DpiScale(kTabIndicatorThickness);
+        Color color = ActiveTabIndicatorColor(textColor, tabBgCol);
+        if (tabsCtrl->rowDy) {
+            int offset = group ? DpiScale(kGroupStripeDy) : 0;
+            int x = isRtl ? r.Right() - offset - thickness : r.x + offset;
+            gfx->FillRect({x, r.y + inset, thickness, r.dy - 2 * inset}, color);
+        } else if (r.dx > 2 * inset) {
+            int y = r.y + (ti->multiSelected ? DpiScale(2) : 0);
+            gfx->FillRect({r.x + inset, y, r.dx - 2 * inset, thickness}, color);
+        }
+    } else if (!selected && !tabsCtrl->rowDy) {
         // Selection (including Ctrl+Tab preview) can change without a layout.
         TabCtrl* prev = tabsCtrl->TabCtrlAt(prevTabIdx);
         int inset = DpiScale(kTabSeparatorInset);
@@ -1483,6 +1486,7 @@ HWND TabsCtrl::Create(TabsCtrl::CreateArgs& args) {
     withToolTips = args.withToolTips;
     tabDefaultDx = args.tabDefaultDx;
     equalWidth = args.equalWidth;
+    activeIndicator = args.activeIndicator;
     alwaysShowCloseOnHover = args.alwaysShowCloseOnHover;
     font = args.font;
     ctrlID = args.ctrlID;
