@@ -649,6 +649,9 @@ VirtRoot::VirtRoot(HWND hwnd) {
 }
 
 VirtRoot::~VirtRoot() {
+    if (tooltipTimer) {
+        KillTimer(nullptr, tooltipTimer);
+    }
     int idx = VecFind(gLiveVirtRoots, this);
     if (idx >= 0) {
         VecRemoveAt(gLiveVirtRoots, idx);
@@ -826,7 +829,17 @@ static bool VirtRootMatches(VirtRoot* root, Str classFilter, Str& clsOut) {
     return len(classFilter) == 0 || str::Eq(clsOut, classFilter);
 }
 
-void HideAllVirtTooltips() {
+// Switching apps doesn't send WM_MOUSELEAVE. Hiding a tooltip can itself
+// trigger WM_SETCURSOR under the stationary pointer, rearming the delay.
+static bool gWaitForTooltipMove = false;
+static Point gTooltipDeactivatePos;
+
+void VirtTooltipsOnActivateApp(bool active) {
+    gWaitForTooltipMove = !active;
+    if (active) {
+        return;
+    }
+    gTooltipDeactivatePos = GetCursorPosition();
     for (VirtRoot* root : gLiveVirtRoots) {
         root->HideTooltip();
     }
@@ -862,6 +875,10 @@ ILayout* ElementFromPoint(VirtRoot* root, Point ptWindow, Point* ptLocalOut, u32
 }
 
 void VirtRoot::HideTooltip() {
+    if (tooltipTimer) {
+        KillTimer(nullptr, tooltipTimer);
+        tooltipTimer = 0;
+    }
     tooltipWnd = nullptr;
     if (tooltip) {
         tooltip->Delete();
@@ -871,6 +888,31 @@ void VirtRoot::HideTooltip() {
 static VirtCtrl* VirtAtPoint(VirtRoot* root, Point ptWindow, Point* ptLocalOut, u32 flags = 0) {
     ILayout* el = ElementFromPoint(root, ptWindow, ptLocalOut, flags);
     return el ? el->AsVirtCtrl() : nullptr;
+}
+
+// Tracking tooltips show immediately. Give the pointer time to cross the
+// toolbar and tabs without flashing a tip for each button (#6836).
+static constexpr int kBarTooltipDelayMs = 150;
+
+static void CALLBACK ShowBarTooltip(HWND, UINT, UINT_PTR id, DWORD) {
+    // A queued timer message can outlive the control or its window.
+    for (VirtRoot* root : gLiveVirtRoots) {
+        if (root->tooltipTimer != id) {
+            continue;
+        }
+        KillTimer(nullptr, id);
+        root->tooltipTimer = 0;
+        if (!IsWindowVisible(root->hwnd) || GetCapture()) {
+            root->HideTooltip();
+            return;
+        }
+        // Re-hit-test rather than keeping the text or bounds across a layout.
+        DpiScope dpiScope(root->hwnd);
+        Point pt = HwndGetCursorPos(root->hwnd);
+        UnmirrorRtl(root->hwnd, pt);
+        root->UpdateTooltip(pt);
+        return;
+    }
 }
 
 void VirtRoot::UpdateTooltip(Point ptWindow) {
@@ -891,6 +933,18 @@ void VirtRoot::UpdateTooltip(Point ptWindow) {
         HideTooltip();
         return;
     }
+    if (tooltipPlacement != TooltipPlacement::Cursor && tooltipWnd != w) {
+        if (gWaitForTooltipMove && GetCursorPosition() == gTooltipDeactivatePos) {
+            return;
+        }
+        gWaitForTooltipMove = false;
+        HideTooltip();
+        tooltipWnd = w;
+        tooltipTimer = SetTimer(nullptr, 0, kBarTooltipDelayMs, ShowBarTooltip);
+    }
+    if (tooltipTimer) {
+        return;
+    }
     if (!tooltip && hwnd) {
         Tooltip::CreateArgs args;
         args.parent = hwnd;
@@ -898,6 +952,11 @@ void VirtRoot::UpdateTooltip(Point ptWindow) {
         tooltip->Create(args);
     }
     if (tooltip) {
+        if (tooltipUseWindowHeight) {
+            // Keep the button's horizontal anchor, but clear all wrapped rows.
+            tipRc.y = 0;
+            tipRc.dy = HwndClientRect(hwnd).dy;
+        }
         tooltip->SetSingle(tip, tipRc, false, tooltipPlacement);
         tooltipWnd = w;
     }

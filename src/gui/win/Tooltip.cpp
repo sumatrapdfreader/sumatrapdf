@@ -224,13 +224,16 @@ static Point TipPosition(Rect anchor, TooltipPlacement placement, Size size, Rec
         }
         x = onLeft ? anchor.x - gap - size.dx : anchor.Right() + gap;
     } else {
-        if (placement == TooltipPlacement::BelowRtl) {
+        if (placement == TooltipPlacement::BelowRtl || placement == TooltipPlacement::AboveRtl) {
             x = anchor.Right() - size.dx;
         }
-        y = anchor.Bottom() + gap;
-        if (y + size.dy > work.Bottom()) {
-            y = anchor.y - gap - size.dy;
+        int above = anchor.y - work.y;
+        int below = work.Bottom() - anchor.Bottom();
+        bool up = placement == TooltipPlacement::Above || placement == TooltipPlacement::AboveRtl;
+        if ((up ? above : below) < size.dy + gap) {
+            up = above > below;
         }
+        y = up ? anchor.y - gap - size.dy : anchor.Bottom() + gap;
     }
     return {std::max(work.x, std::min(x, work.Right() - size.dx)),
             std::max(work.y, std::min(y, work.Bottom() - size.dy))};

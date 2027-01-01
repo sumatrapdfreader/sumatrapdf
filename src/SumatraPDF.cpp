@@ -15320,10 +15320,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
                 // canvas's WM_SETCURSOR hides, so it would stay on top (#6687)
                 win->DeleteToolTip();
             }
-            // the toolbar / tab tip under the mouse would stay on top of the other app
-            if (!wp) {
-                HideAllVirtTooltips();
-            }
+            VirtTooltipsOnActivateApp(wp != 0);
             break;
 
         case WM_APPCOMMAND: {

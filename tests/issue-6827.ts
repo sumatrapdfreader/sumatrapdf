@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { ControlCommand as C } from "./control.ts";
 import { USE_NG, makeBlankPdf, pollUntil, runStandalone, writeAppdata } from "./util.ts";
 import { findChildByClass, killAndWait, launchControlled } from "./win-automation.ts";
@@ -10,14 +11,28 @@ import * as w from "./winapi.ts";
 
 const WM_SETCURSOR = 0x20;
 
-function tooltip(pid: number) {
+export function visibleTooltip(pid: number) {
   let tip = 0;
   w.enumWindows((h) => {
     if (w.getWindowPid(h) === pid && w.isWindowVisible(h) && w.getClassName(h) === "tooltips_class32") tip = h;
     return !tip;
   });
-  assert.ok(tip, "missing tab tooltip");
-  return w.getWindowRect(tip);
+  return tip;
+}
+
+// On first show the tooltip corrects its position using the real bubble size.
+export async function waitForTooltipRect(pid: number) {
+  const hwnd = await pollUntil(() => visibleTooltip(pid), Boolean, { error: "missing tooltip" });
+  let prev: ReturnType<typeof w.getWindowRect> | undefined;
+  return pollUntil(
+    () => w.getWindowRect(hwnd),
+    (r) => {
+      const stable = r.right > r.left && isDeepStrictEqual(prev, r);
+      prev = r;
+      return stable;
+    },
+    { error: "tooltip did not settle" },
+  );
 }
 
 async function check(vertical: boolean, rtl: boolean) {
@@ -70,20 +85,21 @@ CheckForUpdates = false`,
     const width = Number(/^dx=(\d+)/.exec(raw)?.[1]);
     const height = vertical ? Number(/dy=(\d+)/.exec(raw)?.[1]) : strip.bottom - strip.top;
     assert.ok(width > 0 && height > 0, raw);
-    const hover = (idx: number, x: number, y: number) => {
+    const hover = async (idx: number, x: number, y: number) => {
       const left = rtl ? strip.right - width : strip.left;
       const col = vertical ? 0 : rtl ? -idx : idx;
       w.setCursorPos(left + col * width + x, strip.top + (vertical ? idx * height : 0) + y);
       w.sendMessage(tabs, WM_SETCURSOR, tabs, w.packCoords(1, w.WM_MOUSEMOVE));
-      const tip = tooltip(proc.pid!);
+      assert.equal(visibleTooltip(proc.pid!), 0, "tab tooltip appeared immediately");
+      const tip = await waitForTooltipRect(proc.pid!);
       const info = JSON.stringify({ vertical, rtl, strip, tip });
       if (vertical) assert.ok(tip.left >= strip.right || tip.right <= strip.left, info);
       else assert.ok(tip.top >= strip.bottom || tip.bottom <= strip.top, info);
       return tip;
     };
-    const first = hover(0, 20, 2);
-    const second = hover(1, width - 20, height - 2);
-    assert.deepEqual(hover(0, width - 20, height - 2), first, "the entry point moved the tooltip");
+    const first = await hover(0, 20, 2);
+    const second = await hover(1, width - 20, height - 2);
+    assert.deepEqual(await hover(0, width - 20, height - 2), first, "the entry point moved the tooltip");
     if (vertical) {
       assert.equal(second.top - first.top, height, "same path in two tabs must move the tooltip");
     } else {
@@ -91,9 +107,10 @@ CheckForUpdates = false`,
       // Leave no room below the strip. Clamping alone would cover the tab.
       const box = w.getWindowRect(frame);
       const bottom = w.getWorkArea().bottom;
+      w.sendMessage(tabs, w.WM_MOUSELEAVE, 0, 0);
       w.setWindowPos(frame, box.left, box.top + bottom - strip.bottom - 2, box.right - box.left, box.bottom - box.top);
       strip = w.getWindowRect(tabs);
-      const above = hover(0, 20, 2);
+      const above = await hover(0, 20, 2);
       assert.ok(above.bottom <= strip.top, JSON.stringify({ above, strip }));
     }
   } finally {
@@ -107,6 +124,7 @@ export async function testit(): Promise<void> {
   w.setProcessDpiAware();
   const old = USE_NG ? null : w.getCursorPos();
   try {
+    if (old) w.setCursorPos(560, 480);
     for (const vertical of [false, true]) for (const rtl of [false, true]) await check(vertical, rtl);
   } finally {
     if (old) w.setCursorPos(old.x, old.y);

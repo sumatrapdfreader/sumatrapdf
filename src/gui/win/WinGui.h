@@ -594,6 +594,8 @@ enum class TooltipPlacement {
     Cursor,
     Below,
     BelowRtl,
+    Above,
+    AboveRtl,
     Left,
     Right
 };

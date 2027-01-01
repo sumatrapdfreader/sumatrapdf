@@ -240,8 +240,7 @@ bool IsVirtCtrlOfKind(VirtCtrl*, Kind);
 // and hit-tests those itself. A tree of only HWND controls yields none
 void CollectVirtCtrls(ILayout* root, Vec<VirtCtrl*>& out);
 void AppendVirtTreeDump(str::Builder& out, Str classFilter);
-// the app lost activation: no WM_MOUSELEAVE comes then, so a tip would stay up
-void HideAllVirtTooltips();
+void VirtTooltipsOnActivateApp(bool active);
 
 // One stop in a window's Tab ring: exactly one of the two is set. The ring is
 // the layout order, so an Edit and a virtual button sitting in the same VBox
@@ -297,7 +296,9 @@ struct VirtRoot {
     VirtCtrl* pressed = nullptr;
     Tooltip* tooltip = nullptr;
     TooltipPlacement tooltipPlacement{};
-    VirtCtrl* tooltipWnd = nullptr; // control the tip is currently showing for
+    bool tooltipUseWindowHeight = false;
+    UINT_PTR tooltipTimer = 0;
+    VirtCtrl* tooltipWnd = nullptr; // control the tip is pending or showing for
     // where a finger tap left the cursor: no tooltips until the mouse moves
     // away from it (see VirtTreeOnMessage's WM_SETCURSOR)
     Point touchCursorPt{};
