@@ -129,24 +129,8 @@ bool TabCtrl::IsUnderMouse() {
 }
 
 Color TabCtrl::BgColor() {
-    Color selected = GetColor(kColTabBg);
-    Color inactive = GetColor(kColTabInactiveBg);
-    bool isSelected = IsSelected();
-    bool isUnderMouse = IsUnderMouse();
-    if (ti->multiSelected && !isSelected) {
-        return AccentColor(selected, 20);
-    }
-    // a tab with a color of its own keeps it, shaded when it isn't selected
-    if (!IsSpecialColor(ti->tabColor)) {
-        if (isSelected) {
-            return ti->tabColor;
-        }
-        return AccentColor(ti->tabColor, isUnderMouse ? 35 : 25);
-    }
-    if (isSelected) {
-        return selected;
-    }
-    return isUnderMouse ? AccentColor(inactive, 10) : inactive;
+    return TabBackgroundColor(GetColor(kColTabBg), GetColor(kColTabInactiveBg), ti->tabColor, IsSelected(),
+                              IsUnderMouse(), ti->multiSelected);
 }
 
 Size TabCtrl::GetIdealSize() {

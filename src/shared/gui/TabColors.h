@@ -1,6 +1,25 @@
 /* Copyright 2026 the SumatraPDF project authors (see AUTHORS file).
    License: Simplified BSD (see COPYING.BSD) */
 
+inline Color TabBackgroundColor(Color active, Color inactive, Color custom, bool selected, bool hovered,
+                                bool multiSelected) {
+    bool hasCustom = !IsSpecialColor(custom);
+    if (selected) {
+        return hasCustom ? custom : active;
+    }
+    if (multiSelected) {
+        return AccentColor(active, 20);
+    }
+    Color bg = hasCustom ? AccentColor(custom, 25) : inactive;
+    if (!hovered) {
+        return bg;
+    }
+    // Keep shading custom colors in the same direction as their inactive tint.
+    // Saturated colors can change lightness without much change in luminance.
+    Color hover = hasCustom ? AccentColor(custom, 25 + 26) : AccentColor(inactive, 26);
+    return EnsureContrastRatio(hover, bg, 1.3f);
+}
+
 inline Color TabTextColorForBackground(Color text, Color tabBg, Color activeText = kColorUnset) {
     if (!IsSpecialColor(activeText)) {
         return activeText;

@@ -26,6 +26,7 @@
 #include "gui/PlatformFont.h"
 #include "gui/Gfx.h"
 #include "gui/GuiColors.h"
+#include "gui/TabColors.h"
 #include "gui/VirtCtrl.h"
 
 #include "AppTools.h"
@@ -303,6 +304,19 @@ static void PaletteHintTest() {
 }
 
 // a color setting's row gets a swatch of its value, or of the value being typed
+static void TabHoverColorTest() {
+    for (Color inactive : {MkRgb(230, 230, 230), MkRgb(50, 50, 50)}) {
+        for (Color custom : {kColorUnset, MkRgb(255, 215, 120), MkRgb(0, 0, 255), MkRgb(130, 130, 130)}) {
+            auto bg = [&](bool selected, bool hovered) {
+                return TabBackgroundColor(kColWhite, inactive, custom, selected, hovered, false);
+            };
+            utassert(bg(true, true) == bg(true, false));
+            utassert(bg(false, false) == (custom == kColorUnset ? inactive : AccentColor(custom, 25)));
+            utassert(ContrastRatio(bg(false, false), bg(false, true)) >= 1.3f);
+        }
+    }
+}
+
 static void PaletteRowColorTest() {
     Settings* prevSettings = gSettings;
     if (!gSettings) {
@@ -1285,6 +1299,7 @@ static void SumatraPDF_UnitTests() {
     CachedObjects_UnitTests();
     CommandPaletteModel_UnitTests();
     PaletteHintTest();
+    TabHoverColorTest();
     PaletteRowColorTest();
     SidebarViewSettingTest();
     FileUriTest();
