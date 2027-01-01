@@ -1,5 +1,5 @@
-// The barcode tool and OCR output of the mupdf tools (#5446): a QR code
-// written by `barcode -c` reads back, and `draw -F ocr.txt` recognizes the
+// The barcode tool and OCR output of the mupdf tools (#5446): regular and
+// rectangular QR codes read back, and `draw -F ocr.txt` recognizes the
 // text of a rendered page. OCR needs tesseract's eng.traineddata, fetched
 // once into .work/tessdata; without a network the OCR half is skipped.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,11 +36,14 @@ async function ensureTessdata(): Promise<boolean> {
 
 export async function testit(): Promise<void> {
   const text = "Hello SumatraPDF 5446";
-  const qr = tmpPath("issue-5446-qr.png");
-  run(["barcode", "-c", "-e", "4", "-q", "-o", qr, text]);
-  const decoded = run(["barcode", "-d", qr]).trim();
-  if (decoded !== `qrcode: ${text}`) {
-    throw new Error(`issue-5446: decoded '${decoded}', expected 'qrcode: ${text}'`);
+  for (const format of ["qrcode", "rmqrcode"]) {
+    const qr = tmpPath(`issue-5446-${format}.png`);
+    const options = format === "qrcode" ? ["-e", "4"] : ["-F", format, "-s", "400"];
+    run(["barcode", "-c", ...options, "-q", "-o", qr, text]);
+    const decoded = run(["barcode", "-d", qr]).trim();
+    if (decoded !== `${format}: ${text}`) {
+      throw new Error(`issue-5446: decoded '${decoded}', expected '${format}: ${text}'`);
+    }
   }
 
   if (!(await ensureTessdata())) {

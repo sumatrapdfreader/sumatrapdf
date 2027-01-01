@@ -21,6 +21,7 @@ zxing-cpp       3.2.3      2026-12-28
   https://github.com/zxing-cpp/zxing-cpp
   upstream commit ec4fed3acc534e1c53b83f2c172dfc5d2b07fb82
   core/src readers and Zint writer, with Version.h from core/Version.h.in
+  One edit: QRDetector.cpp initializes the rMQR row vector before co_yield for GCC 12
 
 zint            2.16.0     2026-12-29
   https://github.com/zint/zint

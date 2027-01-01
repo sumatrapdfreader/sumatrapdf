@@ -993,7 +993,9 @@ DetectorResults SampleRMQR(const BitMatrix& image, const ConcentricPattern& fp)
 	if (tr && br)
 		mod2Pix = PerspectiveTransform(Rectangle(dim.x, dim.y, 0.5), {*apP(0, 0), *tr, *br, *apP(0, 1)});
 
-	co_yield SampleGrid(image, dim.x, dim.y, mod2Pix, std::move(apP), apM, std::vector{0, dim.y - 1});
+	// GCC 12 rejects a braced vector initializer inside co_yield.
+	const std::vector<int> apMY{0, dim.y - 1};
+	co_yield SampleGrid(image, dim.x, dim.y, mod2Pix, std::move(apP), apM, apMY);
 }
 
 } // namespace ZXing::QRCode
