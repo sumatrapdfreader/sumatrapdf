@@ -8,6 +8,8 @@
 #include "base/Launch.h"
 #include "base/Pixmap.h"
 #include "base/UITask.h"
+#include "ImageReader.h"
+#include "ImageSaveCropResizeCommon.h"
 #if OS_WIN
 #include "base/Win.h"
 #endif
@@ -106,11 +108,11 @@ void HomeSelection::EndDrag() {
     dragBase.Reset();
 }
 
-void HomeSelection::MenuPaths(Str target, const Vec<FileState*>& visible, StrVec& out) const {
+void HomeSelection::MenuPaths(Str target, const Vec<HomeItem>& visible, StrVec& out) const {
     if (!paths.IsEmpty() && (len(target) == 0 || Contains(target))) {
-        for (FileState* fs : visible) {
-            if (Contains(fs->filePath)) {
-                out.Append(fs->filePath);
+        for (const HomeItem& item : visible) {
+            if (item.fs && Contains(item.Path())) {
+                out.Append(item.Path());
             }
         }
         if (!out.IsEmpty()) {
@@ -305,14 +307,93 @@ void AboutSourceRow(Str* text, Str* url) {
 }
 
 // Home-list entries with a path (same set as thumbnails when search is empty).
-// the history files the home page shows, in its sort order, matching searchQuery
-int CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords) {
+// Decode a custom cover once, retaining only a thumbnail. Missing or
+// unreadable files use the same book design as a group without an image.
+struct GroupCover {
+    TabGroup* group;
+    Pixmap* image;
+};
+
+static Vec<GroupCover> gGroupCovers;
+
+void ClearHomeGroupCovers() {
+    for (GroupCover& cover : gGroupCovers) {
+        FreePixmap(cover.image);
+    }
+    VecReset(gGroupCovers);
+}
+
+static Pixmap* LoadGroupCover(Str path) {
+    if (!CanAccessDisk() || file::GetSize(path) > 64 * 1024 * 1024) {
+        return nullptr;
+    }
+    Str bytes = file::ReadFile(path);
+    defer {
+        str::Free(bytes);
+    };
+    if (!len(bytes) || ImageDecodedPixmapWouldBeHuge(bytes)) {
+        return nullptr;
+    }
+    Pixmap* src = PixmapFromData(bytes);
+    if (!src || std::max(src->width, src->height) <= 512) {
+        return src;
+    }
+    float scale = 512.f / (float)std::max(src->width, src->height);
+    Pixmap* thumb = ResizePixmap(src, std::max(1, (int)(src->width * scale)), std::max(1, (int)(src->height * scale)));
+    FreePixmap(src);
+    return thumb;
+}
+
+Pixmap* HomeGroupCover(TabGroup* group) {
+    if (!len(group->coverImage)) {
+        return nullptr;
+    }
+    for (GroupCover& cover : gGroupCovers) {
+        if (cover.group == group) {
+            return cover.image;
+        }
+    }
+    Pixmap* image = LoadGroupCover(group->coverImage);
+    VecAppend(gGroupCovers, GroupCover{group, image});
+    return image;
+}
+
+// Even when the history uses landscape thumbnails, a group looks like
+// a book standing on the same baseline as its neighbors.
+Size HomeGroupSize(Size frame) {
+    return {std::min(frame.dx, frame.dy * 3 / 4), frame.dy};
+}
+
+Color HomeGroupColor(TabGroup* group) {
+    Color colors[] = {MkRgb(36, 76, 110), MkRgb(33, 99, 91), MkRgb(117, 56, 68), MkRgb(85, 67, 117),
+                      MkRgb(133, 79, 45)};
+    u32 hash = 0;
+    for (int i = 0; i < len(group->name); i++) {
+        hash = hash * 31 + (u8)group->name.s[i];
+    }
+    return colors[hash % dimof(colors)];
+}
+
+// Keep the user's group order independent of the file history sort.
+int CollectHomeItems(Str searchQuery, Vec<HomeItem>& items, StrVec& filterWords) {
     Vec<FileState*> allFileStates;
     FileHistoryGetHomePageOrder(allFileStates);
 
     bool hasFilter = len(searchQuery) > 0;
     if (hasFilter) {
         SplitFilterToWords(searchQuery, filterWords);
+    }
+    int count = len(allFileStates);
+    if (gSettings->tabGroups) {
+        for (TabGroup* group : *gSettings->tabGroups) {
+            if (!group->isPinned) {
+                continue;
+            }
+            count++;
+            if (!hasFilter || FilterMatches(group->name, filterWords)) {
+                VecAppend(items, HomeItem{nullptr, group});
+            }
+        }
     }
     for (int i = 0; i < len(allFileStates); i++) {
         FileState* fs = allFileStates[i];
@@ -327,12 +408,12 @@ int CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& f
                 continue;
             }
         }
-        VecAppend(fileStates, fs);
+        VecAppend(items, HomeItem{fs});
     }
-    return len(allFileStates);
+    return count;
 }
 
-int CountHomePageFiles() {
+TempStr HomeSearchHintTemp() {
     Vec<FileState*> all;
     FileHistoryGetHomePageOrder(all);
     int n = 0;
@@ -341,7 +422,16 @@ int CountHomePageFiles() {
             n++;
         }
     }
-    return n;
+    int groups = 0;
+    if (gSettings->tabGroups) {
+        for (auto* group : *gSettings->tabGroups) {
+            groups += group->isPinned ? 1 : 0;
+        }
+    }
+    if (groups) {
+        return fmt(Tr("Search %d items (Ctrl + F)").s, n + groups);
+    }
+    return fmt(Tr("Search %d files (Ctrl + F)").s, n);
 }
 
 // lays the header out in a row, the brand at its start: false if the search

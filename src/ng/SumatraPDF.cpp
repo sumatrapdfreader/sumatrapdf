@@ -410,6 +410,7 @@ void ApplySettingsToWindowsUi() {
 // UpdateControlsColors has no counterpart: every element reads the theme on
 // the next frame. SetUiDpi and the relayout are in ApplySettingsToWindowsUi().
 void ReloadSettingsUpdateWindows() {
+    RefreshTabGroupDialogs(true);
     // its favorites and file history rows point into the old gSettings
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
@@ -5501,7 +5502,7 @@ static void OnImagePicked(ImagePickCtx* ctx, Str path) {
 }
 
 // orig's PickImageFilePathTemp filter
-static TempStr ImageFileFilterTemp() {
+TempStr ImageFileFilterTemp() {
     return fmt("%s\1*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic;*.heif;*.ico\1%s\1*.*\1",
                Tr("Image files"), Tr("All files"));
 }
@@ -9278,6 +9279,7 @@ int GpuiMain(int argc, char** argv) {
     FileWatcherWaitForShutdown();
     FreeExternalViewers();
     FreeAcceleratorTables();
+    ClearHomeGroupCovers();
     CleanUpSettings();
     trans::Destroy();
     delete gFlags;

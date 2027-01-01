@@ -502,6 +502,7 @@ import { testit as readModeTranslation } from "./read-mode-translation.ts";
 import { testit as aiCitations } from "./ai-citations.ts";
 import { testit as epubFolder } from "./epub-folder.ts";
 import { testit as floatingFavorites } from "./floating-favorites.ts";
+import { testit as homeTabGroups } from "./home-tab-groups.ts";
 import { testit as homePin } from "./home-pin.ts";
 import { testit as homeThemeIcons } from "./home-theme-icons.ts";
 import { testit as issue5971 } from "./issue-5971.ts";
@@ -1462,6 +1463,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ai-citations", aiCitations],
   ["epub-folder", epubFolder],
   ["floating-favorites", floatingFavorites],
+  ["home-tab-groups", homeTabGroups],
   ["home-pin", homePin],
   ["home-theme-icons", homeThemeIcons],
   ["issue-5971", issue5971],

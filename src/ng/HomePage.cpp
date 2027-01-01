@@ -56,6 +56,7 @@
 #include "ServerFiles.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
+#include "AppHelpersCommon.h"
 
 #include "SumatraLog.h"
 
@@ -274,6 +275,8 @@ void SetHomePageListView(bool listView) {
 // PaintApp, so the cache is shared by every window; it is keyed by FileState.
 struct HomeThumb {
     FileState* fs = nullptr;
+    TabGroup* group = nullptr;
+    Pixmap* cover = nullptr; // borrowed from the shared cover cache
     gpui::RenderImage* img = nullptr;
     Str png;   // the cache file's bytes, decoded lazily on the paint thread
     Size size; // from the png header
@@ -310,7 +313,7 @@ struct HomePageUI {
     bool vbarShown = false;
     // false from invalidate until the next HomePageBuild refills files
     bool filesLaidOut = false;
-    Vec<FileState*> files;
+    Vec<HomeItem> files;
     Vec<TipSpan> tipSpans;
     // orig's OnAboutContextMenu: the file the menu is for and the menu built
     // for it
@@ -378,14 +381,19 @@ void HomePageDelete(MainWindow* win) {
     win->homePage = nullptr;
 }
 
-static HomeThumb* HomeThumbFor(FileState* fs) {
+static HomeThumb* HomeThumbFor(HomeItem item) {
     for (HomeThumb* t : gHomeThumbs) {
-        if (t->fs == fs) {
+        if (t->fs == item.fs && t->group == item.group) {
             return t;
         }
     }
     auto* t = new HomeThumb();
-    t->fs = fs;
+    t->fs = item.fs;
+    t->group = item.group;
+    if (item.group) {
+        t->cover = HomeGroupCover(item.group);
+        t->tried = true;
+    }
     VecAppend(gHomeThumbs, t);
     return t;
 }
@@ -416,6 +424,7 @@ void HomePageInvalidateLayoutCache() {
         FreeHomeThumb(t);
     }
     VecReset(gHomeThumbs);
+    ClearHomeGroupCovers();
     for (MainWindow* win : gWindows) {
         HomePageUI* h = win->homePage;
         if (!h) {
@@ -463,6 +472,9 @@ static void HomeThumbReadPng(HomeThumb* t) {
 static gp::ImageLoadState HomeThumbLoad(gp::PaintApp* pa, void* user, gp::RenderImage** imgOut) {
     auto* t = (HomeThumb*)user;
     HomeThumbReadPng(t);
+    if (!t->img && t->cover) {
+        t->img = RenderImageFromPixmap(pa, t->cover);
+    }
     if (!t->img && len(t->png) > 0) {
         t->img = gp::RenderImageDecode(pa, (const u8*)t->png.s, t->png.len);
     }
@@ -521,11 +533,15 @@ static void HomeNotify(MainWindow* win, gp::Ctx* cx) {
 }
 
 static void OpenHomeEntry(MainWindow* win, int idx, bool ctrl) {
-    Vec<FileState*>& files = Ui(win)->files;
+    Vec<HomeItem>& files = Ui(win)->files;
     if (idx < 0 || idx >= len(files)) {
         return;
     }
-    TempStr path = str::DupTemp(files[idx]->filePath);
+    if (files[idx].group) {
+        RestoreTabGroup(win, files[idx].group);
+        return;
+    }
+    TempStr path = str::DupTemp(files[idx].Path());
     if (len(path) == 0) {
         return;
     }
@@ -549,9 +565,9 @@ void HomeView::OnEntryClick(HomeView* self, gp::Ctx* cx, const gp::ClickEvent* e
         return;
     }
     h->selIdx = (int)idx;
-    if (!ev->keyboard && ev->button == gp::MouseButton::Left &&
+    if (!h->files[h->selIdx].group && !ev->keyboard && ev->button == gp::MouseButton::Left &&
         (ev->modifiers.control || (OS_DARWIN && ev->modifiers.platform))) {
-        h->selection.Toggle(h->files[h->selIdx]->filePath);
+        h->selection.Toggle(h->files[h->selIdx].Path());
         HoverTooltipHide(cx);
         HomeNotify(self->win, cx);
         return;
@@ -580,7 +596,11 @@ void HomeView::OnEntryHover(HomeView* self, gp::Ctx* cx, const gp::HoverEvent* e
         h->selIdx = i;
         HomeNotify(win, cx);
     }
-    FileState* fs = h->files[i];
+    if (h->files[i].group && i < len(h->entryBounds)) {
+        HoverTooltipShow(cx, h->files[i].group->name, h->entryBounds[i]);
+        return;
+    }
+    FileState* fs = h->files[i].fs;
     if (!fs || len(fs->filePath) == 0 || i >= len(h->entryBounds)) {
         return;
     }
@@ -623,7 +643,7 @@ static bool HomeEntryAtPoint(HomePageUI* h, Point pt) {
 static void UpdateHomeMarquee(HomePageUI* h, Point pt) {
     h->selection.UpdateDrag(pt, BoundsRect(h->entriesView));
     for (int i = 0; i < h->entryCount; i++) {
-        h->selection.AddDragHit(h->files[i]->filePath, BoundsRect(h->entryBounds[i]));
+        h->selection.AddDragHit(h->files[i].Path(), BoundsRect(h->entryBounds[i]));
     }
 }
 
@@ -671,13 +691,16 @@ void HomeView::OnPageDrag(HomeView* self, gp::Ctx* cx, const gp::DragMoveEvent* 
 // keyboard / context-menu key falls back to the keyboard-selected home entry
 static void OnAboutContextMenu(MainWindow* win, gp::Ctx* cx, int idx, float x, float y) {
     HomePageUI* h = Ui(win);
-    Vec<FileState*>& files = h->files;
+    Vec<HomeItem>& files = h->files;
     bool fromClick = idx >= 0 && idx < len(files);
+    if (fromClick && files[idx].group) {
+        return;
+    }
     if (fromClick) {
         h->selIdx = idx;
     }
     h->menuPaths.Reset();
-    HomePageMenuPaths(win, fromClick ? files[idx]->filePath : Str{}, h->menuPaths);
+    HomePageMenuPaths(win, fromClick ? files[idx].Path() : Str{}, h->menuPaths);
     DeleteMenuModel(h->menu);
     h->menu = BuildHomeContextMenu(win, h->menuPaths);
     HomeNotify(win, cx);
@@ -739,22 +762,28 @@ void HomeView::OnMenuAction(HomeView* self, gp::Ctx* cx, const gp::ActionEvent* 
 
 void HomeView::OnEntryForget(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t idxIn) {
     int idx = (int)idxIn;
-    Vec<FileState*>& files = Ui(self->win)->files;
+    Vec<HomeItem>& files = Ui(self->win)->files;
     if (idx < 0 || idx >= len(files)) {
         return;
     }
-    TempStr path = str::DupTemp(files[idx]->filePath);
+    TempStr path = str::DupTemp(files[idx].Path());
     ForgetFileFromFrequentlyRead(self->win, path);
     HomeNotify(self->win, cx);
 }
 
 void HomeView::OnEntryPin(HomeView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t idxIn) {
     int idx = (int)idxIn;
-    Vec<FileState*>& files = Ui(self->win)->files;
+    Vec<HomeItem>& files = Ui(self->win)->files;
     if (idx < 0 || idx >= len(files)) {
         return;
     }
-    FileState* fs = files[idx];
+    if (TabGroup* group = files[idx].group) {
+        group->isPinned = false;
+        TabGroupsChanged();
+        gp::Notify(cx);
+        return;
+    }
+    FileState* fs = files[idx].fs;
     fs->isPinned = !fs->isPinned;
     gp::Notify(cx);
     HomePinsChanged();
@@ -1352,7 +1381,8 @@ static gp::El* HomeFileNameEl(gp::Ctx* cx, Str path, const StrVec& filterWords, 
 }
 
 static gp::El* HomePinButton(MainWindow* win, gp::Ctx* cx, int idx, bool list) {
-    bool pinned = Ui(win)->files[idx]->isPinned;
+    HomeItem item = Ui(win)->files[idx];
+    bool pinned = item.group || item.fs->isPinned;
     Str svg(pinned ? gIconPinFilled : gIconPin);
     Color fg = pinned ? HomePinColor() : ThemeWindowTextColor();
     auto id = GpuiDup(cx->a, fmt(list ? "home-row-pin-%d" : "home-thumb-pin-%d", idx));
@@ -1384,9 +1414,11 @@ static gp::El* HomePinButton(MainWindow* win, gp::Ctx* cx, int idx, bool list) {
 // the ✕ that forgets the file (shown on hover, as orig does)
 static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelected, const StrVec& filterWords) {
     const HomeMetrics& m = Ui(win)->metrics;
-    FileState* fs = Ui(win)->files[idx];
+    HomeItem item = Ui(win)->files[idx];
+    FileState* fs = item.fs;
+    TabGroup* group = item.group;
     Color colText = ThemeWindowTextColor();
-    HomeThumb* t = HomeThumbFor(fs);
+    HomeThumb* t = HomeThumbFor(item);
     Size frame = ThumbnailFrameSize();
 
     gp::El* cell = gp::Div(cx->a)
@@ -1405,7 +1437,7 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     // a thumbnail smaller than the frame (a whole page, a cover) sits at the
     // bottom of its slot, centered; an empty frame stands in until there is one
     HomeThumbReadPng(t);
-    Size drawn = frame;
+    Size drawn = group ? HomeGroupSize(frame) : frame;
     if (!t->size.IsEmpty() && t->size != frame) {
         drawn = ThumbnailDrawSize(t->size, frame);
     }
@@ -1426,8 +1458,36 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     slot->Child(page);
     gp::ImageSource src = gp::ImageSource::FromCustom(HomeThumbLoad, t);
     // no alt text: orig leaves the frame empty until the thumbnail is rendered
-    page->Child(gp::Div(cx->a)->SizeFull()->ClipY()->Child(
-        gp::ImageEl(cx->a, src, GStrL(""))->SizeFull()->ObjectFitMode(gp::ObjectFit::Cover)));
+    if (group) {
+        page->Bg(ToGpui(HomeGroupColor(group)));
+    }
+    if (!group || t->cover) {
+        page->Child(gp::Div(cx->a)->SizeFull()->ClipY()->Child(
+            gp::ImageEl(cx->a, src, GStrL(""))
+                ->SizeFull()
+                ->ObjectFitMode(group ? gp::ObjectFit::Contain : gp::ObjectFit::Cover)));
+    } else {
+        gp::Rgba gold = gp::Rgba8(255, 245, 215, 255);
+        float edge = drawn.dx / 10.f;
+        auto* spine = gp::Div(cx->a)->Absolute()->Top(0)->Bottom(0)->W(2)->Bg(gold);
+        IsUIRtl() ? spine->Right(edge) : spine->Left(edge);
+        page->Child(spine);
+        float width = drawn.dx - 4 * edge;
+        auto* title = gp::Div(cx->a)
+                          ->Absolute()
+                          ->Top(drawn.dy / 4.f)
+                          ->Left(2 * edge)
+                          ->W(width)
+                          ->H(drawn.dy / 3.f)
+                          ->FlexCol()
+                          ->ItemsCenter()
+                          ->JustifyBetween();
+        title->Child(gp::Div(cx->a)->W(width)->H(2)->Bg(gold));
+        title->Child(
+            gp::TextEl(cx->a, GpuiDup(cx->a, group->name))->Font(m.Font(15))->Fg(gold)->MaxW(width)->Truncate());
+        title->Child(gp::Div(cx->a)->W(width)->H(2)->Bg(gold));
+        page->Child(title);
+    }
     // the selection ring, just outside the page; always laid out so its rect
     // is known, drawn for the selected entry
     int ringGap = kThumbsSelectionGap + kThumbsSelectionDx;
@@ -1455,22 +1515,24 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     close->Absolute()->Top(5)->GroupHoverVisible();
     isRtl ? close->Left(5) : close->Right(5);
     // a server-only file has no history entry to remove or pin
-    bool serverOnly = IsServerOnlyFile(fs->filePath);
+    bool serverOnly = fs && IsServerOnlyFile(fs->filePath);
     if (CanAccessDisk() && !serverOnly) {
-        page->Child(close);
+        if (!group) {
+            page->Child(close);
+        }
         auto* pin = HomePinButton(win, cx, idx, false)->Absolute()->Bottom(kThumbsProgressDy + 5);
         isRtl ? pin->Right(5) : pin->Left(5);
         page->Child(pin);
     }
     // ng: the website puts it top-right, where orig's ✕ is
-    ServerFileState srv = GetServerFileState(fs->filePath, GetHomeFileSize(fs->filePath));
+    ServerFileState srv = fs ? GetServerFileState(fs->filePath, GetHomeFileSize(fs->filePath)) : ServerFileState::None;
     if (srv != ServerFileState::None) {
         gp::El* badge = ServerBadgeEl(cx, srv, m)->Absolute()->Top(4);
         isRtl ? badge->Right(4) : badge->Left(4);
         page->Child(badge);
     }
     float progress = 0;
-    TempStr meta = HomeThumbnailMetaTemp(fs, &progress);
+    TempStr meta = group ? TabGroupInfoTemp(group, true) : HomeThumbnailMetaTemp(fs, &progress);
     if (progress > 0) {
         gp::El* bar = gp::Div(cx->a)
                           ->Absolute()
@@ -1485,20 +1547,29 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
 
     // the caption: the name over the page count
     gp::El* caption = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->H((float)m.CaptionHeight())->Shrink0();
-    caption->Child(
-        gp::Div(cx->a)
-            ->FlexRow()
-            ->W(gp::kFill)
-            ->H((float)m.Extent(kThumbsCaptionLineDy))
-            ->ItemsCenter()
-            ->ClipX()
-            ->Child(HomeFileNameEl(cx, fs->filePath, filterWords, m.Font(kHomeTextFontPx), colText)->Flex1()->MinW(0)));
+    auto* label = group ? gp::TextEl(cx->a, GpuiDup(cx->a, group->name))
+                              ->TextCenter()
+                              ->Font(m.Font(kHomeTextFontPx))
+                              ->Fg(ToGpui(colText))
+                              ->Truncate()
+                        : HomeFileNameEl(cx, fs->filePath, filterWords, m.Font(kHomeTextFontPx), colText);
+    caption->Child(gp::Div(cx->a)
+                       ->FlexRow()
+                       ->W(gp::kFill)
+                       ->H((float)m.Extent(kThumbsCaptionLineDy))
+                       ->ItemsCenter()
+                       ->ClipX()
+                       ->Child(label->Flex1()->MinW(0)));
     if (len(meta) > 0) {
-        caption->Child(gp::TextEl(cx->a, GpuiDup(cx->a, meta))
-                           ->Font(m.Font(kHomeMetaFontPx))
-                           ->Fg(ToGpui(ThemeWindowTextDisabledColor()))
-                           ->H((float)m.Extent(kThumbsCaptionMetaDy))
-                           ->Truncate());
+        auto* info = gp::TextEl(cx->a, GpuiDup(cx->a, meta))
+                         ->Font(m.Font(kHomeMetaFontPx))
+                         ->Fg(ToGpui(ThemeWindowTextDisabledColor()))
+                         ->H((float)m.Extent(kThumbsCaptionMetaDy))
+                         ->Truncate();
+        if (group) {
+            info->W(gp::kFill)->TextCenter();
+        }
+        caption->Child(info);
     }
     cell->Child(caption);
     return cell;
@@ -1507,11 +1578,13 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
 // one list row: thumbnail, file name, directory, size, ✕ and the pin
 static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelected, const StrVec& filterWords) {
     const HomeMetrics& m = Ui(win)->metrics;
-    FileState* fs = Ui(win)->files[idx];
+    HomeItem item = Ui(win)->files[idx];
+    FileState* fs = item.fs;
+    TabGroup* group = item.group;
     Color colText = ThemeWindowTextColor();
     Color colDim = ThemeWindowTextDisabledColor();
     const gp::Theme& th = gp::ThemeNow(cx->app);
-    HomeThumb* t = HomeThumbFor(fs);
+    HomeThumb* t = HomeThumbFor(item);
 
     gp::El* row = gp::Div(cx->a)
                       ->FlexRow()
@@ -1533,6 +1606,32 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
     }
 
     gp::ImageSource src = gp::ImageSource::FromCustom(HomeThumbLoad, t);
+    if (group) {
+        auto* book = gp::Div(cx->a)
+                         ->W((float)kHomeListThumbDx)
+                         ->H((float)kHomeListThumbDy)
+                         ->Shrink0()
+                         ->Bg(ToGpui(HomeGroupColor(group)));
+        if (t->cover) {
+            book->Child(gp::ImageEl(cx->a, src, GStrL(""))->SizeFull()->ObjectFitMode(gp::ObjectFit::Contain));
+        } else {
+            book->Child(
+                gp::Div(cx->a)->Absolute()->Left(3)->Top(0)->Bottom(0)->W(1)->Bg(gp::Rgba8(255, 245, 215, 255)));
+        }
+        row->Child(book);
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, group->name))
+                       ->Flex1()
+                       ->MinW(0)
+                       ->Font(m.Font(kHomeTextFontPx))
+                       ->Fg(ToGpui(colText))
+                       ->Truncate());
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, TabGroupInfoTemp(group, true)))
+                       ->Font(m.Font(kHomeMetaFontPx))
+                       ->Fg(ToGpui(colDim))
+                       ->Truncate());
+        row->Child(HomePinButton(win, cx, idx, true));
+        return row;
+    }
     row->Child(gp::Div(cx->a)
                    ->W((float)kHomeListThumbDx)
                    ->H((float)kHomeListThumbDy)
@@ -1671,8 +1770,8 @@ static gpc::PopupMenu* HomePopupFromModel(gp::Ctx* cx, MenuModel* model, Str id)
 
 // The cue names the key that focuses the search box as this platform writes
 // it (⌘F on mac) and as the user bound it; the translations carry "Ctrl + F".
-static TempStr HomeSearchCueTemp(int nFiles) {
-    TempStr cue = fmt(Tr("Search %d files (Ctrl + F)").s, nFiles);
+static TempStr HomeSearchCueTemp() {
+    TempStr cue = HomeSearchHintTemp();
     TempStr key = ShortcutsForCmdTemp(CmdFindFirst, 1);
     if (len(key) == 0) {
         return str::ReplaceTemp(cue, StrL(" (Ctrl + F)"), StrL(""));
@@ -1706,13 +1805,13 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     const HomeMetrics& m = h->metrics;
     VecReset(h->files);
     StrVec filterWords;
-    CollectHomePageFiles(HomeSearchQueryTemp(win), h->files, filterWords);
+    CollectHomeItems(HomeSearchQueryTemp(win), h->files, filterWords);
     // ng: the website's server-only documents, after the local ones
     Vec<FileState*> serverOnly;
     ServerOnlyFileStates(serverOnly);
     for (FileState* fs : serverOnly) {
         if (len(filterWords) == 0 || FilterMatches(path::GetBaseNameTemp(fs->filePath), filterWords)) {
-            VecAppend(h->files, fs);
+            VecAppend(h->files, HomeItem{fs});
         }
     }
     h->filesLaidOut = true;
@@ -1845,7 +1944,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     LayoutHomeHeader(hin, hdrRow);
     h->brandShown = hdrRow.showBrand;
 
-    TempStr cue = HomeSearchCueTemp(CountHomePageFiles());
+    TempStr cue = HomeSearchCueTemp();
     // Allow for the input's horizontal padding and border.
     float cueWidth = gp::MeasureText(&cx->win->paint, ToGpui(cue), (float)m.searchFont, 0).w;
     Str placeholder = cueWidth + 18 > hdrRow.searchDx ? Tr("Search") : Str(cue);
@@ -1935,8 +2034,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     if (listView) {
         content->Gap(0);
         for (int i = 0; i < nFiles; i++) {
-            bool selected =
-                h->selection.explicitSelection ? h->selection.Contains(h->files[i]->filePath) : i == h->selIdx;
+            bool selected = h->selection.explicitSelection ? h->selection.Contains(h->files[i].Path()) : i == h->selIdx;
             content->Child(HomeListRowEl(win, cx, i, selected, filterWords));
         }
     } else {
@@ -1949,7 +2047,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
                     break;
                 }
                 bool selected =
-                    h->selection.explicitSelection ? h->selection.Contains(h->files[idx]->filePath) : idx == h->selIdx;
+                    h->selection.explicitSelection ? h->selection.Contains(h->files[idx].Path()) : idx == h->selIdx;
                 rowEl->Child(HomeThumbnailEl(win, cx, idx, selected, filterWords));
             }
             content->Child(rowEl);
@@ -2082,7 +2180,7 @@ TempStr HomeSelectionForWindowTemp(int* exitCodeOut, int winIdx) {
     int sel = h->selIdx;
     Str path;
     if (sel >= 0 && sel < len(h->files)) {
-        path = h->files[sel]->filePath;
+        path = h->files[sel].Path();
     }
     bool searchFocus = h->search && win->gpuiWin && gp::FocusHandleIsFocused(win->gpuiWin, h->search->focus);
     int searchBox = h->search ? 1 : 0;
@@ -2119,7 +2217,7 @@ TempStr HomeSelectionForWindowTemp(int* exitCodeOut, int winIdx) {
             gSelectedTipIdx, RectCsvTemp(tipRect), header));
     out.Append(fmt("\nmarquee=%s selected=", RectCsvTemp(h->selection.marquee)));
     for (int i = 0; i < len(h->files); i++) {
-        if (h->selection.Contains(h->files[i]->filePath)) {
+        if (h->selection.Contains(h->files[i].Path())) {
             out.Append(fmt("%d,", i));
         }
     }
@@ -2165,7 +2263,10 @@ TempStr HomeListRowsResultTemp(int* exitCodeOut) {
         return finish(2);
     }
     for (int i = 0; i < n; i++) {
-        i64 size = GetHomeFileSize(h->files[i]->filePath);
+        if (h->files[i].group) {
+            continue;
+        }
+        i64 size = GetHomeFileSize(h->files[i].Path());
         if (size == kHomeFileSizePending) {
             out.Append(StrL("NOTREADY size-pending\n"));
             return finish(2);
@@ -2178,7 +2279,11 @@ TempStr HomeListRowsResultTemp(int* exitCodeOut) {
     }
     out.Append(fmt("OK rows=%d\n", n));
     for (int i = 0; i < n; i++) {
-        FileState* fs = h->files[i];
+        if (h->files[i].group) {
+            out.Append(fmt("row=%d group=%s\n", i, h->files[i].group->name));
+            continue;
+        }
+        FileState* fs = h->files[i].fs;
         i64 size = GetHomeFileSize(fs->filePath);
         TempStr sizeText = size < 0 ? str::DupTemp(StrL("")) : str::FormatSizeShortTemp(size);
         Rect r = size < 0 ? Rect{} : BoundsRect(h->listSizeBounds[i]);
@@ -2214,7 +2319,7 @@ Str HomePageSelectedFilePathTemp(MainWindow* win) {
     if (idx < 0 || idx >= len(h->files)) {
         return {};
     }
-    return str::DupTemp(h->files[idx]->filePath);
+    return str::DupTemp(h->files[idx].Path());
 }
 
 bool HomePageClearSelection(MainWindow* win) {

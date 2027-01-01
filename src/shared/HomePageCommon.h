@@ -14,8 +14,20 @@ void EnsureTipsParsed();
 TempStr GetAppVersionTemp();
 TempStr AboutVersionLineTemp();
 void AboutSourceRow(Str* text, Str* url);
-int CountHomePageFiles();
-int CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords);
+TempStr HomeSearchHintTemp();
+
+// Group covers participate in layout and search, never in file operations.
+struct HomeItem {
+    FileState* fs = nullptr;
+    TabGroup* group = nullptr;
+
+    Str Path() const { return fs ? fs->filePath : Str{}; }
+};
+
+int CollectHomeItems(Str searchQuery, Vec<HomeItem>& items, StrVec& filterWords);
+Pixmap* HomeGroupCover(TabGroup* group);
+Color HomeGroupColor(TabGroup* group);
+Size HomeGroupSize(Size frame);
 TempStr HomeThumbnailMetaTemp(FileState* fs, float* progressOut);
 Color HomePinColor();
 constexpr i64 kHomeFileSizePending = -2;
@@ -43,11 +55,10 @@ struct HomeSelection {
     void UpdateDrag(Point pt, Rect viewport);
     void AddDragHit(Str path, Rect bounds);
     void EndDrag();
-    void MenuPaths(Str target, const Vec<FileState*>& visible, StrVec& out) const;
+    void MenuPaths(Str target, const Vec<HomeItem>& visible, StrVec& out) const;
 };
 
 bool HomeFilesAllPinned(const StrVec& paths);
-void HomePinsChanged();
 bool RunHomeFilesCommand(MainWindow* win, const StrVec& paths, int cmd);
 
 // the header row: [brand] [search] [Open icon "Open..."] [view icons]

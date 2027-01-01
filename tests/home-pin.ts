@@ -11,7 +11,7 @@ import { captureWindowDCRegionPixels, captureWindowPixels, getCursorPos, setCurs
 
 // The fixture is monochrome. Find the red badge in the entries area so the
 // click follows the actual layout at any DPI.
-function badge(canvas: number, area: number[]) {
+export function badge(canvas: number, area: number[]) {
   const [x, y, w, h] = area as [number, number, number, number];
   const shot = USE_NG ? captureWindowPixels(canvas) : null;
   const data = shot ? shot.data : captureWindowDCRegionPixels(canvas, x, y, w, h);

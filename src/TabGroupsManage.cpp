@@ -35,7 +35,7 @@
 //   group #1                        4 tabs
 //   group #2                        2 tabs     the saved groups
 //   Delete                         [Cancel] [Save]
-constexpr int kTabGroupsDlgDx = 400;
+constexpr int kTabGroupsDlgDx = 460;
 constexpr int kTabGroupsDlgDy = 350;
 
 struct TabGroupsListBoxModel : ListBoxModel {
@@ -62,6 +62,25 @@ struct TabGroupsWnd : WindowBase {
     HWND hwndParent = nullptr;
     Edit* editName = nullptr;
     Checkbox* cbAutoSync = nullptr;
+    Checkbox* pin = nullptr;
+    VirtButton* rename = nullptr;
+    VirtButton* cover = nullptr;
+    VirtButton* reset = nullptr;
+    VirtButton* up = nullptr;
+    VirtButton* down = nullptr;
+    TabGroup* Selected() { return TabGroupAt(listBox->GetCurrentSelection()); }
+    void OnKeyDown(KeyEvent* ev) {
+        if (mode == TabGroupDialogMode::Open && ev->vkey == VK_RETURN && editName && ev->hwnd == editName->hwnd) {
+            OnRename(nullptr);
+            ev->didHandle = true;
+        }
+    }
+    void OnPin();
+    void OnRename(VirtMouseEvent*) { RenameTabGroup(Selected(), editName->GetTextTemp()); }
+    void OnCover(VirtMouseEvent*);
+    void OnReset(VirtMouseEvent*) { SetTabGroupCover(Selected(), {}); }
+    void OnUp(VirtMouseEvent*) { MoveTabGroup(listBox->GetCurrentSelection(), -1); }
+    void OnDown(VirtMouseEvent*) { MoveTabGroup(listBox->GetCurrentSelection(), 1); }
     VirtListBox* listBox = nullptr;
     TabGroupsListBoxModel* model = nullptr;
     VirtButton* btnOk = nullptr;
@@ -75,7 +94,7 @@ struct TabGroupsWnd : WindowBase {
     void SaveTabGroup();
     void OpenTabGroup();
     void DeleteTabGroup(VirtMouseEvent* ev = nullptr);
-    void UpdateDeleteButton();
+    void UpdateActions();
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
 };
@@ -100,6 +119,7 @@ void TabGroupsWnd::SaveTabGroup() {
 
     auto* group = AllocStruct<TabGroup>();
     group->name = str::Dup(name);
+    group->isPinned = pin->IsChecked();
     group->autoSync = cbAutoSync && cbAutoSync->IsChecked();
     SetTabGroupFiles(group, win);
 
@@ -108,43 +128,67 @@ void TabGroupsWnd::SaveTabGroup() {
     }
     VecAppend(*gSettings->tabGroups, group);
     LinkTabGroup(win, group);
-    ScheduleSaveSettings();
+    TabGroupsChanged();
     Close();
 }
 
 void TabGroupsWnd::OpenTabGroup() {
-    int sel = listBox ? listBox->GetCurrentSelection() : -1;
-    if (sel < 0) {
+    if (!RestoreTabGroup(win, Selected())) {
         return;
     }
-    auto* groups = gSettings->tabGroups;
-    if (!groups || sel >= len(*groups)) {
-        return;
-    }
-    TabGroup* group = (*groups)[sel];
-    if (!group->tabFiles || len(*group->tabFiles) == 0) {
-        return;
-    }
-
-    // reuse current window if it has no files open (only about tab or empty)
-    MainWindow* targetMain = win;
-    bool hasFiles = HasOpenedDocuments(targetMain);
-    MainWindow* targetWin = hasFiles ? CreateAndShowMainWindow(nullptr) : targetMain;
-    if (!targetWin) {
-        return;
-    }
-    OpenTabGroupFiles(group, targetWin);
     // post WM_CLOSE instead of DestroyWindow so we return from the
     // listbox double-click callback before the dialog is torn down
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
 }
 
-void TabGroupsWnd::UpdateDeleteButton() {
+void TabGroupsWnd::UpdateActions() {
     if (!btnDelete) {
         return;
     }
     int sel = listBox ? listBox->GetCurrentSelection() : -1;
-    SetDlgButtonEnabled(btnDelete, DlgButtonStyle::Ghost, sel >= 0);
+    TabGroup* group = TabGroupAt(sel);
+    SetDlgButtonEnabled(btnDelete, DlgButtonStyle::Ghost, group != nullptr);
+    if (mode == TabGroupDialogMode::Open && pin) {
+        pin->SetIsEnabled(group != nullptr);
+        pin->SetIsChecked(group && group->isPinned);
+        editName->SetText(group ? group->name : Str{});
+        editName->SetIsEnabled(group != nullptr);
+        SetDlgButtonEnabled(rename, DlgButtonStyle::Ghost, group != nullptr);
+        SetDlgButtonEnabled(cover, DlgButtonStyle::Ghost, group && CanAccessDisk());
+        SetDlgButtonEnabled(reset, DlgButtonStyle::Ghost, group && len(group->coverImage));
+        SetDlgButtonEnabled(up, DlgButtonStyle::Ghost, group && sel > 0);
+        SetDlgButtonEnabled(down, DlgButtonStyle::Ghost, group && TabGroupAt(sel + 1));
+    }
+}
+
+void RefreshTabGroupDialogs(bool resetSelection) {
+    for (auto* w : gTabGroupsWnds) {
+        int i = resetSelection ? -1 : w->listBox->GetCurrentSelection();
+        TabGroup* selected = i >= 0 && i < w->model->ItemsCount() ? w->model->groups[i] : nullptr;
+        PopulateListBox(w);
+        w->listBox->SetCurrentSelection(VecFind(w->model->groups, selected));
+        w->UpdateActions();
+    }
+}
+
+void TabGroupsWnd::OnPin() {
+    TabGroup* group = Selected();
+    if (group && group->isPinned != pin->IsChecked()) {
+        group->isPinned = pin->IsChecked();
+        TabGroupsChanged();
+    }
+}
+
+void TabGroupsWnd::OnCover(VirtMouseEvent*) {
+    TabGroup* group = Selected();
+    if (!group || !CanAccessDisk()) {
+        return;
+    }
+    StrVec files;
+    Str path = TakeTestOpenFileNames(files) && len(files) ? files[0] : PickImageFilePathTemp(hwnd);
+    if (len(path)) {
+        SetTabGroupCover(group, path);
+    }
 }
 
 void TabGroupsWnd::DeleteTabGroup(VirtMouseEvent*) {
@@ -159,9 +203,7 @@ void TabGroupsWnd::DeleteTabGroup(VirtMouseEvent*) {
     TabGroup* group = (*groups)[sel];
     VecRemove(*groups, group);
     FreeTabGroup(group);
-    ScheduleSaveSettings();
-    PopulateListBox(this);
-    UpdateDeleteButton();
+    TabGroupsChanged();
 }
 
 static void DrawTabGroupItem(TabGroupsWnd* w, VirtListBox::DrawItemEvent* ev) {
@@ -284,16 +326,50 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
         vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
         cbAutoSync = NewDlgCheckbox(hwnd, TrD("&Keep the group in sync with this window's tabs"), fontText, false);
         vbox->AddChild(new Padding(cbAutoSync, DpiScaledInsets(0, kToolDlgPadDx, 8, kToolDlgPadDx)));
+        pin = NewDlgCheckbox(hwnd, TrD("Pin to Home"), fontText, false);
+        vbox->AddChild(new Padding(pin, DpiScaledInsets(0, kToolDlgPadDx, 8, kToolDlgPadDx)));
         vbox->AddChild(new VirtLine());
     }
 
     listBox = NewDlgList(GetDpi(), fontText);
     listBox->onDrawItem = MkFunc1(DrawTabGroupItem, this);
-    listBox->onSelectionChanged = MkMethod0<TabGroupsWnd, &TabGroupsWnd::UpdateDeleteButton>(this);
+    listBox->onSelectionChanged = MkMethod0<TabGroupsWnd, &TabGroupsWnd::UpdateActions>(this);
     listBox->onDoubleClick = MkFunc1(OnListDoubleClick, this);
     model = new TabGroupsListBoxModel();
     PopulateListBox(this);
     vbox->AddChild(NewDlgListBox(listBox), 1);
+
+    if (mode == TabGroupDialogMode::Open) {
+        HBox* row = NewDlgFieldRow();
+        row->AddChild(NewDlgLabel(TrD("Name:"), fontText, ThemeWindowDarkerTextColor(), kToolDlgRowDy));
+        editName = NewDlgEdit(hwnd, fontText, {}, 0);
+        row->AddChild(NewDlgUnderlined(editName), 1);
+        rename = NewDlgButton(hwnd, TrD("Rename"), fontText, DlgButtonStyle::Ghost, false);
+        rename->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnRename>(this);
+        row->AddChild(rename);
+        vbox->AddChild(NewDlgSection(row));
+
+        row = NewDlgRow();
+        pin = NewDlgCheckbox(hwnd, TrD("Pin to Home"), fontText, false);
+        pin->onStateChanged = MkMethod0<TabGroupsWnd, &TabGroupsWnd::OnPin>(this);
+        row->AddChild(pin);
+        up = NewDlgButton(hwnd, TrD("Move Up"), fontText, DlgButtonStyle::Ghost, false);
+        up->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnUp>(this);
+        row->AddChild(up);
+        down = NewDlgButton(hwnd, TrD("Move Down"), fontText, DlgButtonStyle::Ghost, false);
+        down->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnDown>(this);
+        row->AddChild(down);
+        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+
+        row = NewDlgRow();
+        cover = NewDlgButton(hwnd, TrD("Choose Cover..."), fontText, DlgButtonStyle::Ghost, false);
+        cover->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnCover>(this);
+        row->AddChild(cover);
+        reset = NewDlgButton(hwnd, TrD("Reset Cover"), fontText, DlgButtonStyle::Ghost, false);
+        reset->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnReset>(this);
+        row->AddChild(reset);
+        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+    }
 
     btnDelete = NewDlgButton(hwnd, TrD("Delete"), fontText, DlgButtonStyle::Ghost, false);
     btnDelete->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::DeleteTabGroup>(this);
@@ -305,14 +381,15 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnDelete));
     layout = vbox;
 
-    SetWindowPos(hwnd, nullptr, 0, 0, DpiScale(kTabGroupsDlgDx), DpiScale(kTabGroupsDlgDy), SWP_NOMOVE | SWP_NOZORDER);
+    SetWindowPos(hwnd, nullptr, 0, 0, DpiScale(kTabGroupsDlgDx),
+                 DpiScale(mode == TabGroupDialogMode::Open ? 450 : kTabGroupsDlgDy), SWP_NOMOVE | SWP_NOZORDER);
     DoLayout();
     HwndCenterDialog(hwnd, hwndParent);
     HwndEnsureOnScreen(hwnd);
     UpdateTheme();
-    UpdateDeleteButton();
+    UpdateActions();
     SetIsVisible(true);
-    if (editName) {
+    if (mode == TabGroupDialogMode::Save) {
         EditSelectAll(editName);
         EditSetFocus(editName);
     } else {
@@ -337,6 +414,7 @@ void ShowTabGroupsDialog(MainWindow* win, TabGroupDialogMode mode) {
     auto* wnd = new TabGroupsWnd();
     wnd->SetFont(GetAppFont());
     wnd->closeOnEsc = true;
+    wnd->onKeyDown = MkMethod1<TabGroupsWnd, KeyEvent*, &TabGroupsWnd::OnKeyDown>(wnd);
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnTabGroupsClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnTabGroupsDestroy);
     if (!wnd->Create(win, mode)) {

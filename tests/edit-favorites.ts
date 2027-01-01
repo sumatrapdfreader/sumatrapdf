@@ -32,8 +32,6 @@ import {
 const kPages = 3;
 const kWaitMs = 5000;
 const MK_LBUTTON = 1;
-// ng's tool window name (DlgWindowSpec.name)
-const kNgWindow = "addfavorite";
 // gpui's accessibility role for a text field
 const kRoleTextField = 17;
 
@@ -140,7 +138,7 @@ export function origDriver(client: ControlClient, frame: number, pid: number, di
     async click(label) {
       const btn = (await virt()).find((r) => r.text === label)?.rect;
       if (!btn) {
-        // The native Floating checkbox is a child HWND.
+        // Native checkboxes are child HWNDs.
         let checkbox = 0;
         enumChildWindows(dlg, (h) => {
           if (getClassName(h) === "Button" && getWindowText(h) === label) checkbox = h;
@@ -185,12 +183,12 @@ function parseBoxes(layout: string, prefix: string): Box[] {
   return res;
 }
 
-export function ngDriver(client: ControlClient): Driver {
+export function ngDriver(client: ControlClient, windowName = "addfavorite"): Driver {
   const req = async (...args: (string | number)[]) =>
     String((await client.request(ControlCommand.TestToolWindow, args))[1] ?? "");
-  const layout = () => req("layout", kNgWindow, "", 0, 0, 0, 0);
+  const layout = () => req("layout", windowName, "", 0, 0, 0, 0);
   const clickBox = async (b: Box) => {
-    await req("input", kNgWindow, "click", b.x + (b.dx >> 1), b.y + (b.dy >> 1), 0, 0);
+    await req("input", windowName, "click", b.x + (b.dx >> 1), b.y + (b.dy >> 1), 0, 0);
     await sleep(150);
   };
   const textFields = async () => {
@@ -240,7 +238,7 @@ export function ngDriver(client: ControlClient): Driver {
       }
       await clickBox(field);
       for (const ch of text) {
-        await req("input", kNgWindow, "char", ch.codePointAt(0)!, 0, 0, 0);
+        await req("input", windowName, "char", ch.codePointAt(0)!, 0, 0, 0);
       }
     },
     nameFields: async () => (await textFields()).length,

@@ -34,6 +34,7 @@
 #include "SearchAndDDE.h"
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
+#include "HomePage.h"
 
 // One-off helpers that orig and ng both need and that have no shared file of
 // their own module: each is a few lines used by one dialog or panel.
@@ -56,6 +57,12 @@ void FreeTabGroup(TabGroup* group) {
     if (!group) {
         return;
     }
+    for (MainWindow* win : gWindows) {
+        if (win->syncedTabGroup == group) {
+            win->syncedTabGroup = nullptr;
+        }
+    }
+    str::Free(group->coverImage);
     str::Free(group->name);
     if (group->tabFiles) {
         ClearTabFiles(*group->tabFiles);
@@ -81,7 +88,7 @@ void SetTabGroupFiles(TabGroup* group, MainWindow* win) {
     }
 }
 
-void OpenTabGroupFiles(TabGroup* group, MainWindow* win) {
+static void OpenTabGroupFiles(TabGroup* group, MainWindow* win) {
     // LoadDocument can pump messages. A settings save can rebuild an AutoSync
     // group's files while we're opening them.
     Vec<TabFile> files;
@@ -133,6 +140,57 @@ void OpenTabGroupFiles(TabGroup* group, MainWindow* win) {
     }
 }
 
+TabGroup* TabGroupAt(int index) {
+    auto* groups = gSettings->tabGroups;
+    return groups && index >= 0 && index < len(*groups) ? (*groups)[index] : nullptr;
+}
+
+// Home and Restore Tab Group must agree on window reuse, file history,
+// collapsed groups and AutoSync. Loading the first file can replace Home.
+bool RestoreTabGroup(MainWindow* win, TabGroup* group) {
+    if (!group || !group->tabFiles || !len(*group->tabFiles)) {
+        return false;
+    }
+    if (!OS_WASM && HasOpenedDocuments(win)) {
+        win = CreateAndShowMainWindow(nullptr);
+    }
+    if (!win || !gSettings->tabGroups || !VecContains(*gSettings->tabGroups, group)) {
+        return false;
+    }
+    OpenTabGroupFiles(group, win);
+    return true;
+}
+
+void TabGroupsChanged() {
+    HomePageInvalidateLayoutCache();
+    RefreshTabGroupDialogs();
+    HomePinsChanged();
+}
+
+void SetTabGroupCover(TabGroup* group, Str path) {
+    // A native picker may finish after a settings reload or group deletion.
+    if (!group || !gSettings->tabGroups || !VecContains(*gSettings->tabGroups, group)) {
+        return;
+    }
+    str::ReplaceWithCopy(&group->coverImage, path);
+    TabGroupsChanged();
+}
+
+void MoveTabGroup(int index, int delta) {
+    if (TabGroupAt(index) && TabGroupAt(index + delta)) {
+        auto& groups = *gSettings->tabGroups;
+        std::swap(groups[index], groups[index + delta]);
+        TabGroupsChanged();
+    }
+}
+
+void RenameTabGroup(TabGroup* group, Str name) {
+    if (group && !str::IsEmptyOrWhiteSpace(name)) {
+        str::ReplaceWithCopy(&group->name, name);
+        TabGroupsChanged();
+    }
+}
+
 // An AutoSync group follows win's tabs from now on; any other group unlinks it.
 void LinkTabGroup(MainWindow* win, TabGroup* group) {
     win->syncedTabGroup = (group && group->autoSync) ? group : nullptr;
@@ -161,12 +219,13 @@ void SyncTabGroups() {
 }
 
 // what the tab group lists show next to a group's name: "4 tabs, synced"
-TempStr TabGroupInfoTemp(TabGroup* group) {
+TempStr TabGroupInfoTemp(TabGroup* group, bool home) {
     int n = group->tabFiles ? len(*group->tabFiles) : 0;
-    if (group->autoSync) {
-        return fmt(Tr("%d tabs, synced").s, n);
+    TempStr info = group->autoSync ? fmt(Tr("%d tabs, synced").s, n) : fmt(Tr("%d tabs").s, n);
+    if (home) {
+        return fmt("%s · %s", Tr("Tab group"), info);
     }
-    return fmt("%d tabs", n);
+    return group->isPinned ? fmt("%s · %s", Tr("Pinned"), info) : info;
 }
 
 Str ScrollbarModeDisplayName(int idx) {

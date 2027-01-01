@@ -3,6 +3,8 @@
 
 // --- shared by ImageSaveCropResizeCommon.cpp and each app's ImageSaveCropResize.cpp ---
 
+struct Pixmap;
+Pixmap* ResizePixmap(Pixmap* src, int w, int h);
 bool ExtMatchesOriginal(Str ext, Str originalExt);
 TempStr PathWithExtTemp(Str path, Str ext);
 

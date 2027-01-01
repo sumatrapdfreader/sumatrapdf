@@ -234,6 +234,10 @@ struct TabFile {
 struct TabGroup {
     // name of the tab group, as shown when restoring it
     Str name;
+    // show this saved tab group on the Home page
+    bool isPinned;
+    // optional path to an image for this group's Home page cover
+    Str coverImage;
     // documents that belong to this tab group
     Vec<TabFile*>* tabFiles;
     // if true, the group follows the tabs of the window it was saved from

@@ -3375,6 +3375,7 @@ void RefreshTabTitles(MainWindow* win, WindowTab* only) {
 }
 
 void ReloadSettingsUpdateWindows() {
+    RefreshTabGroupDialogs(true);
     // the palette's and favorites dialog's rows point into the old gSettings
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
@@ -10840,7 +10841,7 @@ static Annotation* CreateImageStampAnnotation(MainWindow* win, WindowTab* tab, D
     return EngineMupdfCreateAnnotation(engine, pageNoUnderCursor, ptOnPage, &args);
 }
 
-static TempStr PickImageFilePathTemp(HWND hwnd) {
+TempStr PickImageFilePathTemp(HWND hwnd) {
     WCHAR pathW[MAX_PATH + 1]{};
     str::Builder fileFilter;
     fileFilter.Reserve(256);
@@ -19021,6 +19022,7 @@ Exit:
     // must be after uitask::Destroy() because we might have queued ReloadSettings()
     // which crashes if gSettings is freed
     FileHistorySetStates(nullptr);
+    ClearHomeGroupCovers();
     CleanUpSettings();
     FreeAnnotationClipboard();
     DeleteSyncTempFiles();

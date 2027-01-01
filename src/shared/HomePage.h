@@ -30,6 +30,8 @@ void SetHomePageListView(bool listView);
 void SetPromoString(Str s);
 void FreeHomePageTips();
 void HomePageInvalidateLayoutCache();
+void HomePinsChanged();
+void ClearHomeGroupCovers();
 void PickAnotherRandomTip();
 
 void HomePageFocusSearch(MainWindow* win);
@@ -66,6 +68,7 @@ bool HomePageOnCanvasMessage(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp, LR
 void HomePageOnWindowActivate(MainWindow* win, bool active);
 bool HomePageOnHover(MainWindow* win, int x, int y);
 Str HomePageFilePathAtTemp(MainWindow* win, int x, int y);
+void HomePageOpenSelected(MainWindow* win);
 void HomePageOpenFile(MainWindow* win, Str path);
 void HomePageClearActiveEntry(MainWindow* win);
 #endif

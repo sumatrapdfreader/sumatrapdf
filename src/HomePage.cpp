@@ -42,6 +42,7 @@
 #include "ServerFiles.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
+#include "AppHelpersCommon.h"
 
 // Opens a URL from tip markup.
 static void OpenTipUrl(Str url) {
@@ -811,7 +812,7 @@ void DrawAboutPage(MainWindow* win, Gfx* gfx) {
 constexpr i64 kSizeNotFetched = -2;
 constexpr i64 kSizeFetchFail = -1;
 
-struct ThumbnailLayout {
+struct ThumbnailLayout : HomeItem {
     Rect rcCell; // the grid slot; rcPage is the thumbnail inside it
     Rect rcPage;
     Size szThumb;
@@ -824,8 +825,7 @@ struct ThumbnailLayout {
     Rect rcListProgress;
     Rect rcListRemove;
     Rect rcListPin;
-    Rect rcListBadge;        // SumatraPDF Web's Server badge, after the file name
-    FileState* fs = nullptr; // info needed to draw the thumbnail
+    Rect rcListBadge; // SumatraPDF Web's Server badge, after the file name
     // Cached file::GetSize() so we don't hit the disk on every paint.
     // AppendBlanks zero-fills, so set to kSizeNotFetched after AppendBlanks.
     i64 fileSize = kSizeNotFetched;
@@ -853,12 +853,12 @@ static i64 HomeFileSize(ThumbnailLayout& t) {
 }
 
 // SumatraPDF Web's server-only documents, after the local ones
-static void AppendServerOnlyFiles(Vec<FileState*>& files, const StrVec& filterWords) {
+static void AppendServerOnlyFiles(Vec<HomeItem>& files, const StrVec& filterWords) {
     Vec<FileState*> serverOnly;
     ServerOnlyFileStates(serverOnly);
     for (FileState* fs : serverOnly) {
         if (len(filterWords) == 0 || FilterMatches(path::GetBaseNameTemp(fs->filePath), filterWords)) {
-            VecAppend(files, fs);
+            VecAppend(files, HomeItem{fs});
         }
     }
 }
@@ -995,6 +995,7 @@ struct HomeEntryCtrl : VirtCtrl {
     HomePinCtrl* pinBtn = nullptr;
     // a SumatraPDF Web file with no history entry
     bool serverOnly = false;
+    bool group = false;
 
     HomeEntryCtrl();
     ~HomeEntryCtrl() override;
@@ -1140,7 +1141,7 @@ static void UpdateHomeSearchCueBanner(MainWindow* win) {
         return;
     }
     // Tr returns Str; pass .s into type-safe fmt for the format string.
-    TempStr cue = fmt(Tr("Search %d files (Ctrl + F)").s, CountHomePageFiles());
+    TempStr cue = HomeSearchHintTemp();
     EditSetCueText(win->homeSearch, cue);
 }
 
@@ -1325,6 +1326,7 @@ static void ClearHomeLayoutCache(MainWindow* win) {
 // rebuilt on the next HomePageRelayout.
 // must be called before the FileState objects the cache points at are freed
 void HomePageInvalidateLayoutCache() {
+    ClearHomeGroupCovers();
     for (MainWindow* win : gWindows) {
         ClearHomeLayoutCache(win);
     }
@@ -1403,13 +1405,13 @@ static bool HomeLayoutCacheMatches(MainWindow* win, const Rect& rc, Str filterTe
 }
 
 // true if cached thumb FileState* sequence still matches the current file list
-static bool HomeLayoutCacheFilesMatch(MainWindow* win, const Vec<FileState*>& files) {
+static bool HomeLayoutCacheFilesMatch(MainWindow* win, const Vec<HomeItem>& files) {
     auto& c = HomeLayout(win);
     if (len(files) != c.nFiles || len(c.thumbs) != c.nFiles) {
         return false;
     }
     for (int i = 0; i < c.nFiles; i++) {
-        if (c.thumbs[i].fs != files[i]) {
+        if (c.thumbs[i].fs != files[i].fs || c.thumbs[i].group != files[i].group) {
             return false;
         }
     }
@@ -1516,8 +1518,8 @@ static void LayoutHomePage(HomePageLayout& l) {
 
     auto rc = l.rc;
     auto* win = l.win;
-    Vec<FileState*> fileStates;
-    int nFilesForLayout = CollectHomePageFiles(HomeSearchQueryTemp(win), fileStates, l.filterWords);
+    Vec<HomeItem> fileStates;
+    int nFilesForLayout = CollectHomeItems(HomeSearchQueryTemp(win), fileStates, l.filterWords);
     ServerFilesEnsureListed();
     AppendServerOnlyFiles(fileStates, l.filterWords);
 
@@ -1699,8 +1701,8 @@ static void LayoutHomePage(HomePageLayout& l) {
         for (int row = 0; row < nFiles; row++) {
             ThumbnailLayout& thumb = *VecAppendBlanks(l.thumbnails, 1);
             thumb.fileSize = kSizeNotFetched;
-            FileState* fs = fileStates[row];
-            thumb.fs = fs;
+            thumb.group = fileStates[row].group;
+            FileState* fs = thumb.fs = fileStates[row].fs;
             Rect rcRow(listX, ptOff.y + (row * kHomeListRowDy), thumbsContentWidth, kHomeListRowDy);
             thumb.rcListRow = rcRow;
             bool onScreen = IsHomeThumbOnScreen(rcRow, l.rcThumbsArea, listPrefetchY);
@@ -1735,7 +1737,7 @@ static void LayoutHomePage(HomePageLayout& l) {
             thumb.rcListProgress = rcProgress;
             thumb.rcListFileName = rcFileName;
             // already-cached in-memory thumb size only (no LoadThumbnail / disk)
-            if (onScreen && fs->thumbnail) {
+            if (onScreen && fs && fs->thumbnail) {
                 thumb.szThumb = Size(fs->thumbnail->width, fs->thumbnail->height);
             }
         }
@@ -1750,8 +1752,9 @@ static void LayoutHomePage(HomePageLayout& l) {
                 }
                 ThumbnailLayout& thumb = *VecAppendBlanks(l.thumbnails, 1);
                 thumb.fileSize = kSizeNotFetched;
-                FileState* fs = fileStates[(row * thumbsColsForLayout) + col];
-                thumb.fs = fs;
+                HomeItem item = fileStates[(row * thumbsColsForLayout) + col];
+                thumb.group = item.group;
+                FileState* fs = thumb.fs = item.fs;
 
                 Rect rcCell(ptOff.x + (col * (frame.dx + kThumbsSpaceBetweenX)),
                             ptOff.y + (row * (frame.dy + kThumbsSpaceBetweenY)), frame.dx, frame.dy);
@@ -1760,9 +1763,13 @@ static void LayoutHomePage(HomePageLayout& l) {
                 }
                 bool onScreen = IsHomeThumbOnScreen(rcCell, l.rcThumbsArea, thumbPrefetchY);
                 Rect rcPage = rcCell;
+                if (thumb.group) {
+                    rcPage.dx = HomeGroupSize(frame).dx;
+                    rcPage.x += (frame.dx - rcPage.dx) / 2;
+                }
                 // only use already-resident thumbnails for aspect adjust — never LoadThumbnail
                 // during layout (disk I/O dominated scroll/paint CPU)
-                if (onScreen && fs->thumbnail) {
+                if (onScreen && fs && fs->thumbnail) {
                     Size szThumb(fs->thumbnail->width, fs->thumbnail->height);
                     // a thumbnail smaller than the frame (a whole page, a cover)
                     // sits at the bottom of its cell, centered
@@ -2181,7 +2188,7 @@ TempStr HomeSelectionResultTemp(int* exitCodeOut) {
         RectCsvTemp(lastCaption), gSelectedIsPromo ? 1 : 0, gSelectedTipIdx, RectCsvTemp(tipRect), header));
     out.Append(fmt("\nmarquee=%s selected=", RectCsvTemp(selection.marquee)));
     for (int i = 0; i < len(c.thumbs); i++) {
-        if (selection.Contains(c.thumbs[i].fs->filePath)) {
+        if (selection.Contains(c.thumbs[i].Path())) {
             out.Append(fmt("%d,", i));
         }
     }
@@ -2220,8 +2227,12 @@ TempStr HomeListRowsResultTemp(int* exitCodeOut) {
     out.Append(fmt("OK rows=%d\n", len(c.thumbs)));
     for (int i = 0; i < len(c.thumbs); i++) {
         ThumbnailLayout& t = c.thumbs[i];
+        if (t.group) {
+            out.Append(fmt("row=%d group=%s\n", i, t.group->name));
+            continue;
+        }
         Rect r = t.rcListSize;
-        Str path = t.fs ? t.fs->filePath : Str{};
+        Str path = t.Path();
         // fileSize is fetched when a row is first drawn, so an off-screen row
         // still reads kSizeNotFetched and its size text is empty
         TempStr progress;
@@ -2377,8 +2388,18 @@ static void HomeForgetEntryClicked(MainWindow* win, VirtMouseEvent* ev) {
     }
 }
 
-static void HomePinEntryClicked(MainWindow*, VirtMouseEvent* ev) {
+static TabGroup* HomeGroupAt(MainWindow* win, int idx) {
+    auto& c = HomeLayout(win);
+    return c.valid && idx >= 0 && idx < len(c.thumbs) ? c.thumbs[idx].group : nullptr;
+}
+
+static void HomePinEntryClicked(MainWindow* win, VirtMouseEvent* ev) {
     auto* entry = (HomeEntryCtrl*)ev->target->parent;
+    if (TabGroup* group = HomeGroupAt(win, entry->idx)) {
+        group->isPinned = false;
+        TabGroupsChanged();
+        return;
+    }
     TempStr path = str::DupTemp(entry->filePath);
     if (len(path) == 0) {
         return;
@@ -2393,6 +2414,10 @@ static void HomePinEntryClicked(MainWindow*, VirtMouseEvent* ev) {
 
 static void HomeEntryOpenClicked(MainWindow* win, VirtMouseEvent* ev) {
     auto* entry = (HomeEntryCtrl*)ev->target;
+    if (TabGroup* group = HomeGroupAt(win, entry->idx)) {
+        RestoreTabGroup(win, group);
+        return;
+    }
     if (len(entry->filePath) == 0) {
         return;
     }
@@ -2474,6 +2499,47 @@ HomeEntryCtrl::HomeEntryCtrl() {
 
 // paints this entry's list row or thumbnail, from our window's layout entry at
 // our index (HomePageSyncChrome created us from it)
+static void DrawHomeGroup(Gfx* gfx, ThumbnailLayout& t, bool selected, bool rtl) {
+    TabGroup* group = t.group;
+    bool list = HomePageIsListView();
+    Rect box = list ? t.rcListThumb : t.rcPage;
+    if (!list) {
+        DrawHomeThumbnailShadow(gfx, box);
+    } else if (selected) {
+        DrawHomeSelectionOutline(gfx, HomeSelectionOutlineRect(t), 4);
+    }
+    Color paper = MkRgb(255, 245, 215);
+    gfx->FillRect(box, HomeGroupColor(group));
+    if (Pixmap* image = HomeGroupCover(group)) {
+        gfx->DrawPixmap(image, FitRectInRect(Size(image->width, image->height), box));
+    } else {
+        // A cloth binding with a gold spine and a title between two rules.
+        int line = std::max(1, box.dx / 60);
+        int edge = box.dx / 10;
+        int x = rtl ? box.Right() - edge - line : box.x + edge;
+        gfx->FillRect({x, box.y, line, box.dy}, paper);
+        if (!list) {
+            Rect title(box.x + 2 * edge, box.y + box.dy / 4, box.dx - 4 * edge, box.dy / 3);
+            gfx->FillRect({title.x, title.y, title.dx, line}, paper);
+            gfx->FillRect({title.x, title.Bottom(), title.dx, line}, paper);
+            gfx->DrawText(group->name, title, gfxTextCenter | gfxTextVCenter | gfxTextEllipsis, HomePageFont(15),
+                          paper);
+        }
+    }
+    gfx->DrawRect(box, ThemeEdgeColor());
+    Rect name = list ? t.rcListFileName : t.rcText;
+    Rect meta = t.rcListSize;
+    if (!list) {
+        name.dy = kThumbsCaptionLineDy;
+        meta = {name.x, name.Bottom(), name.dx, t.rcText.dy - name.dy};
+    } else {
+        meta = meta.Union(t.rcListProgress).Union(t.rcListRemove);
+    }
+    u32 flags = gfxTextEllipsis | gfxTextVCenter | (list ? (rtl ? gfxTextRight : gfxTextLeft) : gfxTextCenter);
+    gfx->DrawText(group->name, name, flags, HomePageFont(13), ThemeWindowTextColor());
+    gfx->DrawText(TabGroupInfoTemp(group, true), meta, flags, HomePageFont(12), ThemeWindowDarkerTextColor());
+}
+
 void HomeEntryCtrl::Paint(VirtPaintCtx& ctx) {
     auto* entries = (HomeEntriesCtrl*)parent;
     if (!entries || !entries->win || !entries->filterWords || !entries->highlighted) {
@@ -2496,7 +2562,9 @@ void HomeEntryCtrl::Paint(VirtPaintCtx& ctx) {
     // ctx.clip is the entries band (vwfClipChildren on the parent): an entry
     // scrolled partially out must not paint over the header / tip band
     gfx->PushClip(ctx.clip);
-    if (HomePageIsListView()) {
+    if (t->group) {
+        DrawHomeGroup(gfx, *t, isSelected, isRtl);
+    } else if (HomePageIsListView()) {
         DrawHomeListRow(gfx, *t, *entries->filterWords, *entries->highlighted, fontText, backgroundColor, isRtl,
                         isSelected);
     } else {
@@ -2560,7 +2628,7 @@ void HomeEntriesCtrl::UpdateButtonVisibility() {
     int n = ChildCount();
     for (int i = 0; i < n; i++) {
         HomeEntryCtrl* e = EntryAt(i);
-        bool show = canShow && (i == activeIdx) && !e->serverOnly;
+        bool show = canShow && (i == activeIdx) && !e->serverOnly && !e->group;
         e->closeBtn->visibility = show ? Visibility::Visible : Visibility::Collapse;
         bool pin = !e->serverOnly && (list || e->pinBtn->pinned || show);
         e->pinBtn->visibility = pin ? Visibility::Visible : Visibility::Collapse;
@@ -2894,7 +2962,7 @@ static bool HomeMarqueeMessage(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp) 
     }
     selection.UpdateDrag(pt, layout.rcThumbsArea);
     for (const auto& t : layout.thumbs) {
-        selection.AddDragHit(t.fs->filePath, HomeEntryRect(t));
+        selection.AddDragHit(t.Path(), HomeEntryRect(t));
     }
     if (msg == WM_LBUTTONUP) {
         selection.EndDrag();
@@ -3005,7 +3073,7 @@ static void HomePageSyncChrome(HomePageLayout& l) {
         ThumbnailLayout& t = cache.thumbs[i];
         HomeEntryCtrl* e = entries->EntryAt(i);
         e->idx = i;
-        Str path = t.fs ? t.fs->filePath : Str{};
+        Str path = t.Path();
         if (!str::Eq(e->filePath, path)) {
             str::ReplaceWithCopy(&e->filePath, path);
         }
@@ -3014,9 +3082,10 @@ static void HomePageSyncChrome(HomePageLayout& l) {
         e->SetBounds(rc);
         // a server-only file has no history entry to remove or pin
         e->serverOnly = IsServerOnlyFile(path);
-        e->pinBtn->pinned = t.fs && t.fs->isPinned;
+        e->group = t.group != nullptr;
+        e->pinBtn->pinned = e->group || (t.fs && t.fs->isPinned);
         if (listView) {
-            Visibility vis = e->serverOnly ? Visibility::Collapse : Visibility::Visible;
+            Visibility vis = e->serverOnly || e->group ? Visibility::Collapse : Visibility::Visible;
             e->removeBtn->visibility = vis;
             e->removeBtn->SetBounds(t.rcListRemove);
             e->pinBtn->SetBounds(t.rcListPin);
@@ -3107,8 +3176,7 @@ static void DrawHomePageLayout(HomePageLayout& l) {
                 if (!IsHomeThumbOnScreen(t.rcPage.Union(t.rcText), l.rcThumbsArea)) {
                     continue;
                 }
-                bool selected =
-                    selection.explicitSelection ? selection.Contains(t.fs->filePath) : i == win->homePageSelIdx;
+                bool selected = selection.explicitSelection ? selection.Contains(t.Path()) : i == win->homePageSelIdx;
                 if (!selected) {
                     continue;
                 }
@@ -3253,9 +3321,9 @@ void HomePageRelayout(MainWindow* win) {
     TempStr filterText = HomeSearchQueryTemp(win);
     bool usedCache = false;
     if (HomeLayoutCacheMatches(win, l.rc, filterText)) {
-        Vec<FileState*> files;
+        Vec<HomeItem> files;
         StrVec filterWords;
-        CollectHomePageFiles(HomeSearchQueryTemp(win), files, filterWords);
+        CollectHomeItems(HomeSearchQueryTemp(win), files, filterWords);
         AppendServerOnlyFiles(files, filterWords);
         if (HomeLayoutCacheFilesMatch(win, files)) {
             ApplyHomeLayoutCache(l, win->homePageScrollY);
@@ -3450,18 +3518,18 @@ static void HomePageShowSelectionTooltip(MainWindow* win) {
     HomeSyncLayoutCacheScroll(win);
     ThumbnailLayout& t = c.thumbs[idx];
     FileState* fs = t.fs;
-    if (!fs || len(fs->filePath) == 0) {
+    if (!t.group && (!fs || len(fs->filePath) == 0)) {
         win->DeleteToolTip();
         return;
     }
 
     // Same text as hover: path + size (size looked up only when shown)
-    TempStr tip = str::DupTemp(fs->filePath);
-    i64 size = HomeFileSize(t);
+    TempStr tip = str::DupTemp(t.group ? t.group->name : fs->filePath);
+    i64 size = fs ? HomeFileSize(t) : -1;
     if (size >= 0) {
         tip = fmt("%s  %s", tip, str::FormatSizeShortTemp(size, nullptr));
     }
-    TempStr serverNote = ServerNameNoteTemp(fs->filePath);
+    TempStr serverNote = fs ? ServerNameNoteTemp(fs->filePath) : TempStr{};
     if (len(serverNote) > 0) {
         tip = fmt("%s\n%s", tip, serverNote);
     }
@@ -3572,9 +3640,9 @@ void HomePageMenuPaths(MainWindow* win, Str target, StrVec& paths) {
     if (len(target) == 0 && !selection.explicitSelection) {
         target = HomePageSelectedFilePathTemp(win);
     }
-    Vec<FileState*> visible;
+    Vec<HomeItem> visible;
     for (const auto& t : HomeLayout(win).thumbs) {
-        VecAppend(visible, t.fs);
+        VecAppend(visible, HomeItem{t.fs, t.group});
     }
     selection.MenuPaths(target, visible, paths);
 }
@@ -3625,6 +3693,14 @@ bool HomePageOnHover(MainWindow* win, int x, int y) {
     }
     entries->SetActiveEntry(e->idx);
     return true;
+}
+
+void HomePageOpenSelected(MainWindow* win) {
+    if (TabGroup* group = HomeGroupAt(win, win->homePageSelIdx)) {
+        RestoreTabGroup(win, group);
+    } else if (Str path = HomePageSelectedFilePathTemp(win)) {
+        HomePageOpenFile(win, path);
+    }
 }
 
 // file of the keyboard-selected entry, empty if there's no selection

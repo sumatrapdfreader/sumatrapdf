@@ -569,54 +569,6 @@ static Pixmap* CropPixmap(Pixmap* src, int x, int y, int w, int h) {
     return dst;
 }
 
-// ng: orig resizes with GDI+ (InterpolationModeHighQualityBicubic and no pixel
-// offset). There is no portable resampler here, so this is a box filter when
-// shrinking and bilinear when growing - good enough for what the editor does.
-static Pixmap* ResizePixmap(Pixmap* src, int w, int h) {
-    if (!src || w <= 0 || h <= 0) {
-        return nullptr;
-    }
-    Pixmap* dst = AllocPixmap(w, h, src->format, src->premultiplied);
-    if (!dst) {
-        return nullptr;
-    }
-    dst->hasAlpha = src->hasAlpha;
-    int bpp = PixmapBytesPerPixel(src->format);
-    float fx = (float)src->width / (float)w;
-    float fy = (float)src->height / (float)h;
-    for (int y = 0; y < h; y++) {
-        u8* d = dst->data + ((size_t)y * dst->stride);
-        int sy0 = (int)(y * fy);
-        int sy1 = std::max(sy0 + 1, (int)((y + 1) * fy));
-        sy1 = std::min(sy1, src->height);
-        for (int x = 0; x < w; x++) {
-            int sx0 = (int)(x * fx);
-            int sx1 = std::max(sx0 + 1, (int)((x + 1) * fx));
-            sx1 = std::min(sx1, src->width);
-            int acc[4]{};
-            int n = 0;
-            for (int sy = sy0; sy < sy1; sy++) {
-                const u8* s = src->data + ((size_t)sy * src->stride) + ((size_t)sx0 * bpp);
-                for (int sx = sx0; sx < sx1; sx++) {
-                    for (int c = 0; c < bpp; c++) {
-                        acc[c] += s[c];
-                    }
-                    s += bpp;
-                    n++;
-                }
-            }
-            if (n == 0) {
-                n = 1;
-            }
-            for (int c = 0; c < bpp; c++) {
-                d[c] = (u8)(acc[c] / n);
-            }
-            d += bpp;
-        }
-    }
-    return dst;
-}
-
 static void ApplyCrop() {
     ImageEditWnd& w = gImgEdit;
     if (!IsCropChanged() || w.cropW <= 0 || w.cropH <= 0) {

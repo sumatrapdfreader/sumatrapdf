@@ -785,6 +785,8 @@ static_assert(dimof(gTabFileFields) == 5);
 
 static const FieldInfo gTabGroupFields[] = {
     {offsetof(TabGroup, name), SettingType::String, (intptr_t)""},
+    {offsetof(TabGroup, isPinned), SettingType::Bool, false},
+    {offsetof(TabGroup, coverImage), SettingType::String, 0},
     {offsetof(TabGroup, tabFiles), SettingType::Array, (intptr_t)&gTabFileInfo},
     {offsetof(TabGroup, autoSync), SettingType::Bool, false},
 };
@@ -792,11 +794,12 @@ static const StructInfo gTabGroupInfo = {
     sizeof(TabGroup),
     (u16)dimof(gTabGroupFields),
     gTabGroupFields,
-    "Name\0TabFiles\0AutoSync",
-    "name of the tab group, as shown when restoring it\0documents that belong to this tab group\0if true, the group "
-    "follows the tabs of the window it was saved from or restored into",
+    "Name\0IsPinned\0CoverImage\0TabFiles\0AutoSync",
+    "name of the tab group, as shown when restoring it\0show this saved tab group on the Home page\0optional path to "
+    "an image for this group's Home page cover\0documents that belong to this tab group\0if true, the group follows "
+    "the tabs of the window it was saved from or restored into",
     false};
-static_assert(dimof(gTabGroupFields) == 3);
+static_assert(dimof(gTabGroupFields) == 5);
 
 static const FieldInfo gRectFields[] = {
     {offsetof(Rect, x), SettingType::Int, 0},

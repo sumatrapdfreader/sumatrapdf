@@ -48,6 +48,8 @@ struct TabGroupsDlg {
     gpui::InputState* editName = nullptr;
     // Save: the group follows the window's tabs
     bool autoSync = false;
+    bool pin = false;
+    TabGroup* selected = nullptr;
     bool wantFocus = false;
     float scrollY = 0;
     // orig's window, where the platform can have one; null: a dialog in the
@@ -119,6 +121,11 @@ struct TabGroupsView {
     static void OnDelete(TabGroupsView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(TabGroupsView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnScroll(TabGroupsView* self, gp::Ctx* cx, const gp::ScrollEvent* ev);
+    static void OnPin(TabGroupsView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnRename(TabGroupsView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnMove(TabGroupsView*, gp::Ctx*, const gp::ClickEvent*, int64_t delta);
+    static void OnCover(TabGroupsView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnReset(TabGroupsView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnAutoSync(TabGroupsView* self, gp::Ctx* cx, const gp::ClickEvent*);
 };
 
@@ -186,6 +193,9 @@ void ShowTabGroupsDialog(MainWindow* win, TabGroupDialogMode mode) {
     gTg->mode = mode;
     gTg->sel = -1;
     gTg->autoSync = false;
+    gTg->pin = false;
+    gTg->selected = nullptr;
+    gTg->wantFocus = false;
     gTg->scrollY = 0;
     gTg->visible = true;
     DialogsTrackFrameDialog(
@@ -195,12 +205,10 @@ void ShowTabGroupsDialog(MainWindow* win, TabGroupDialogMode mode) {
             return d ? d->win : nullptr;
         },
         CloseTabGroupsDialog);
+    gTg->editName = new gp::InputState();
+    gTg->editName->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
     if (mode == TabGroupDialogMode::Save) {
-        auto* s = new gp::InputState();
-        s->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
-        int groupNum = len(*Groups()) + 1;
-        gp::InputSetValue(s, ToGpui(fmt("group #%d", groupNum)));
-        gTg->editName = s;
+        gp::InputSetValue(gTg->editName, ToGpui(fmt("group #%d", len(*Groups()) + 1)));
         gTg->wantFocus = true;
     }
     TabGroupsOpenToolWindow(win);
@@ -228,13 +236,13 @@ static void SaveTabGroup(MainWindow* win) {
     auto* group = AllocStruct<TabGroup>();
     group->name = str::Dup(name);
     group->autoSync = gTg->autoSync;
+    group->isPinned = gTg->pin;
     SetTabGroupFiles(group, win);
     logf("SaveTabGroup: '%s', %d tabs, autoSync %d\n", name, GroupTabCount(group), (int)group->autoSync);
     VecAppend(*Groups(), group);
     LinkTabGroup(win, group);
-    ScheduleSaveSettings();
     CloseCurrentDlg();
-    InvalidateTabGroupWindows();
+    TabGroupsChanged();
 }
 
 // orig's TabGroupsWnd::OpenTabGroup: the group opens in this window when it
@@ -249,15 +257,8 @@ static void OpenTabGroup(MainWindow* win) {
     if (!group->tabFiles || len(*group->tabFiles) == 0) {
         return;
     }
-    // wasm has one window, so the group joins the tabs already there
-    bool newWindow = !OS_WASM && HasOpenedDocuments(win);
-    logf("OpenTabGroup: '%s', %d tabs, new window %d\n", group->name, GroupTabCount(group), newWindow ? 1 : 0);
     CloseCurrentDlg();
-    MainWindow* targetWin = newWindow ? CreateAndShowMainWindow(nullptr) : win;
-    if (!targetWin) {
-        return;
-    }
-    OpenTabGroupFiles(group, targetWin);
+    RestoreTabGroup(win, group);
 }
 
 static void DeleteTabGroup() {
@@ -269,12 +270,81 @@ static void DeleteTabGroup() {
     TabGroup* group = (*groups)[sel];
     VecRemove(*groups, group);
     FreeTabGroup(group);
-    // the other dialogs list the same groups
-    for (TabGroupsDlg* d : gTabGroupsDlgs) {
-        d->sel = -1;
+    TabGroupsChanged();
+}
+
+static void SelectGroup(TabGroupsDlg* dlg, int idx) {
+    dlg->sel = idx;
+    dlg->selected = TabGroupAt(idx);
+    if (dlg->editName && dlg->mode == TabGroupDialogMode::Open) {
+        gp::InputSetValue(dlg->editName, ToGpui(dlg->selected ? dlg->selected->name : Str{}));
+    }
+}
+
+void RefreshTabGroupDialogs(bool resetSelection) {
+    for (TabGroupsDlg* dlg : gTabGroupsDlgs) {
+        if (dlg->visible) {
+            SelectGroup(dlg, resetSelection ? -1 : VecFind(*Groups(), dlg->selected));
+        }
     }
     InvalidateTabGroupWindows();
-    ScheduleSaveSettings();
+}
+
+void TabGroupsView::OnPin(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    UseDlgOf(cx);
+    if (gTg->mode == TabGroupDialogMode::Save) {
+        gTg->pin = !gTg->pin;
+    } else if (TabGroup* group = TabGroupAt(gTg->sel)) {
+        group->isPinned = !group->isPinned;
+        TabGroupsChanged();
+    }
+    gp::Notify(cx);
+}
+
+static void RenameSelectedGroup() {
+    if (gTg->editName) {
+        RenameTabGroup(TabGroupAt(gTg->sel), FromGpui(gp::InputValue(gTg->editName)));
+    }
+}
+
+void TabGroupsView::OnRename(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    UseDlgOf(cx);
+    RenameSelectedGroup();
+    gp::Notify(cx);
+}
+
+void TabGroupsView::OnMove(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t delta) {
+    UseDlgOf(cx);
+    MoveTabGroup(gTg->sel, (int)delta);
+    gp::Notify(cx);
+}
+
+static void CoverPicked(TabGroup* group, Str path) {
+    if (len(path)) {
+        SetTabGroupCover(group, path);
+    }
+}
+
+void TabGroupsView::OnCover(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    UseDlgOf(cx);
+    TabGroup* group = TabGroupAt(gTg->sel);
+    if (!group || !CanAccessDisk()) {
+        return;
+    }
+    StrVec files;
+    TempStr filter = ImageFileFilterTemp();
+    if (TakeTestOpenFileNames(files) && len(files)) {
+        CoverPicked(group, files[0]);
+    } else if (!AppShellPickFileAsync(gTg->win, Tr("Image files"), filter, MkFunc1(CoverPicked, group))) {
+        CoverPicked(group, AppShellPromptForPathTemp(gTg->win, Tr("Image files"), filter));
+    }
+    gp::Notify(cx);
+}
+
+void TabGroupsView::OnReset(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    UseDlgOf(cx);
+    SetTabGroupCover(TabGroupAt(gTg->sel), {});
+    gp::Notify(cx);
 }
 
 void TabGroupsView::OnOk(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*) {
@@ -317,7 +387,7 @@ void TabGroupsView::OnDelete(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent*)
 
 void TabGroupsView::OnRowClick(TabGroupsView*, gp::Ctx* cx, const gp::ClickEvent* ev, int64_t idx) {
     UseDlgOf(cx);
-    gTg->sel = (int)idx;
+    SelectGroup(gTg, (int)idx);
     if (ev->clickCount >= 2) {
         // orig's double click: restore right away, or copy the name into the
         // edit box when saving
@@ -341,15 +411,18 @@ void TabGroupsView::OnInput(TabGroupsView*, gp::Ctx* cx, const gp::InputEvent* e
         return;
     }
     UseDlgOf(cx);
-    SaveTabGroup(gTg->win);
+    if (gTg->mode == TabGroupDialogMode::Save) {
+        SaveTabGroup(gTg->win);
+    } else {
+        RenameSelectedGroup();
+    }
     gp::Notify(cx);
 }
 
 // --- a window of its own (Windows) ------------------------------------------
 
-// orig's layout: the name (Save only), the saved groups, the footer, hairlines
-// between; a 400 x 350 window whose list takes what the rest leaves
-constexpr int kTgWinDx = 400;
+// The list takes the space left by the name, actions and footer.
+constexpr int kTgWinDx = 460;
 constexpr int kTgWinDy = 350;
 // the list's height in the frame's card
 constexpr float kTgCardListDy = 240;
@@ -367,7 +440,7 @@ static void TabGroupsSelect(int sel) {
     if (n == 0) {
         return;
     }
-    gTg->sel = std::clamp(sel, 0, n - 1);
+    SelectGroup(gTg, std::clamp(sel, 0, n - 1));
     if (gTg->listViewDy > 0) {
         gTg->scrollY = DialogScrollToRow(gTg->scrollY, gTg->sel, n, kDlgListRowDy, gTg->listViewDy);
     }
@@ -378,8 +451,12 @@ static void TabGroupsSelect(int sel) {
 static gp::El* TabGroupsColumn(gp::Ctx* cx, float listDy) {
     bool isSave = gTg->mode == TabGroupDialogMode::Save;
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Bg(ToGpui(ThemeWindowControlBackgroundColor()));
-    if (isSave && gTg->editName) {
-        gTg->editName->onChange = gp::ListenTo(gTabGroupsView, &TabGroupsView::OnInput);
+    gTg->editName->onChange = gp::ListenTo(gTabGroupsView, &TabGroupsView::OnInput);
+    TabGroup* selected = TabGroupAt(gTg->sel);
+    gp::El* pin =
+        DlgCheck(cx, StrL("tabgroup-pin"), Tr("Pin to Home"), isSave ? gTg->pin : selected && selected->isPinned,
+                 gp::ListenTo(gTabGroupsView, &TabGroupsView::OnPin), DlgCheckKind::Checkbox, !isSave && !selected);
+    if (isSave) {
         col->Child(DlgLine(cx, {}, 0, StrL("tabgroup-name"), gTg->editName, DlgField::Plain));
         gp::El* check = DlgAccelEl(cx, gpc::Checkbox::New(cx, GStrL("tabgroup-autosync"))->Checked(gTg->autoSync),
                                    Tr("&Keep the group in sync with this window's tabs"),
@@ -391,6 +468,8 @@ static gp::El* TabGroupsColumn(gp::Ctx* cx, float listDy) {
                        ->Shrink0()
                        ->PadX(kToolDlgPadDx)
                        ->Child(check->Font(kToolDlgTextFontPx)));
+        col->Child(
+            gp::Div(cx->a)->FlexRow()->ItemsCenter()->H(kToolDlgRowDy)->Shrink0()->PadX(kToolDlgPadDx)->Child(pin));
         col->Child(DlgHairline(cx));
     }
     gTg->listViewDy = listDy;
@@ -412,6 +491,46 @@ static gp::El* TabGroupsColumn(gp::Ctx* cx, float listDy) {
                                TabGroupInfoTemp(g)));
     }
     col->Child(DlgListBox(cx, list));
+
+    if (!isSave) {
+        gp::El* row = DlgFieldRow(cx);
+        row->Child(DlgFieldLabel(cx, Tr("Name:"), 0));
+        auto* field = DlgUnderlineInput(cx, GStrL("tabgroup-rename-input"), gTg->editName, kToolDlgTextFontPx,
+                                        ThemeEdgeColor(), false, !selected);
+        row->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(field));
+        row->Child(DlgGhostButton(cx, GStrL("tabgroup-rename"), Tr("Rename"),
+                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnRename), !selected));
+        col->Child(gp::Div(cx->a)->H(kToolDlgLineDy)->Shrink0()->PadX(kToolDlgPadDx)->Child(row));
+        row = gp::Div(cx->a)
+                  ->FlexRow()
+                  ->ItemsCenter()
+                  ->H(kToolDlgRowDy)
+                  ->Shrink0()
+                  ->PadX(kToolDlgPadDx)
+                  ->Gap(kToolDlgGapDx);
+        row->Child(pin);
+        row->Child(DlgGhostButton(cx, GStrL("tabgroup-up"), Tr("Move Up"),
+                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnMove, (intptr_t)-1),
+                                  !selected || gTg->sel == 0));
+        row->Child(DlgGhostButton(cx, GStrL("tabgroup-down"), Tr("Move Down"),
+                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnMove, (intptr_t)1),
+                                  !selected || !TabGroupAt(gTg->sel + 1)));
+        col->Child(row);
+        row = gp::Div(cx->a)
+                  ->FlexRow()
+                  ->ItemsCenter()
+                  ->H(kToolDlgRowDy)
+                  ->Shrink0()
+                  ->PadX(kToolDlgPadDx)
+                  ->Gap(kToolDlgGapDx);
+        row->Child(DlgGhostButton(cx, GStrL("tabgroup-cover"), Tr("Choose Cover..."),
+                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnCover),
+                                  !selected || !CanAccessDisk()));
+        row->Child(DlgGhostButton(cx, GStrL("tabgroup-reset"), Tr("Reset Cover"),
+                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnReset),
+                                  !selected || !len(selected->coverImage)));
+        col->Child(row);
+    }
 
     gp::El* del = DlgGhostButton(cx, GStrL("tabgroup-delete"), Tr("Delete"),
                                  gp::ListenTo(gTabGroupsView, &TabGroupsView::OnDelete), gTg->sel < 0);
@@ -436,11 +555,9 @@ static gp::El* TabGroupsToolBuild(MainWindow*, gp::Ctx* cx) {
     if (!gTabGroupsView.IsValid()) {
         gTabGroupsView = gp::EntityNewState<TabGroupsView>(cx->app);
     }
-    // the list takes what the name, the list's padding and the footer leave
+    // Both dialogs have a name field and two rows of actions.
     float fixedDy = 2 * kToolDlgFilesPadDy + 2 * kToolDlgFootPadDy + kDlgBtnDy;
-    if (gTg->mode == TabGroupDialogMode::Save) {
-        fixedDy += kToolDlgLineDy + kToolDlgRowDy + 1;
-    }
+    fixedDy += kToolDlgLineDy + 2 * kToolDlgRowDy + 1;
     float listDy = std::max(gp::WindowSize(cx->win).dipH - fixedDy, kDlgListRowDy);
     return gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Flex1()->MinH(0)->Child(TabGroupsColumn(cx, listDy));
 }
@@ -463,6 +580,8 @@ static bool TabGroupsToolOnKey(MainWindow*, gp::Ctx* cx, const gp::KeyEvent* ev)
         MainWindow* win = gTg->win;
         if (gTg->mode == TabGroupDialogMode::Save) {
             SaveTabGroup(win);
+        } else if (cx->win->input == gTg->editName) {
+            RenameSelectedGroup();
         } else {
             OpenTabGroup(win);
         }
@@ -542,7 +661,7 @@ static void TabGroupsOpenToolWindow(MainWindow* win) {
     desc.onKey = TabGroupsToolOnKey;
     desc.onClosed = TabGroupsToolOnClosed;
     int dpi = std::max(AppShellWindowDpi(win), 96);
-    Size outer{MulDiv(kTgWinDx, dpi, 96), MulDiv(kTgWinDy, dpi, 96)};
+    Size outer{MulDiv(kTgWinDx, dpi, 96), MulDiv(isSave ? kTgWinDy : 450, dpi, 96)};
     gTg->listViewDy = 0;
     gTg->tw = ToolWindowOpen(desc, win, ToolWindowCenteredOuter(win, outer));
 }

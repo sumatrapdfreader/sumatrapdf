@@ -142,11 +142,7 @@ LRESULT WndProcCanvasAbout(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPAR
                     HomePageMoveSelection(win, 0, 1);
                     return 0;
                 case VK_RETURN: {
-                    Str path = HomePageSelectedFilePathTemp(win);
-                    if (len(path) == 0) {
-                        return 0;
-                    }
-                    HomePageOpenFile(win, path);
+                    HomePageOpenSelected(win);
                     return 0;
                 }
                 case VK_DELETE: {

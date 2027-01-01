@@ -398,6 +398,8 @@ const tabFile: Field[] = [field("Path", Str, "", "path of the document"), ...str
 
 const tabGroup: Field[] = [
   field("Name", Str, "", "name of the tab group, as shown when restoring it"),
+  field("IsPinned", Bool, false, "show this saved tab group on the Home page").ver("3.7"),
+  field("CoverImage", Str, null, "optional path to an image for this group's Home page cover").ver("3.7"),
   array("TabFiles", tabFile, "documents that belong to this tab group"),
   field(
     "AutoSync",

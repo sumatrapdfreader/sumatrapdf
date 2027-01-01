@@ -117,6 +117,7 @@ enum class LoadReuse {
     NewTab,
     CurrentTab,
 };
+TempStr ImageFileFilterTemp();
 MainWindow* LoadDocument(MainWindow* win, Str path, LoadPrefs prefs = LoadPrefs::Save,
                          LoadReuse reuse = LoadReuse::NewTab);
 void OpenDroppedFiles(MainWindow* win, const Str* paths, int n);
