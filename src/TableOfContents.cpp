@@ -1088,9 +1088,10 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
             ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
             tvcd->clrText = TocItemTextColor(tocItem, bgCol, txtCol, hasFocus);
             if (isSelected) {
-                // Keep Explorer from painting a light inactive selection over dark text.
+                // We paint the selection from the label onward. Suppress Explorer's
+                // hot state too, or its highlight survives only in the indent.
                 tvcd->clrTextBk = bgCol;
-                cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS);
+                cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS | CDIS_HOT);
                 res |= CDRF_NEWFONT;
             }
         }
