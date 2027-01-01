@@ -847,7 +847,8 @@ struct Func1 {
     void SetData(void* d, bool dropsArg) {
         // an odd pointer would collide with the flag. Nothing we take the
         // address of is 1-byte aligned, so this means the caller handed us
-        // something that isn't a real pointer
+        // something that isn't a real pointer. A window handle is not one: they
+        // are odd under PocketNT
         ReportIf(((uintptr_t)d & kDropsArgBit) != 0);
         userData = (uintptr_t)d | (dropsArg ? kDropsArgBit : 0);
     }

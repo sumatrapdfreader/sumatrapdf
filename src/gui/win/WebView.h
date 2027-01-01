@@ -9,8 +9,6 @@ void WebViewShutdown();
 typedef interface ICoreWebView2 ICoreWebView2;
 typedef interface ICoreWebView2Controller ICoreWebView2Controller;
 
-using WebViewMsgCb = Func1<Str>;
-
 struct WebViewResourceResult {
     const u8* data = nullptr;
     size_t dataLen = 0;
@@ -91,7 +89,7 @@ struct WebviewWnd : WindowBase {
     bool CapturePreviewPng(const Func1<Str>& done);
     void RegisterForwardingDropTarget();
     void RevokeForwardingDropTarget();
-    bool Embed(WebViewMsgCb& cb);
+    bool Embed();
     void OnControllerReady(ICoreWebView2Controller* controller);
     void OnProcessFailed(WebViewProcessFailure kind);
     void FailInit();

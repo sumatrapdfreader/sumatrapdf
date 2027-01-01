@@ -187,6 +187,10 @@ void AIChatSetSessionItems(MainWindow* win, StrVec& items, int sel) {
     CbSetCurrentSelection(win->aiChatSessionCombo, sel);
 }
 
+static void OnCustomAISettings(MainWindow* win) {
+    ShowCustomAISettings(win->hwndFrame);
+}
+
 static void OnSessionComboChange(MainWindow* win) {
     AIChatProvider* p = CurrentProvider(win);
     if (!p) {
@@ -1066,7 +1070,7 @@ void CreateAIChatPanel(MainWindow* win) {
         b->name = StrL("custom-ai-settings");
         b->SetTooltip(Tr("Settings..."));
         b->SetFlag(vwfPrimaryClickOnly, true);
-        b->onClick = MkFunc0(ShowCustomAISettings, win->hwndFrame);
+        b->onClick = MkFunc0(OnCustomAISettings, win);
         win->aiChatSettingsBtn = b;
     }
 

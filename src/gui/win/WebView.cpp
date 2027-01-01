@@ -260,14 +260,15 @@ static const char* kJsBridgeScript = R"JS((function() {
   window.__sumatra__ = S;
 })())JS";
 
+// by window and not by WebviewWnd*, which may be gone when they are called
+static void OnControllerCreated(HWND hwnd, ICoreWebView2Controller* ctrl);
+static void OnWebviewMessage(HWND hwnd, Str msg);
+
 class webview2_com_handler : public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
                              public ICoreWebView2WebMessageReceivedEventHandler,
                              public ICoreWebView2PermissionRequestedEventHandler {
-    using webview2_com_handler_cb_t = Func1<ICoreWebView2Controller*>;
-
   public:
-    webview2_com_handler(HWND hwnd, WebViewMsgCb& msgCb, webview2_com_handler_cb_t cb, bool allowClipboardRead)
-        : m_window(hwnd), msgCb(msgCb), m_cb(cb), allowClipboardRead(allowClipboardRead) {}
+    webview2_com_handler(HWND hwnd, bool allowClipboardRead) : m_window(hwnd), allowClipboardRead(allowClipboardRead) {}
     ULONG STDMETHODCALLTYPE AddRef() { return (ULONG)AtomicIntInc(&m_refCount); }
 
     ULONG STDMETHODCALLTYPE Release() {
@@ -299,7 +300,7 @@ class webview2_com_handler : public ICoreWebView2CreateCoreWebView2ControllerCom
 
     HRESULT STDMETHODCALLTYPE Invoke(HRESULT res, ICoreWebView2Controller* controller) {
         if (FAILED(res) || !controller) {
-            m_cb.Call(nullptr);
+            OnControllerCreated(m_window, nullptr);
             return E_FAIL;
         }
 
@@ -310,14 +311,14 @@ class webview2_com_handler : public ICoreWebView2CreateCoreWebView2ControllerCom
         controller->get_CoreWebView2(&webview);
         if (!webview) {
             controller->Release();
-            m_cb.Call(nullptr);
+            OnControllerCreated(m_window, nullptr);
             return E_FAIL;
         }
         webview->add_WebMessageReceived(this, &token);
         webview->add_PermissionRequested(this, &token);
         webview->Release();
 
-        m_cb.Call(controller);
+        OnControllerCreated(m_window, controller);
         return S_OK;
     }
 
@@ -328,7 +329,7 @@ class webview2_com_handler : public ICoreWebView2CreateCoreWebView2ControllerCom
             return S_OK;
         }
         TempStr s = ToUtf8Temp(message);
-        msgCb.Call(s);
+        OnWebviewMessage(m_window, s);
         CoTaskMemFree(message);
         return S_OK;
     }
@@ -346,8 +347,6 @@ class webview2_com_handler : public ICoreWebView2CreateCoreWebView2ControllerCom
 
   private:
     HWND m_window;
-    WebViewMsgCb msgCb;
-    webview2_com_handler_cb_t m_cb;
     bool allowClipboardRead;
     AtomicInt m_refCount = 1;
 };
@@ -1596,8 +1595,7 @@ void WebviewWnd::RevokeForwardingDropTarget() {
     }
 }
 
-static void ComHandlerCbHwnd(void* hwndVoid, ICoreWebView2Controller* ctrl) {
-    HWND hwnd = (HWND)hwndVoid;
+static void OnControllerCreated(HWND hwnd, ICoreWebView2Controller* ctrl) {
     auto* self = (WebviewWnd*)WindowBaseFromHwnd(hwnd);
     if (!self) {
         if (ctrl) {
@@ -1618,8 +1616,6 @@ static void ComHandlerCbHwnd(void* hwndVoid, ICoreWebView2Controller* ctrl) {
     self->OnControllerReady(ctrl);
 }
 
-static void OnBrowserMessageCbHwnd(void* hwndVoid, Str msg);
-
 static void FailPendingWebviews() {
     Vec<WebviewWnd*> pending = gPendingWebviews;
     VecReset(gPendingWebviews);
@@ -1630,16 +1626,14 @@ static void FailPendingWebviews() {
     }
 }
 
-static void CreateControllerWithSharedEnvironment(WebviewWnd* self, WebViewMsgCb& cb) {
+static void CreateControllerWithSharedEnvironment(WebviewWnd* self) {
     if (!self || !gSharedEnvironment) {
         if (self) {
             self->FailInit();
         }
         return;
     }
-    HWND hwnd = self->hwnd;
-    auto fn = MkFunc1<void, ICoreWebView2Controller*>(ComHandlerCbHwnd, (void*)hwnd);
-    auto* handler = new webview2_com_handler(hwnd, cb, fn, self->allowClipboardRead);
+    auto* handler = new webview2_com_handler(self->hwnd, self->allowClipboardRead);
     HRESULT hr = gSharedEnvironment->CreateCoreWebView2Controller(self->hwnd, handler);
     handler->Release();
     if (FAILED(hr)) {
@@ -1747,9 +1741,7 @@ static void OnSharedEnvironmentReady(HRESULT res, ICoreWebView2Environment* env)
         if (!wv || wv->initFailed) {
             continue;
         }
-        HWND hwnd = wv->hwnd;
-        auto fn = MkFunc1<void, Str>(OnBrowserMessageCbHwnd, (void*)hwnd);
-        CreateControllerWithSharedEnvironment(wv, fn);
+        CreateControllerWithSharedEnvironment(wv);
     }
 }
 
@@ -1801,7 +1793,7 @@ static bool EnvCreationAllowedAgain() {
     return elapsed >= kEnvFailedCooldownMs;
 }
 
-bool WebviewWnd::Embed(WebViewMsgCb& cb) {
+bool WebviewWnd::Embed() {
     if (gWebViewShuttingDown) {
         return false;
     }
@@ -1818,7 +1810,7 @@ bool WebviewWnd::Embed(WebViewMsgCb& cb) {
     userDataFolder = wstr::Dup(ToWStrTemp(dataDir));
 
     if (gSharedEnvState == SharedWebViewEnvState::Ready && gSharedEnvironment) {
-        CreateControllerWithSharedEnvironment(this, cb);
+        CreateControllerWithSharedEnvironment(this);
         return !initFailed;
     }
 
@@ -1855,8 +1847,7 @@ void WebviewWnd::OnBrowserMessage(Str msg) {
     log(msg);
 }
 
-static void OnBrowserMessageCbHwnd(void* hwndVoid, Str msg) {
-    HWND hwnd = (HWND)hwndVoid;
+static void OnWebviewMessage(HWND hwnd, Str msg) {
     auto* self = (WebviewWnd*)WindowBaseFromHwnd(hwnd);
     if (self) {
         if (IsJsNotifyMessage(msg)) {
@@ -1892,8 +1883,7 @@ HWND WebviewWnd::Create(const CreateWebViewArgs& args) {
     Color fallbackBg = ColorSkipsPaint(defaultBackgroundColor) ? gColsWin[kColWinBg] : defaultBackgroundColor;
     SetColors(kColorNoChange, fallbackBg);
 
-    auto fn = MkFunc1<void, Str>(OnBrowserMessageCbHwnd, (void*)hwnd);
-    if (!Embed(fn)) {
+    if (!Embed()) {
         HwndDestroyWindowSafe(&hwnd);
         return nullptr;
     }

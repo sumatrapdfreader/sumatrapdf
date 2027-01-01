@@ -85,6 +85,7 @@ struct SelectionTranslateWnd : WindowBase {
     // laid out again
     void SetTranslateButtonText(Str);
     void OnEngineChanged();
+    void OnSettings();
     void UpdateTranslateButtonState();
     void ShowTranslationResult(Str text, bool isError);
     void StartTranslation(VirtMouseEvent* ev = nullptr);
@@ -295,6 +296,10 @@ void SelectionTranslateWnd::OnGetMinMaxInfo(WindowBase::GetMinMaxInfoEvent* ev) 
     AdjustWindowRectEx(&r, style, FALSE, exStyle);
     ev->mmi->ptMinTrackSize.x = r.right - r.left;
     ev->mmi->ptMinTrackSize.y = r.bottom - r.top;
+}
+
+void SelectionTranslateWnd::OnSettings() {
+    ShowCustomAISettings(hwnd);
 }
 
 void SelectionTranslateWnd::OnEngineChanged() {
@@ -613,7 +618,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         engineRow->AddChild(dropEngine, 1);
         if (canConfigure) {
             btnSettings = NewDlgButton(hwnd, TrD("Settings..."), font, DlgButtonStyle::Ghost, false);
-            btnSettings->onClick = MkFunc0(ShowCustomAISettings, hwnd);
+            btnSettings->onClick = MkMethod0<SelectionTranslateWnd, &SelectionTranslateWnd::OnSettings>(this);
             btnSettings->SetIsVisible(engine == TranslateEngine::CustomAI);
             engineRow->AddChild(btnSettings);
         }
