@@ -52,6 +52,7 @@ constexpr uint MbIconError = 0x10;
 constexpr uint MbIconQuestion = 0x20;
 constexpr uint MbIconWarning = 0x30;
 constexpr uint MbIconInformation = 0x40;
+constexpr uint MbNoIsCancel = 0x100; // let Close and Esc answer No in a native Yes/No prompt
 
 constexpr int MbRetOk = 1;
 constexpr int MbRetCancel = 2;

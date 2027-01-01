@@ -2055,13 +2055,30 @@ static void CloseRestrictedUseWnd(WindowBase::CloseEvent*) {
     }
 }
 
+// A Yes/No MessageBox disables the close button. Let Close and Esc decline
+// the restart without adding a third button (#6835).
+static bool ConfirmRestrictedUseRestart(HWND owner) {
+    TASKDIALOGCONFIG cfg{};
+    cfg.cbSize = sizeof(cfg);
+    cfg.hwndParent = owner;
+    DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    if (trans::IsCurrLangRtl()) {
+        flags |= TDF_RTL_LAYOUT;
+    }
+    cfg.dwFlags = (TASKDIALOG_FLAGS)flags;
+    cfg.dwCommonButtons = TDCBF_YES_BUTTON | TDCBF_NO_BUTTON;
+    cfg.pszWindowTitle = CWStrTemp(Tr("Configure Restricted Use"));
+    cfg.pszMainIcon = TD_ERROR_ICON;
+    cfg.pszContent = CWStrTemp(Tr("Administrator access is required. Restart elevated?"));
+    int pressed = 0;
+    return TaskDialogIndirect(&cfg, &pressed, nullptr, nullptr) == S_OK && pressed == IDYES;
+}
+
 void ShowConfigureRestrictedUseDialog(MainWindow* win) {
     if (!CanWriteRestrictedUseConfig()) {
         Str msg = Tr("SumatraPDF cannot create files in its installation folder.");
         if (!IsProcessRunningElevated()) {
-            int res = MsgBox(win ? win->hwndFrame : nullptr, Tr("Administrator access is required. Restart elevated?"),
-                             Tr("Configure Restricted Use"), MB_YESNO | MB_ICONERROR);
-            if (res == IDYES) {
+            if (ConfirmRestrictedUseRestart(win ? win->hwndFrame : nullptr)) {
                 LaunchElevated(GetSelfExePathTemp(), StrL("-configure-restricted-use"));
             }
         } else {

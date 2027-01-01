@@ -363,7 +363,7 @@ static void AppendCommandsToMenu(MenuModel* menu, const Vec<CustomCommand*>& cmd
             continue;
         }
         MenuItemModel* item = MenuAppend(menu);
-        item->title = str::Dup(cmd->name);
+        item->title = str::Dup(CustomCommandMenuTitleTemp(cmd));
         item->titleOwned = true;
         item->cmdId = cmd->id;
         item->disabled = !isEnabled;

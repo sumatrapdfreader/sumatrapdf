@@ -37,6 +37,16 @@
 #include "MenuDefs.h"
 #include "MenuCommon.h"
 
+TempStr CustomCommandMenuTitleTemp(CustomCommand* cmd) {
+    // The Theme submenu already gives the context. Keep the full command
+    // name elsewhere and leave explicitly named user commands alone.
+    if (cmd->origId == CmdSetTheme && cmd->id >= gFirstSetThemeCmdId && cmd->id <= gLastSetThemeCmdId) {
+        Str name = GetCommandStringArg(cmd, kCmdArgTheme, cmd->name);
+        return str::ReplaceTemp(name, StrL("&"), StrL("&&"));
+    }
+    return cmd->name;
+}
+
 // translated titles of all of menuDefMenubar, each with an access key
 void GetMenuBarTitles(StrVec& out) {
     StrVec english;

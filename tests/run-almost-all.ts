@@ -207,6 +207,7 @@ import { testit as issue6444 } from "./issue-6444.ts";
 import { testit as epubImagePreview } from "./epub-image-preview.ts";
 import { testit as mouseMode } from "./mouse-mode.ts";
 import { testit as commandNamesLanguage } from "./command-names-language.ts";
+import { testit as issue6835 } from "./issue-6835.ts";
 import { testit as toolbarModeSettings } from "./toolbar-mode-settings.ts";
 import { testit as issue6361 } from "./issue-6361.ts";
 import { testit as cadBlacklistedProducer } from "./cad-blacklisted-producer.ts";
@@ -1637,6 +1638,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["epub-image-preview", epubImagePreview],
   ["mouse-mode", mouseMode],
   ["command-names-language", commandNamesLanguage],
+  ["issue-6835", issue6835],
   ["toolbar-mode-settings", toolbarModeSettings],
   ["issue-6455", issue6455],
   ["issue-6459", issue6459],

@@ -305,7 +305,7 @@ static void AppendCommandsToMenu(HMENU m, const Vec<CustomCommand*>& cmds, bool 
         if (len(cmd->name) == 0) {
             continue;
         }
-        TempStr menuString = cmd->name;
+        TempStr menuString = CustomCommandMenuTitleTemp(cmd);
         int cmdId = cmd->id;
         menuString = AppendAccelKeyToMenuStringTemp(menuString, cmdId);
         UINT flags = MF_STRING;

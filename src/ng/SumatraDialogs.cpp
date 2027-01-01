@@ -229,7 +229,9 @@ static void NativeMsgBox(MainWindow* win, Str text, Str caption, uint flags, Str
     uint kind = flags & 0xf;
     if (kind == MbYesNo || kind == MbYesNoCancel) {
         NativePromptAdd(p, gp::PromptButton::New(ToGpui(PromptMnemonic(Tr("Yes")))), MbRetYes);
-        NativePromptAdd(p, gp::PromptButton::New(ToGpui(PromptMnemonic(Tr("No")))), MbRetNo);
+        auto no = ToGpui(PromptMnemonic(Tr("No")));
+        bool canDismiss = kind == MbYesNo && (flags & MbNoIsCancel);
+        NativePromptAdd(p, canDismiss ? gp::PromptButton::Cancel(no) : gp::PromptButton::New(no), MbRetNo);
         if (kind == MbYesNoCancel) {
             NativePromptAdd(p, gp::PromptButton::Cancel(ToGpui(Tr("Cancel"))), MbRetCancel);
         }

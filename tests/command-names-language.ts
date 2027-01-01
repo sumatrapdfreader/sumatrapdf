@@ -1,6 +1,5 @@
-// Commands whose name the app makes up ("Mouse Mode: Hand", "Set Theme 'Dark'")
-// are created when the settings load. Their names must follow a later change of
-// the UI language (#6713); -lang is one: it applies after the settings.
+// Generated mouse mode names must follow a later change of the UI language
+// (#6713). The Theme submenu shows just the theme names in any language (#6835).
 // Also: a shortcut for CmdSetMouseMode without a mode goes to the next mode, it
 // isn't one of those commands.
 //
@@ -13,7 +12,6 @@ import { cmdId, ROOT, runStandalone, USE_NG, writeAppdata } from "./util.ts";
 import {
   ensureModifierKeysUp,
   findCanvas,
-  findSubMenu,
   killAndWait,
   launchControlled,
   paletteSetText,
@@ -31,6 +29,14 @@ const VK_F6 = 0x75;
 const SETTINGS = `UiLanguage = en
 CheckForUpdates = false
 RestoreSession = false
+Theme = Reader's choice
+Themes [
+  [
+    Name = Reader's choice
+    TextColor = #222222
+    BackgroundColor = #eeeeee
+  ]
+]
 Shortcuts [
   [
     Cmd = CmdSetMouseMode
@@ -58,16 +64,18 @@ async function mouseModes(client: ControlClient, frame: number): Promise<Mode[]>
     .map((c) => ({ title: c[5]!, checked: c[4] === "1" }));
 }
 
-// the Set Theme commands: in Settings > Theme only, the palette doesn't list them
-async function themeTitles(client: ControlClient, frame: number): Promise<string[]> {
+async function menuItems(client: ControlClient, frame: number): Promise<MenuItem[]> {
   if (USE_NG) {
     const raw = String((await client.request(ControlCommand.TestMainMenu, []))[1] ?? "");
-    return raw.split("\n").map((line) => line.split("\t")[5] ?? "");
+    return raw.split("\n").map((line) => {
+      const cols = line.split("\t");
+      return { text: cols[5] ?? "", checked: cols[4] === "1" };
+    });
   }
-  const out: string[] = [];
+  const out: MenuItem[] = [];
   const collect = (items: MenuItem[]) => {
     for (const it of items) {
-      out.push(it.text);
+      out.push(it);
       collect(it.items ?? []);
     }
   };
@@ -107,10 +115,12 @@ export async function testit(): Promise<void> {
       fails.push(`menu has '${titles}', want '${want}'`);
     }
 
-    const themes = await themeTitles(client, frame);
-    const dark = themes.filter((s) => s.includes("'Dark'"));
-    if (dark.join() !== "设置为 'Dark' 主题") {
-      fails.push(`the theme menu has '${dark.join()}' for Dark`);
+    const items = await menuItems(client, frame);
+    for (const name of ["Light", "Dark", "Reader's choice"]) {
+      const item = items.find((it) => it.text === name);
+      if (!item || !!item.checked !== (name === "Reader's choice")) {
+        fails.push(`wrong theme label or check mark for "${name}"`);
+      }
     }
 
     for (let i = 1; i <= 2; i++) {
