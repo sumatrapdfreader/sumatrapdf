@@ -127,7 +127,8 @@ bool TakeTestOpenFileNames(StrVec& out);
 gpui::El* SavePathDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
 void ShowGoToPageDialog(MainWindow* win, Str typed = {});
-void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone);
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone,
+                            bool bookmark = false);
 void SetTestDocumentText(Str);
 bool TakeTestDocumentText(Str&);
 void CloseGoToPageDialog();

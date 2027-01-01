@@ -264,9 +264,9 @@ HBox* NewDlgRow() {
     return row;
 }
 
-// `extra` (a quiet button) at the left, Cancel and the one filled action at
+// Optional extra controls at the left, Cancel and the one filled action at
 // the right
-ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, VirtButton* extra) {
+ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, ILayout* extra) {
     HBox* row = NewDlgRow();
     if (extra) {
         row->AddChild(extra);

@@ -20,6 +20,12 @@ TempStr PageRangeCountTemp(Str s, int pageCount, bool isExtract);
 TempStr PageCountTextTemp(int nPages, int pageCount);
 TempStr PageRangeHintTemp();
 
+enum class BookmarkCase {
+    Title,
+    Sentence
+};
+TempStr BookmarkNameCaseTemp(Str name, BookmarkCase mode);
+
 // Select by one-based grid position, including dimmed thumbnails. Return the
 // first selected index, or -1 and leave the selection alone on invalid input.
 template <typename T>

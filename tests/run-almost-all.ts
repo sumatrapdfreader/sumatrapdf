@@ -604,6 +604,7 @@ import { testit as insertPdfPages } from "./insert-pdf-pages.ts";
 import { testit as rotatePdfPage } from "./rotate-pdf-page.ts";
 import { testit as toolbarZoomText } from "./toolbar-zoom-text.ts";
 import { testit as pdfBookmarkIndent } from "./pdf-bookmark-indent.ts";
+import { testit as issue6832 } from "./issue-6832.ts";
 import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as pdfScriptEvents } from "./pdf-script-events.ts";
 import { testit as ctrlTabResize } from "./ctrl-tab-resize.ts";
@@ -1114,6 +1115,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["insert-pdf-pages", insertPdfPages],
   ["toolbar-zoom-text", toolbarZoomText],
   ["pdf-bookmark-indent", pdfBookmarkIndent],
+  ["issue-6832", issue6832],
   ["laser-trail", laserTrail],
   ["pdf-script-events", pdfScriptEvents],
   ["ctrl-tab-resize", ctrlTabResize],

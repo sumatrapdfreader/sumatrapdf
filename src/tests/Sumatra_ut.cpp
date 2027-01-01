@@ -1468,6 +1468,20 @@ static void OfficePreview_UnitTest() {
 }
 
 static void PdfBookmark_UnitTest() {
+    Str heading = StrL("PART ONE: SCHISMS WITHIN THE ORDER AND THE RISE OF NEW MONASTIC FRATERNITIES");
+    utassert(str::Eq(BookmarkNameCaseTemp(heading, BookmarkCase::Title),
+                     StrL("Part One: Schisms Within the Order and the Rise of New Monastic Fraternities")));
+    utassert(str::Eq(BookmarkNameCaseTemp(heading, BookmarkCase::Sentence),
+                     StrL("Part one: Schisms within the order and the rise of new monastic fraternities")));
+    utassert(str::Eq(BookmarkNameCaseTemp(StrL("  3. ÉCOLE  D’ART & WRITER'S GUIDE"), BookmarkCase::Title),
+                     StrL("  3. École  D’art & Writer's Guide")));
+    utassert(str::Eq(BookmarkNameCaseTemp(StrL("THE STATE-OF-THE-ART. WHAT FOR?"), BookmarkCase::Title),
+                     StrL("The State-of-the-Art. What For?")));
+    utassert(str::Eq(BookmarkNameCaseTemp(StrL("¿QUÉ TAL?  ДОБРЫЙ ДЕНЬ!"), BookmarkCase::Sentence),
+                     StrL("¿Qué tal?  Добрый день!")));
+    utassert(str::Eq(BookmarkNameCaseTemp(StrL("  123…  "), BookmarkCase::Sentence), StrL("  123…  ")));
+    utassert(len(BookmarkNameCaseTemp({}, BookmarkCase::Title)) == 0);
+
     auto* engine = CreateEngineMupdfFromData(Str(kTrianglePdf), StrL("bookmarks.pdf"), nullptr);
     utassert(engine);
     if (!engine) {

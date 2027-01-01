@@ -71,7 +71,8 @@ bool FinishSignaturePlacement(MainWindow* win, int x, int y, bool aborted);
 void ShowEbookSettingsDialog(MainWindow* win);
 Str ShowGetPasswordDialog(HWND hwndParent, Str fileName, bool* rememberPassword, bool* showPassword);
 void ShowGoToPageDialog(MainWindow* win, WCHAR typed = 0);
-void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone);
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone,
+                            bool bookmark = false);
 void SetTestDocumentText(Str);
 bool TakeTestDocumentText(Str&);
 void ShowInverseSearchDialog(MainWindow* win);
@@ -177,7 +178,7 @@ VirtText* NewDlgLabel(DlgText s, PlatformFont* font, Color col, int dy, bool pre
 VirtText* NewDlgCaption(DlgText s, PlatformFont* font, Color col);
 ILayout* NewDlgUnderlined(ILayout* field);
 HBox* NewDlgRow();
-ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, VirtButton* extra = nullptr);
+ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, ILayout* extra = nullptr);
 VirtListBox* NewDlgList(int dpi, PlatformFont* font);
 void SetDlgListColors(VirtListBox* lb);
 ILayout* NewDlgListBox(VirtListBox* lb);

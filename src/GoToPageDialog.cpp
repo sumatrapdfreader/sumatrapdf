@@ -50,6 +50,7 @@ struct GoToPageWnd : WindowBase {
     }
     bool onlyNumeric = true;
     bool hasChapters = false;
+    bool bookmark = false;
     Func1<Str> onTextDone;
     Str promptTitle;
     Str promptLabel;
@@ -76,6 +77,7 @@ struct GoToPageWnd : WindowBase {
 
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
+    void ChangeCase(BookmarkCase mode);
 };
 
 static GoToPageWnd* gGoToPageWnd = nullptr;
@@ -128,6 +130,17 @@ void GoToPageWnd::SetTarget(MainWindow* mainWin) {
 
 void GoToPageWnd::OnCancel(VirtMouseEvent*) {
     ScheduleDelete();
+}
+
+void GoToPageWnd::ChangeCase(BookmarkCase mode) {
+    Str name = editPage->GetTextTemp();
+    TempStr changed = BookmarkNameCaseTemp(name, mode);
+    EditSetFocus(editPage);
+    if (!str::Eq(name, changed)) {
+        // Keep the original text available to Ctrl+Z.
+        EditSelectAll(editPage);
+        SendMessageW(editPage->hwnd, EM_REPLACESEL, TRUE, (LPARAM)CWStrTemp(changed));
+    }
 }
 
 void GoToPageWnd::OnOk(VirtMouseEvent*) {
@@ -243,10 +256,22 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     btnCancel->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnCancel>(this);
     btnGo = NewDlgButton(hwnd, prompt ? TrD("OK") : TrD("Go to page"), fontText, DlgButtonStyle::Filled, true);
     btnGo->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnOk>(this);
-    vbox->AddChild(NewDlgFooter(btnCancel, btnGo));
+    HBox* cases = nullptr;
+    if (bookmark) {
+        cases = NewDlgRow();
+        auto* titleCase = NewDlgButton(hwnd, TrD("Title Case"), fontText, DlgButtonStyle::Ghost, false);
+        titleCase->onClick =
+            MkFunc1(+[](GoToPageWnd* w, VirtMouseEvent*) { w->ChangeCase(BookmarkCase::Title); }, this);
+        cases->AddChild(titleCase);
+        auto* sentence = NewDlgButton(hwnd, TrD("Sentence case"), fontText, DlgButtonStyle::Ghost, false);
+        sentence->onClick =
+            MkFunc1(+[](GoToPageWnd* w, VirtMouseEvent*) { w->ChangeCase(BookmarkCase::Sentence); }, this);
+        cases->AddChild(sentence);
+    }
+    vbox->AddChild(NewDlgFooter(btnCancel, btnGo, cases));
     layout = vbox;
 
-    SizeToLayout(this, layout, DpiScale(kGoToDlgDx), 0, win ? win->hwndFrame : nullptr);
+    SizeToLayout(this, layout, DpiScale(bookmark ? kToolDlgMinDx : kGoToDlgDx), 0, win ? win->hwndFrame : nullptr);
     UpdateTheme();
 
     SetIsVisible(true);
@@ -302,7 +327,7 @@ void ShowGoToPageDialog(MainWindow* win, WCHAR typed) {
     OpenGoToPageWnd(win, wnd);
 }
 
-void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone) {
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone, bool bookmark) {
     Str test;
     if (TakeTestDocumentText(test)) {
         onDone.Call(test);
@@ -317,6 +342,7 @@ void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, 
         gGoToPageWnd = nullptr;
     }
     auto* wnd = new GoToPageWnd();
+    wnd->bookmark = bookmark;
     wnd->onTextDone = onDone;
     wnd->promptTitle = str::Dup(title);
     wnd->promptLabel = str::Dup(label);

@@ -38,6 +38,7 @@ struct GoToPageDlg {
     int pageCount = 0;
     int chapterCount = 0;
     bool hasChapters = false;
+    bool bookmark = false;
     Func1<Str> onTextDone;
     Str promptTitle;
     Str promptLabel;
@@ -56,6 +57,7 @@ constexpr float kGoToDlgDx = 340;
 static GoToPageDlg gGoToPage;
 
 struct GoToPageView {
+    static void OnCase(GoToPageView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t mode);
     static void OnOk(GoToPageView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnCancel(GoToPageView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(GoToPageView* self, gp::Ctx* cx, const gp::InputEvent* ev);
@@ -87,6 +89,7 @@ void CloseGoToPageDialog() {
         return;
     }
     gGoToPage.visible = false;
+    gGoToPage.bookmark = false;
     MainWindow* win = gGoToPage.win;
     if (gGoToPage.tw) {
         DlgWindowClose(&gGoToPage.tw);
@@ -141,6 +144,18 @@ static void GoToPageOk(MainWindow* win) {
     CloseGoToPageDialog();
 }
 
+void GoToPageView::OnCase(GoToPageView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t mode) {
+    auto* edit = gGoToPage.editPage;
+    Str name = InputTextTemp(edit);
+    TempStr changed = BookmarkNameCaseTemp(name, (BookmarkCase)mode);
+    gp::InputFocus(edit, cx->app, cx->win);
+    if (!str::Eq(name, changed)) {
+        gp::InputSelectAll(edit, cx->app, cx->win);
+        gp::InputReplace(edit, cx->app, cx->win, ToGpui(changed));
+    }
+    gp::Notify(cx);
+}
+
 void GoToPageView::OnOk(GoToPageView*, gp::Ctx* cx, const gp::ClickEvent*) {
     GoToPageOk(gGoToPage.win);
     gp::Notify(cx);
@@ -172,7 +187,7 @@ static void OpenGoToPageDialog(MainWindow* win) {
     spec.title = GoToPageTitle;
     spec.build = GoToPageDialogBuild;
     spec.close = CloseGoToPageDialog;
-    spec.clientDx = kGoToDlgDx;
+    spec.clientDx = gGoToPage.bookmark ? kToolDlgMinDx : kGoToDlgDx;
     gGoToPage.tw = DlgWindowOpen(spec, win);
     AppShellInvalidate(win);
 }
@@ -208,7 +223,7 @@ void ShowGoToPageDialog(MainWindow* win, Str typed) {
     OpenGoToPageDialog(win);
 }
 
-void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone) {
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone, bool bookmark) {
     Str test;
     if (TakeTestDocumentText(test)) {
         onDone.Call(test);
@@ -221,6 +236,7 @@ void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, 
     CloseGoToPageDialog();
     gGoToPage.win = win;
     gGoToPage.hasChapters = false;
+    gGoToPage.bookmark = bookmark;
     gGoToPage.onTextDone = onDone;
     gGoToPage.keepText = false;
     gGoToPage.promptTitle = str::Dup(title);
@@ -271,8 +287,19 @@ gp::El* GoToPageDialogBuild(MainWindow* win, gp::Ctx* cx) {
     } else {
         col->Child(GoToLine(cx, Tr("&Go to page:"), 0, gGoToPage.editPage, StrL("goto-page"), gGoToPage.pageCount));
     }
-    col->Child(DlgFooter(cx, prompt ? Tr("OK") : Tr("Go to page"), onOk, onCancel));
-    gp::El* content = DlgToolContent(cx, col, GoToPageTitle(), kGoToDlgDx, onCancel);
+    gp::El* cases = nullptr;
+    if (gGoToPage.bookmark) {
+        auto change = [](BookmarkCase mode) {
+            return gp::ListenTo(gGoToPageView, &GoToPageView::OnCase, (int64_t)mode);
+        };
+        cases = gp::Div(cx->a)->FlexRow()->Gap(kToolDlgGapDx);
+        cases->Child(DlgGhostButton(cx, GStrL("bookmark-title-case"), Tr("Title Case"), change(BookmarkCase::Title)));
+        cases->Child(
+            DlgGhostButton(cx, GStrL("bookmark-sentence-case"), Tr("Sentence case"), change(BookmarkCase::Sentence)));
+    }
+    col->Child(DlgFooter(cx, prompt ? Tr("OK") : Tr("Go to page"), onOk, onCancel, cases));
+    float width = gGoToPage.bookmark ? kToolDlgMinDx : kGoToDlgDx;
+    gp::El* content = DlgToolContent(cx, col, GoToPageTitle(), width, onCancel);
 
     if (gGoToPage.wantFocus) {
         gp::InputState* focusTarget =

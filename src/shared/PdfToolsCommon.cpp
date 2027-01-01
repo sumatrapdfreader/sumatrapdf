@@ -56,7 +56,55 @@
 #include "AnnotEditToolbar.h"
 #include "AnnotFilterToolbar.h"
 
+#include <mupdf/fitz.h>
+
 Kind kNotifSaveSelectionAsImage = "notifSaveSelectionAsImage";
+
+// Scanned headings often arrive in all caps. Keep punctuation and spacing
+// intact and treat apostrophes within a word as part of it (#6832).
+TempStr BookmarkNameCaseTemp(Str name, BookmarkCase mode) {
+    static constexpr SeqStrings minorWords = "a\0an\0and\0as\0at\0but\0by\0for\0from\0in\0nor\0of\0on\0or\0the\0to\0";
+    int lastLetter = len(name);
+    while (lastLetter > 0 && !fz_isalpha(Utf8CodepointPrev(name, lastLetter))) {
+    }
+    str::Builder out;
+    bool start = true;
+    for (int i = 0; i < len(name);) {
+        int begin = i;
+        int c = Utf8CodepointNext(name, i);
+        if (!fz_isalpha(c)) {
+            out.Append(Str(name.s + begin, i - begin));
+            if (c == '.' || c == '!' || c == '?' || c == ':') {
+                start = true;
+            }
+            continue;
+        }
+        while (i < len(name)) {
+            int next = i;
+            c = Utf8CodepointNext(name, next);
+            bool apostrophe =
+                (c == '\'' || c == 0x2019) && next < len(name) && fz_isalpha(Utf8CodepointAtByte(name, next));
+            if (!fz_isalpha(c) && !IsCombiningMark(c) && !apostrophe) {
+                break;
+            }
+            i = next;
+        }
+        // In title case, lowercase common English connecting words except
+        // at the start or end of the heading.
+        Str word(name.s + begin, i - begin);
+        bool upper = start || (mode == BookmarkCase::Title && (i > lastLetter || SeqStrIndexI(minorWords, word) < 0));
+        for (int j = 0; j < len(word);) {
+            c = Utf8CodepointNext(word, j);
+            char bytes[4];
+            int n = 0;
+            str::Utf8Encode(bytes, n, upper ? fz_toupper(c) : fz_tolower(c));
+            out.Append(Str(bytes, n));
+            upper = false;
+        }
+        start = false;
+    }
+    return ToStrTemp(out);
+}
 
 // a usable page range: Delete Pages cannot take every page
 // the value of -p for a tool re-opening srcPath, the current tab's file

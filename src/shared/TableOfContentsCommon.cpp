@@ -380,7 +380,7 @@ void RunPdfBookmarkCommand(MainWindow* win, TocItem* item, int cmd) {
         Str title = edit == PdfBookmarkEdit::Rename ? Tr("Rename bookmark") : Tr("Add PDF bookmark");
         Str initial =
             edit == PdfBookmarkEdit::Rename ? item->title : fmt(Tr("Page %s").s, win->ctrl->GetPageLabelTemp(page));
-        ShowDocumentTextDialog(win, title, Tr("Name"), initial, MkFunc1(ApplyPdfBookmarkInput, data));
+        ShowDocumentTextDialog(win, title, Tr("Name"), initial, MkFunc1(ApplyPdfBookmarkInput, data), true);
     } else {
         ApplyPdfBookmarkInput(data, {});
     }

@@ -689,6 +689,8 @@ EXPORTS
 
 
 	fz_tolower
+	fz_toupper
+	fz_isalpha
 	fz_translate
 
 	fz_pre_translate
