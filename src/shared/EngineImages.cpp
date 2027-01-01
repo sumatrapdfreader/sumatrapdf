@@ -2482,6 +2482,7 @@ static Str GetExtFromArchiveType(Archive* cbxFile) {
             return StrL(".cb7");
         case Archive::Format::Tar:
             return StrL(".cbt");
+        case Archive::Format::Directory:
         case Archive::Format::Unknown:
             break;
     }

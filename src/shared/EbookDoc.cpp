@@ -347,8 +347,15 @@ void FreeImages(Vec<ImageData>& images) {
 
 /* ********** EPUB ********** */
 
+Archive* OpenEpubArchive(Str path, bool eagerLoad) {
+    if (len(path) == 0) {
+        return nullptr;
+    }
+    return path::IsDirectory(path) ? OpenDirectoryArchive(path) : OpenArchiveFromFile(path, eagerLoad);
+}
+
 EpubDoc::EpubDoc(Str fileName) : fileName(str::Dup(fileName)) {
-    archive = OpenArchiveFromFile(fileName, /*eagerLoad=*/true);
+    archive = OpenEpubArchive(fileName, /*eagerLoad=*/true);
 }
 
 EpubDoc::~EpubDoc() {
@@ -851,7 +858,7 @@ bool EpubDoc::ParseToc(EbookToc& toc) {
 // Only the spine's page-progression-direction. Loading the whole book to read
 // one attribute would mean parsing every chapter.
 EpubReadingDirection EpubGetReadingDirection(Str path) {
-    AutoDelete archive(OpenArchiveFromFile(path, false));
+    AutoDelete archive(OpenEpubArchive(path));
     if (!archive) {
         return {};
     }
@@ -903,7 +910,7 @@ static void ParseChapterHeadings(Str html, Str chapterPath, EbookToc& toc, int m
 // in the archive (plus "#id" for a heading with an id), its level the
 // heading's (1 for <h1>). cancel, if set, stops it between chapters.
 bool EpubParseHeadingToc(Str path, EbookToc& toc, int maxItems, AtomicInt* cancel) {
-    AutoDelete archive(OpenArchiveFromFile(path, false));
+    AutoDelete archive(OpenEpubArchive(path));
     if (!archive) {
         return false;
     }
@@ -968,7 +975,7 @@ bool EpubParseHeadingToc(Str path, EbookToc& toc, int maxItems, AtomicInt* cance
 
 // Metadata from foo.opf next to foo.epub. Free with FreeProps.
 void EpubGetSidecarMetadata(Str epubPath, Props& props) {
-    if (len(epubPath) == 0) {
+    if (len(epubPath) == 0 || path::IsDirectory(epubPath)) {
         return;
     }
     TempStr opfPath = str::JoinTemp(path::GetPathNoExtTemp(epubPath), StrL(".opf"));
@@ -981,7 +988,7 @@ void EpubGetSidecarMetadata(Str epubPath, Props& props) {
 
 // The package's metadata, without building a whole EpubDoc. Free with FreeProps.
 void EpubGetMetadata(Str path, Props& props) {
-    AutoDelete archive(OpenArchiveFromFile(path, false));
+    AutoDelete archive(OpenEpubArchive(path));
     if (!archive) {
         return;
     }
@@ -1009,7 +1016,7 @@ EpubDoc* EpubDoc::CreateFromData(Str data) {
 // Caller-owned cover bytes from EPUB 2 metadata or EPUB 3 cover-image properties.
 // Empty when no cover is declared.
 Str EpubCoverImageData(Str path) {
-    AutoDelete archive(OpenArchiveFromFile(path, false));
+    AutoDelete archive(OpenEpubArchive(path));
     if (!archive) {
         return {};
     }

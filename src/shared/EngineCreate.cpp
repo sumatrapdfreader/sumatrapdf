@@ -429,7 +429,11 @@ static EngineBase* CreateEngineForKind(FileType kind, FileType contentHintKind, 
     }
 
     if (kind == FileType::Epub) {
-        return CreateEngineEpubFromFile(path);
+        engine = CreateEngineEpubFromFile(path);
+        if (!engine && path::IsDirectory(path)) {
+            return CreateEngineImageDirFromFile(path);
+        }
+        return engine;
     }
     if (kind == FileType::Fb2 || kind == FileType::Fb2z) {
         return CreateEngineFb2FromFile(path);

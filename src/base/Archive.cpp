@@ -4,6 +4,7 @@
 #include "base/Base.h"
 
 #include "base/File.h"
+#include "base/DirScan.h"
 
 #include "libarchive/archive.h"
 #include "libarchive/archive_entry.h"
@@ -383,6 +384,15 @@ Str Archive::ReadLibarchiveEntry(FileInfo* fi, int toRead, bool* permanent) {
 
 // first toRead bytes of an entry, through whichever library opened the archive
 Str Archive::ReadEntry(FileInfo* fi, int toRead, bool* permanent) {
+    if (format == Format::Directory) {
+        *permanent = false;
+        u8* data = AllocArray<u8>(toRead + kZeroPaddingCount);
+        if (!data || file::ReadN(path::JoinTemp(archivePath_, fi->name), data, toRead) != toRead) {
+            free(data);
+            return {};
+        }
+        return Str((char*)data, toRead);
+    }
     if (LoadedUsingUnrarDll()) {
         return ReadUnrarEntry(fi, toRead, permanent);
     }
@@ -452,6 +462,35 @@ Str Archive::GetFileDataPartById(int fileId, int sizeHint) {
 }
 
 ///// format specific handling /////
+
+// Index regular files once. DirIter skips symlinks and junctions. Only
+// names from this index are ever used to open files, never a document URL.
+Archive* OpenDirectoryArchive(Str path) {
+    auto* archive = new Archive();
+    archive->format = Archive::Format::Directory;
+    archive->archivePath_ = str::Dup(path);
+    DirIter files(path);
+    files.recurse = true;
+    for (DirIterEntry* entry : files) {
+        Str name = entry->filePath;
+        if (!str::TrimPrefix(name, path) || !len(name) || entry->size < 0 ||
+            entry->size > INT_MAX - kZeroPaddingCount) {
+            continue;
+        }
+        if (path::IsSep(name.s[0])) {
+            name = Str(name.s + 1, len(name) - 1);
+        }
+        auto* fi = AllocArray<Archive::FileInfo>(archive->a);
+        fi->fileId = len(archive->fileInfos_);
+        fi->name = str::Dup(archive->a, name);
+#if OS_WIN
+        str::TransCharsInPlace(fi->name, StrL("\\"), StrL("/"));
+#endif
+        fi->fileSizeUncompressed = (int)entry->size;
+        VecAppend(archive->fileInfos_, fi);
+    }
+    return archive;
+}
 
 // Open a file on disk. Archive::Open(path) detects RAR via a
 // content sniff and routes it through unrar.dll; everything else goes

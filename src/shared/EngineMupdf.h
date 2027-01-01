@@ -331,7 +331,7 @@ class EngineMupdf : public EngineBase {
 
     bool Load(Str filePath, PasswordUI* pwdUI = nullptr);
     bool Load(Str filePath, PasswordUI* pwdUI, FileType kindHint);
-    bool LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI = nullptr);
+    bool LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI = nullptr, bool epubDir = false);
     bool FinishLoading();
     RenderedBitmap* GetPageImage(int pageNo, RectF rect, int imageIdx);
 

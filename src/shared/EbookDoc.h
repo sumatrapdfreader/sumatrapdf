@@ -136,6 +136,7 @@ struct EpubReadingDirection {
     bool declared = false;
     bool rtl = false;
 };
+Archive* OpenEpubArchive(Str path, bool eagerLoad = false);
 EpubReadingDirection EpubGetReadingDirection(Str path);
 bool EpubParseHeadingToc(Str path, EbookToc& toc, int maxItems, AtomicInt* cancel = nullptr);
 void EpubGetMetadata(Str path, Props& props);

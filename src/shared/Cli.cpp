@@ -285,7 +285,7 @@ static EngineBase* OpenDoc(CliCtx& cx, Str path, int* code) {
         }
         cache->Clear();
     }
-    if (!file::Exists(path)) {
+    if (!file::Exists(path) && (cx.mcp || GuessFileTypeFromName(path) != FileType::Epub || !dir::Exists(path))) {
         *code = Fail(cx, kCliCantOpen, fmt("'%s' doesn't exist", path));
         return nullptr;
     }

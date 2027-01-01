@@ -621,7 +621,7 @@ static bool IsEpubEmbeddedFileLink(EngineMupdf* e, Str uri) {
     if (len(uri) == 0 || str::Contains(uri, StrL("#")) || IsExternalLink(uri)) {
         return false;
     }
-    if (GuessFileTypeFromName(e->FilePath()) != FileType::Epub) {
+    if (!EngineMupdfIsEpub(e)) {
         return false;
     }
     // a chapter link that didn't resolve isn't a file to open
@@ -5111,6 +5111,10 @@ bool EngineMupdf::Load(Str path, PasswordUI* pwdUI, FileType kindHint) {
     TempStr fnCopy = ParseEmbeddedStreamNumber(path, &streamNo);
 
     FileType kind = kindHint == FileType::Ofd ? kindHint : GuessFileTypeFromName(path);
+    if (kind == FileType::Epub && path::IsDirectory(path)) {
+        str::ReplaceWithCopy(&defaultExt, StrL(".epub"));
+        return LoadFromStream(nullptr, StrL("book.epub"), pwdUI, true) && FinishLoading();
+    }
     auto loadHtml = [&](Str data) {
         if (len(data) == 0) {
             return false;
@@ -5661,9 +5665,50 @@ static bool EbookFontIsAvailable(fz_context* ctx, Str fontName) {
     return true;
 }
 
+// Expose the same regular files to MuPDF and to the EPUB metadata reader.
+// Resolve each URL through the index before opening a file on demand.
+struct EpubDirectory {
+    fz_archive base;
+    Archive* files;
+};
+
+static const char* EpubEntryPathTemp(fz_archive* arch, const char* name) {
+    auto* files = ((EpubDirectory*)arch)->files;
+    int id = files->GetFileId(Str(name));
+    if (id < 0) {
+        return nullptr;
+    }
+    return CStrTemp(path::JoinTemp(files->archivePath_, files->GetFileInfos()[id]->name));
+}
+
+static fz_archive* OpenEpubDirectory(fz_context* ctx, Str path) {
+    auto* dir = fz_new_derived_archive(ctx, nullptr, EpubDirectory);
+    dir->files = OpenDirectoryArchive(path);
+    auto* arch = &dir->base;
+    arch->format = "dir";
+    arch->drop_archive = [](fz_context*, fz_archive* a) { delete ((EpubDirectory*)a)->files; };
+    arch->count_entries = [](fz_context*, fz_archive* a) { return len(((EpubDirectory*)a)->files->GetFileInfos()); };
+    arch->list_entry = [](fz_context*, fz_archive* a, int idx) -> const char* {
+        const auto& files = ((EpubDirectory*)a)->files->GetFileInfos();
+        return idx >= 0 && idx < len(files) ? files[idx]->name.s : nullptr;
+    };
+    arch->has_entry = [](fz_context*, fz_archive* a, const char* name) -> int {
+        return ((EpubDirectory*)a)->files->GetFileId(Str(name)) >= 0;
+    };
+    arch->read_entry = [](fz_context* c, fz_archive* a, const char* name) {
+        const char* file = EpubEntryPathTemp(a, name);
+        return file ? fz_try_read_file(c, file) : nullptr;
+    };
+    arch->open_entry = [](fz_context* c, fz_archive* a, const char* name) {
+        const char* file = EpubEntryPathTemp(a, name);
+        return file ? fz_try_open_file(c, file) : nullptr;
+    };
+    return arch;
+}
+
 // stm is either freed or retained via _doc
-bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI) {
-    if (!stm) {
+bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI, bool epubDir) {
+    if (!stm && !epubDir) {
         return false;
     }
     // a 3rd-party DLL might have unmasked fp exceptions on this thread, which
@@ -5681,7 +5726,7 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
     bool isPaper = false;
     fz_var(isPaper);
     fz_try(ctx) {
-        isPaper = docx_page_size(ctx, stm, &paperDx, &paperDy) != 0;
+        isPaper = stm && docx_page_size(ctx, stm, &paperDx, &paperDy) != 0;
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
@@ -5781,6 +5826,9 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
         }
     }
     fz_try(ctx) {
+        if (epubDir) {
+            dir = OpenEpubDirectory(ctx, FilePath());
+        }
         // docx_to_html puts the pictures here, so the layout reads them by name
         // instead of from data: URIs in the HTML
         if (kind == FileType::Docx) {
@@ -6353,7 +6401,7 @@ bool EngineMupdf::FinishLoading() {
     // mupdf renders EPUBs but doesn't read the spine's
     // page-progression-direction, so a manga EPUB came out left-to-right
     // (#1264). Read it ourselves.
-    if (GuessFileTypeFromName(FilePath()) == FileType::Epub) {
+    if (fz_epub_narration_archive(_doc)) {
         EpubGetSidecarMetadata(FilePath(), epubSidecarProps);
         EpubReadingDirection dir = EpubGetReadingDirection(FilePath());
         preferredLayout.r2lDeclared = dir.declared;
@@ -7067,10 +7115,6 @@ static void HeadingTocBuildFinished(EngineMupdf* e) {
     e->Release();
 }
 
-static bool IsEpubFile(EngineMupdf* e) {
-    return GuessFileTypeFromName(e->FilePath()) == FileType::Epub;
-}
-
 // The headings of an EPUB's chapters as an outline: an <h3> after an <h1> nests
 // under it, even with no <h2> between them
 static fz_outline* EpubHeadingsToOutline(fz_context* ctx, EbookToc& toc) {
@@ -7140,7 +7184,7 @@ static TocItem* GenerateEpubTocFromHeadings(EngineMupdf* e, int& idCounter) {
 static void HeadingTocBuildThread(EngineMupdf* e) {
     int idCounter = 0;
     TocItem* headings =
-        IsEpubFile(e) ? GenerateEpubTocFromHeadings(e, idCounter) : GenerateTocFromHeadings(e, idCounter);
+        EngineMupdfIsEpub(e) ? GenerateEpubTocFromHeadings(e, idCounter) : GenerateTocFromHeadings(e, idCounter);
     e->ReleaseTextExtractionThreadContext();
     if (AtomicIntGet(&e->headingTocCancel)) {
         FreeTocItemRec(e->arena, headings);
@@ -7175,7 +7219,7 @@ void EngineMupdf::StartHeadingTocIfNeeded() {
     if (outline) {
         return;
     }
-    if (HasChapters() && !IsEpubFile(this)) {
+    if (HasChapters() && !EngineMupdfIsEpub(this)) {
         headingTocDone = true;
         return;
     }
@@ -7206,7 +7250,7 @@ TocTree* EngineMupdf::GetToc() {
     // No DisplayModel (tests, -dump): generate headings now. The UI path starts
     // StartHeadingTocIfNeeded() instead so opening a long document does not
     // freeze the message loop. Skipped for a chaptered doc (see StartHeadingTocIfNeeded).
-    bool epub = IsEpubFile(this);
+    bool epub = EngineMupdfIsEpub(this);
     if (AtomicBoolGet(&gAutoHeadingToc) && !outline && !headingTocStarted && (!HasChapters() || epub)) {
         headingTocStarted = true;
         int idCounter = 0;
@@ -11998,7 +12042,7 @@ void EngineMupdf::GetProperties(Props& propsOut) {
 
     // for epub files, list all files in the archive
     Str path = FilePath();
-    if (path && str::EndsWithI(path, StrL(".epub"))) {
+    if (path && EngineMupdfIsEpub(this)) {
         for (const PropValue& p : epubSidecarProps) {
             AddProp(propsOut, p.prop, str::DupTemp(p.val));
         }
@@ -12011,7 +12055,7 @@ void EngineMupdf::GetProperties(Props& propsOut) {
         }
         FreeProps(epubProps);
 
-        Archive* zip = OpenArchiveFromFile(path, /*eagerLoad=*/false);
+        Archive* zip = OpenEpubArchive(path);
         if (zip) {
             str::Builder filesStr;
             const auto& fileInfos = zip->GetFileInfos();
@@ -17218,29 +17262,14 @@ Str EngineMupdfLoadAnnotAttachment(EngineBase* engine, int objNum) {
 // caller must free. A file stored in the document's archive, e.g. an EPUB video (#6421)
 static Str LoadArchiveEntry(EngineMupdf* e, Str name) {
     auto* ctx = e->Ctx();
-    fz_buffer* fileBytes = nullptr;
-    fz_stream* stm = nullptr;
-    fz_archive* arch = nullptr;
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_archive* arch = fz_epub_narration_archive(e->_doc);
     fz_buffer* buf = nullptr;
     Str res;
-    fz_var(fileBytes);
-    fz_var(stm);
-    fz_var(arch);
     fz_var(buf);
     fz_var(res);
-
-    {
-        ScopedRecursiveMutex scope(&e->docLock);
-        fileBytes = fz_keep_buffer(ctx, e->fileBytes);
-    }
     fz_try(ctx) {
-        if (fileBytes) {
-            stm = fz_open_buffer(ctx, fileBytes);
-        } else {
-            stm = FzOpenOrReadFile(ctx, e->FilePath(), &fileBytes);
-        }
-        if (stm) {
-            arch = fz_open_archive_with_stream(ctx, stm);
+        if (arch) {
             buf = fz_read_archive_entry(ctx, arch, CStrTemp(name));
             u8* data = nullptr;
             size_t n = fz_buffer_storage(ctx, buf, &data);
@@ -17251,9 +17280,6 @@ static Str LoadArchiveEntry(EngineMupdf* e, Str name) {
     }
     fz_always(ctx) {
         fz_drop_buffer(ctx, buf);
-        fz_drop_archive(ctx, arch);
-        fz_drop_stream(ctx, stm);
-        fz_drop_buffer(ctx, fileBytes);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);

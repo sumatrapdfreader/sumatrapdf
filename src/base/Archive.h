@@ -12,6 +12,7 @@ struct Archive {
         Zip,
         Rar,
         SevenZip,
+        Directory,
         Tar
     };
 
@@ -88,5 +89,6 @@ struct Archive {
 };
 
 Archive* OpenArchiveFromFile(Str path, bool eagerLoad);
+Archive* OpenDirectoryArchive(Str path);
 
 Archive* OpenArchiveFromData(Str data);

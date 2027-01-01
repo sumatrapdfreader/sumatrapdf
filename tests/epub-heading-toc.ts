@@ -41,7 +41,7 @@ function xhtml(body: string): string {
 const filler = "<p>Some text.</p>".repeat(80);
 
 // no nav document and no NCX: headings only
-function headingsEpub(): Buffer {
+export function headingsEpub(): Buffer {
   const opf =
     `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">` +
     `<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>H</dc:title></metadata><manifest>` +

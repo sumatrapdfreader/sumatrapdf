@@ -1311,13 +1311,23 @@ EmbeddedPdfName ParseEmbeddedPdfName(Str path) {
     return res;
 }
 
+// An unpacked EPUB can lack the ZIP mimetype entry. Other formats (e.g.
+// HWPX) also have a container.xml, so honor a different declared type.
+static bool IsEpubDirectory(Str path) {
+    if (!file::Exists(path::JoinTemp(path, StrL("META-INF"), StrL("container.xml")))) {
+        return false;
+    }
+    TempStr mime = path::JoinTemp(path, StrL("mimetype"));
+    return !file::Exists(mime) || file::StartsWith(mime, StrL("application/epub+zip"));
+}
+
 // path::IsDirectory() is expensive on network drives so we can pass notDir=true if we know the path is not a directory
 FileType GuessFileTypeFromName(Str path, bool notDir) {
     if (len(path) == 0) {
         return FileType::Unknown;
     }
     if (!notDir && path::IsDirectory(path)) {
-        return FileType::Directory;
+        return IsEpubDirectory(path) ? FileType::Epub : FileType::Directory;
     }
     FileType res = IsMarkdownArchive(path) ? FileType::Markdown : GetTypeByFileExt(path);
     if (res != FileType::Unknown) {
@@ -1434,11 +1444,7 @@ static FileType GuessArchiveType(Archive* archive);
 FileType GuessFileTypeFromFile(Str path) {
     ReportIf(len(path) == 0);
     if (path::IsDirectory(path)) {
-        TempStr mimetypePath = path::JoinTemp(path, StrL("mimetype"));
-        if (file::StartsWith(mimetypePath, StrL("application/epub+zip"))) {
-            return FileType::Epub;
-        }
-        return FileType::Unknown;
+        return IsEpubDirectory(path) ? FileType::Epub : FileType::Unknown;
     }
 
     char buf[2048 + 1]{};

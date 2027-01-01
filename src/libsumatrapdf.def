@@ -309,6 +309,9 @@ EXPORTS
 
 	fz_new_stext_page
 	fz_new_tree_archive
+	fz_new_archive_of_size
+	fz_try_read_file
+	fz_try_open_file
 
 	fz_drop_stext_page
 
