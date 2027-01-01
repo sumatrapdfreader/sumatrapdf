@@ -1,10 +1,27 @@
-// Read Mode keeps the source PDF open and its page numbers intact.
+// Read Mode keeps the source PDF open and its page numbers intact. Its tab has
+// no file, so the page info bar must not ask for the file's size.
 import { strict as assert } from "node:assert";
 import { writeFileSync } from "node:fs";
 import { gridPage, pdfOf } from "./cli-markdown-cases.ts";
 import { ControlCommand } from "./control.ts";
-import { pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
+
+async function withPageInfoBar(pdf: string): Promise<void> {
+  const dir = writeAppdata("read-mode-page-info-bar", "PageInfoLocation = bottom\n");
+  const { client, proc } = await launchControlled(["-appdata", dir, pdf]);
+  const bar = async () => String((await client.request(ControlCommand.TestPageInfoBar, []))[1] ?? "");
+  try {
+    await client.waitForRenderIdle();
+    await pollUntil(bar, (s) => s.includes("place=row") && s.includes("left=read-mode.pdf"));
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleReadMode"]);
+    // a debug report ends the app
+    await pollUntil(bar, (s) => s.includes("place=row") && !s.includes("read-mode.pdf"));
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
 
 export async function testit(): Promise<void> {
   const pdf = tmpPath("read-mode.pdf");
@@ -77,6 +94,7 @@ export async function testit(): Promise<void> {
     client.close();
     await killAndWait(proc);
   }
+  await withPageInfoBar(pdf);
 }
 
 if (import.meta.main) await runStandalone(testit);

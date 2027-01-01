@@ -646,7 +646,9 @@ static TempStr PageInfoBarLeftTemp(DocController* ctrl) {
     AppendBarPart(out, path::GetBaseNameTemp(path));
     AppendBarPart(out, FileFormatNameTemp(ctrl, engine));
     bool isDir = engine && engine->kind == kindEngineImageDir;
-    i64 size = isDir ? -1 : file::GetSize(path);
+    // Read Mode has no file
+    bool hasFile = len(path) > 0 && !isDir;
+    i64 size = hasFile ? file::GetSize(path) : -1;
     if (size >= 0) {
         AppendBarPart(out, str::FormatSizeShortTemp(size));
     }
